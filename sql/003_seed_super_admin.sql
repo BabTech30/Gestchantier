@@ -1,3 +1,5 @@
+-- ⚠️ A executer EN DERNIER, apres la migration 014 : avant elle, le
+--    trigger de protection des profils refuse ce changement de role.
 -- ============================================================
 -- Migration 003 : Création du compte super-admin
 -- ============================================================
