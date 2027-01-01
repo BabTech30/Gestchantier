@@ -105,6 +105,13 @@ class Q {
     // Comme la vraie base : un compagnon ne lit ni le carnet d'intervenants ni les prix (et on note toute tentative)
     if (['contractors','project_contractors'].includes(this.t) && !['admin','chef'].includes(ROLE)) { window.__refus = (window.__refus||0)+1; return { data: this.op==='select' ? [] : null, error: this.op==='select' ? null : { message:'refusé' } }; }
     const match = r => this.filters.every(f => f(r));
+    const pl = myPlan()?.plan, act = r => ['planifie', 'en_cours'].includes(r.status);
+    if (pl && !pl.contractors && this.op === 'insert' && ['contractors', 'project_contractors'].includes(this.t)) return { data:null, error:{ message:'new row violates row-level security policy' } };
+    if (pl && pl.max_open_projects != null && this.t === 'projects' && ['insert', 'update'].includes(this.op) && act(this.payload)) {
+      const targets = this.op === 'update' ? tbl.filter(match) : [];
+      if ((this.op === 'insert' || targets.some(r => !act(r))) && tbl.filter(r => act(r) && !targets.includes(r)).length >= pl.max_open_projects)
+        return { data:null, error:{ message:`L'offre ${pl.name} est limitée à ${pl.max_open_projects} chantiers actifs (planifiés ou en cours). Termine un chantier, ou change d'offre dans « Mon offre ».` } };
+    }
     const mk = p => ({ id:'x-'+(n++), created_at:new Date().toISOString(), author_id:uid, created_by:uid, ...p });
     if (this.op==='upsert') { const p=this.payload, old=tbl.find(r => r.user_id===p.user_id && r.day===p.day); if (old) Object.assign(old, p); else tbl.push(mk(p)); return { data:null, error:null }; }
     if (this.op==='insert') { const rows=[].concat(this.payload).map(mk); tbl.push(...rows); return { data:rows[0], error:null }; }
@@ -169,6 +176,30 @@ function myReminders(endpoint) {
       weekly: manager && (x.p_weekly ?? ROLE === 'admin'), weekly_at: (x.p_weekly_at || '16:00') + ':00', alerts: manager && (x.p_alerts ?? true) },
     devices: reminders.devices.length, this_device: !!endpoint && reminders.devices.includes(endpoint), recent: reminders.recent };
 }
+// ---------- Offres, partenaires, conseils (demo) : meme forme que sql/023 ----------
+// fake.plan = gratuit | pro | equipe (par defaut : equipe, tout est ouvert) ; fake.sponsor = 0 : aucun partenaire
+const plans = [
+  { key:'gratuit', position:1, name:'Gratuit', tagline:'Pour essayer, seul, sur un ou deux chantiers.', price_month:0, max_members:1, max_open_projects:2, max_chefs:0, contractors:false, reminders:false, ads:true, ai:false },
+  { key:'pro', position:2, name:'Pro', tagline:"Pour l'artisan et sa petite équipe.", price_month:19, max_members:5, max_open_projects:null, max_chefs:1, contractors:true, reminders:true, ads:false, ai:false },
+  { key:'equipe', position:3, name:'Équipe', tagline:"Pour les entreprises avec plusieurs chefs d'équipe.", price_month:39, max_members:15, max_open_projects:null, max_chefs:null, contractors:true, reminders:true, ads:false, ai:true },
+];
+const PLAN_KEY = localStorage.getItem('fake.plan') || 'equipe';
+const offers = { plan: PLAN_KEY, until: localStorage.getItem('fake.until') || null, request: null, mail: false,
+  companyPlans: { [C]: { plan: PLAN_KEY, plan_until: null }, 'c-2': { plan:'gratuit', plan_until:null }, 'c-3': { plan:'pro', plan_until:null }, 'c-4': { plan:'pro', plan_until:null }, 'c-5': { plan:'gratuit', plan_until:null } },
+  requests: [{ id:'rq-1', company_id:'c-5', company_name:'Maçonnerie Vidal', plan:'pro', current_plan:'gratuit', created_at: ts(0, 8), requester_email:'p.vidal@maconnerie-vidal.example' }],
+  sponsors: localStorage.getItem('fake.sponsor') === '0' ? [] : [{ id:'sp-1', name:'Négoce du Sud', title:"-10 % sur le placo jusqu'à fin mars", body:"Sur présentation de l'appli au comptoir.", cta:"Voir l'offre",
+    url:'https://example.com/promo', phone:'04 67 00 00 00', trade:null, active:true, starts_on: day(-5), ends_on:null, created_at: ts(-5), views:128, clicks:9, views_30:128, clicks_30:9 }],
+  contacts: [{ email:'julien@dupont-platrerie.fr', first_name:'Julien', last_name:'Dupont', role:'admin', company_name:'Dupont Plâtrerie', trade:'Plaquiste', opt_in_at: ts(-12), source:'inscription', token:'11111111-2222-4333-8444-555555555555' },
+             { email:'m.roux@toitures-roux.example', first_name:'=Marc', last_name:'Roux', role:'admin', company_name:'Toitures Roux', trade:'Couvreur', opt_in_at: ts(-3), source:'compte', token:'66666666-7777-4888-8999-000000000000' }] };
+const planRow = key => plans.find(x => x.key === key);
+function myPlan() {
+  if (ROLE === 'super') return null;
+  const expired = !!offers.until && offers.until < day(0), key = expired ? 'gratuit' : offers.plan;
+  return { key, chosen: offers.plan, until: offers.until, expired, plan: { ...planRow(key) }, plans: plans.map(x => ({ ...x })),
+    usage: { members: db.profiles.filter(x => x.company_id === C).length, chefs: db.profiles.filter(x => x.company_id === C && x.role === 'chef').length,
+             invitations: db.invitations.filter(i => !i.accepted_at).length, open_projects: db.projects.filter(x => ['planifie', 'en_cours'].includes(x.status)).length },
+    request: ROLE === 'admin' ? offers.request : null };
+}
 export function createClient(){
   return {
     auth: { getSession: async () => ({ data:{ session: localStorage.getItem('fake.out') === '1' ? null : { user:{ id:uid } } }, error:null }), onAuthStateChange(){},
@@ -192,6 +223,36 @@ export function createClient(){
       if (fn === 'push_unsubscribe') { reminders.devices = reminders.devices.filter(e => e !== a.p_endpoint); window.__pushCalls = [...(window.__pushCalls || []), ['unsubscribe', a]]; return { data:null, error:null }; }
       const log = (action, target) => adminLogRows.unshift({ at:new Date().toISOString(), action, target, actor_email:'contact@gestchantier.example' });
       if (fn === 'admin_recent_log') return { data: adminLogRows, error:null };
+      const ok = { data:null, error:null }, no = message => ({ data:null, error:{ message } });
+      if (fn === 'my_plan') return { data: myPlan(), error:null };
+      if (fn === 'request_plan') { if (ROLE !== 'admin') return no("Réservé au patron de l'entreprise"); offers.request = { id:'rq-me', plan:a.p_plan, created_at:new Date().toISOString() }; window.__planAsked = a.p_plan; return ok; }
+      if (fn === 'cancel_plan_request') { offers.request = null; window.__planAsked = null; return ok; }
+      if (fn === 'get_sponsor') { window.__sponsorViews = (window.__sponsorViews || 0) + 1; const x = myPlan()?.plan.ads ? offers.sponsors.find(y => y.active) : null;
+        return { data: x ? { id:x.id, name:x.name, title:x.title, body:x.body, cta:x.cta, url:x.url, phone:x.phone } : null, error:null }; }
+      if (fn === 'sponsor_click') { window.__sponsorClicks = (window.__sponsorClicks || 0) + 1; return ok; }
+      if (fn === 'my_mail_pref') return { data: offers.mail, error:null };
+      if (fn === 'set_mail_pref') { offers.mail = a.p_on; window.__mailPref = a.p_on; return { data:a.p_on, error:null }; }
+      if (fn === 'mail_unsubscribe') { window.__stop = a.p_token; return ok; }
+      if (fn === 'invite_member') { const x = myPlan(), used = x.usage.members + x.usage.invitations;
+        if (x.plan.max_members != null && used >= x.plan.max_members) return no(`L'offre ${x.plan.name} est limitée à ${x.plan.max_members} ${x.plan.max_members > 1 ? 'personnes' : 'personne'}, invitations en cours comprises. Change d'offre dans « Mon offre » pour agrandir l'équipe.`);
+        const token = 'tok-' + (n++); db.invitations.push({ id:'inv-' + (n++), company_id:C, email:a.p_email, role:a.p_role, token, accepted_at:null, created_at:new Date().toISOString(), expires_at:ts(7) }); return { data:token, error:null }; }
+      if (fn.startsWith('admin_') && ROLE !== 'super') return no('Réservé au super-admin');
+      if (fn === 'admin_offers') return { data: { plans: plans.map(x => ({ ...x })),
+        companies: Object.entries(offers.companyPlans).map(([id, x]) => ({ id, plan:x.plan, plan_until:x.plan_until, plan_since:ts(-30), effective: x.plan_until && x.plan_until < day(0) ? 'gratuit' : x.plan })),
+        requests: offers.requests.map(x => ({ ...x })), contacts: offers.contacts.map(x => ({ ...x })),
+        sponsors: offers.sponsors.map(x => ({ ...x, live: x.active && x.starts_on <= day(0) && (!x.ends_on || x.ends_on >= day(0)) })) }, error:null };
+      if (fn === 'admin_set_company_plan') { offers.companyPlans[a.p_company_id] = { plan:a.p_plan, plan_until:a.p_until }; offers.requests = offers.requests.filter(x => x.company_id !== a.p_company_id);
+        window.__planSet = a; log('Offre : ' + planRow(a.p_plan).name, ([...extraCompanies, db.companies[0]].find(x => x.id === a.p_company_id) || {}).name); return ok; }
+      if (fn === 'admin_refuse_plan_request') { const x = offers.requests.find(y => y.id === a.p_request_id); offers.requests = offers.requests.filter(y => y !== x); log("Demande d'offre refusée", x && x.company_name); return ok; }
+      if (fn === 'admin_update_plan') { if (a.p_key === 'gratuit' && a.p_price) return no("L'offre Gratuit reste à 0 €");
+        Object.assign(planRow(a.p_key), { price_month:a.p_price, max_members:a.p_max_members, max_open_projects:a.p_max_open_projects, max_chefs:a.p_max_chefs, contractors:a.p_contractors, reminders:a.p_reminders, ads:a.p_ads });
+        window.__planSaved = a; log('Offre modifiée', planRow(a.p_key).name); return ok; }
+      if (fn === 'admin_save_sponsor') { if (a.p_url && !/^https:\/\/\S+$/.test(a.p_url)) return no('Le lien doit commencer par https:// et ne contenir aucun espace');
+        const f = { name:a.p_name, title:a.p_title, body:a.p_body, cta:a.p_cta || 'En savoir plus', url:a.p_url || null, phone:a.p_phone || null, trade:a.p_trade || null, active:a.p_active, starts_on:a.p_starts_on || day(0), ends_on:a.p_ends_on || null };
+        const old = offers.sponsors.find(x => x.id === a.p_id);
+        if (old) Object.assign(old, f); else offers.sponsors.unshift({ id:'sp-' + (n++), created_at:new Date().toISOString(), views:0, clicks:0, views_30:0, clicks_30:0, ...f });
+        log(old ? 'Partenaire modifié' : 'Partenaire ajouté', a.p_name); return { data:'ok', error:null }; }
+      if (fn === 'admin_delete_sponsor') { const x = offers.sponsors.find(y => y.id === a.p_id); offers.sponsors = offers.sponsors.filter(y => y !== x); log('Partenaire supprimé', x && x.name); return ok; }
       if (fn === 'admin_send_notice') { const c = [...extraCompanies, db.companies[0]].find(x => x.id === a.p_company_id);
         db.platform_notices.unshift({ id:'pn-'+(n++), title:a.p_title, body:a.p_body, company_id:a.p_company_id, created_by:uid, created_at:new Date().toISOString(), expires_at:new Date(Date.now() + a.p_days * 86400e3).toISOString() });
         log('Annonce envoyée', `${a.p_title} → ${c ? c.name : 'toutes les entreprises'}`); return { data:'ok', error:null }; }

@@ -56,6 +56,8 @@ const state = {
   search: '',
   filterStatus: '',
   editing: null,
+  plan: null,      // offre de l'entreprise (my_plan)
+  sponsor: null,   // encart partenaire deja charge
 };
 
 // ============================================================
@@ -250,6 +252,7 @@ function showAuth() {
       options: { emailRedirectTo: location.origin + location.pathname, data: {
         first_name: f.get('first_name').trim(),
         last_name:  f.get('last_name').trim(),
+        ...(f.get('conseils') ? { conseils: true } : {}),
       }}
     });
     btn.disabled = false; btn.textContent = 'Créer mon compte';
@@ -389,6 +392,7 @@ const MORE_ICONS = {
   materials: '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.27 6.96L12 12.01l8.73-5.05M12 22.08V12"/>',
   tools:     '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
   messages:  '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  offer:     '<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><path d="M7 7h.01"/>',
   team:      '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
   contractors: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>',
   rewards:   '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>',
@@ -405,6 +409,7 @@ function openMore() {
   const el = openSheet('Plus', `
     ${pages.map(p => row(`data-go="${p}"`, p, PAGE_TITLES[p], state.page === p)).join('')}
     <div class="border-t border-ink-700/50 my-2"></div>
+    ${state.profile.role === 'admin' ? row('data-do="offer"', 'offer', 'Mon offre') : ''}
     ${row('data-do="reminders"', 'bell', 'Rappels')}
     ${row('data-do="account"', 'account', 'Mon compte')}
     ${row('data-do="theme"', isLight() ? 'moon' : 'sun', isLight() ? 'Passer en thème sombre' : 'Passer en thème clair')}
@@ -415,7 +420,7 @@ function openMore() {
     const b = e.target.closest('[data-go], [data-do]'); if (!b) return;
     el.remove();
     if (b.dataset.go) return navigate(b.dataset.go);
-    ({ account: openAccount, reminders: openReminders, refresh: () => renderPage(true), logout,
+    ({ account: openAccount, offer: openOffer, reminders: openReminders, refresh: () => renderPage(true), logout,
        theme: () => { const light = !isLight(); document.documentElement.classList.toggle('light', light);
                       try { localStorage.setItem('gc.theme', light ? 'light' : 'dark'); } catch (err) {} paintThemeButtons(); } })[b.dataset.do]?.();
   });
@@ -440,6 +445,18 @@ function openAccount() {
       <h3 class="font-semibold mt-7 mb-1">Rappels</h3>
       <p class="text-sm text-slate-400 mb-3">Ta journée le matin, le journal le soir : choisis tes rappels et leurs horaires.</p>
       <button type="button" data-action="reminders" class="w-full bg-ink-700 hover:bg-ink-600 font-bold py-2.5 rounded-lg transition">Régler mes rappels</button>`}
+    ${isAdmin ? `
+      <h3 class="font-semibold mt-7 mb-1">Mon offre</h3>
+      <p class="text-sm text-slate-400 mb-3">${state.plan?.plan ? `Ton entreprise est en offre <b class="text-slate-200">${escapeHtml(state.plan.plan.name)}</b>.` : 'Ce que comprend ton offre, et les autres offres.'}</p>
+      <button type="button" data-action="offer" class="w-full bg-ink-700 hover:bg-ink-600 font-bold py-2.5 rounded-lg transition">Voir mon offre</button>` : ''}
+    ${state.profile.role === 'super_admin' ? '' : `
+      <div data-bind="conseils-wrap">
+        <h3 class="font-semibold mt-7 mb-2">Conseils par e-mail</h3>
+        <label class="flex items-start gap-3 text-sm text-slate-300 cursor-pointer">
+          <input type="checkbox" data-bind="conseils" disabled class="mt-0.5 w-5 h-5 shrink-0 accent-brand-500">
+          <span>Recevoir les conseils et les nouveautés de GestChantier. Quelques e-mails par mois, désinscription en un clic.</span>
+        </label>
+      </div>`}
     <h3 class="font-semibold mt-7 mb-1">Mes appareils</h3>
     <p class="text-sm text-slate-400 mb-3">Téléphone perdu ou ordinateur prêté ? Ferme ta session partout ailleurs, tu restes connecté ici.</p>
     <button type="button" data-action="signout-others" class="w-full bg-ink-700 hover:bg-ink-600 font-bold py-2.5 rounded-lg transition">Déconnecter mes autres appareils</button>
@@ -455,6 +472,7 @@ function openAccount() {
     notify(error ? authError(error) : 'Tes autres appareils sont déconnectés', error ? 'error' : 'success');
   });
   paintMfa($('[data-bind="mfa"]', el));
+  wireMailPref($('[data-bind="conseils"]', el));
 }
 
 // ---------- Double authentification (code a 6 chiffres) ----------
@@ -689,13 +707,414 @@ const PRIO_COLORS = {
 };
 
 // ============================================================
+// OFFRES : ce que comprend l'offre de l'entreprise, l'encart partenaire, les conseils par e-mail
+// ============================================================
+// La base verifie toutes les limites (sql/023) : ici on explique, et on cache ce qui n'est pas compris.
+// Tant que l'offre n'a pas pu etre lue, rien n'est verrouille a l'ecran (et aucune pub n'est affichee).
+const planCan = f => state.plan?.plan ? !!state.plan.plan[f] : f !== 'ads';
+async function loadPlan() {
+  const { data, error } = await supa.rpc('my_plan');
+  state.plan = error ? null : data;
+  return state.plan;
+}
+const PLAN_BADGE = { gratuit: 'bg-slate-700 text-slate-200', pro: 'bg-brand-500/20 text-brand-400', equipe: 'bg-sky-900/60 text-sky-300' };
+const PLAN_ORDER = ['gratuit', 'pro', 'equipe'];
+const planPrice = pl => Number(pl.price_month) > 0 ? `${fmtPrice(pl.price_month)} HT / mois` : '0 €';
+const planBadge = (pl, extra = '') => `<span class="badge ${PLAN_BADGE[pl.key] || 'bg-slate-700'} whitespace-nowrap">${escapeHtml(pl.name)}${extra}</span>`;
+function planFeatures(pl) {
+  const n = (v, one, many) => `${v} ${v > 1 ? many : one}`;
+  return [
+    pl.max_members == null ? 'Équipe sans limite' : pl.max_members === 1 ? 'Pour 1 personne' : `Jusqu'à ${pl.max_members} personnes`,
+    pl.max_open_projects == null ? 'Chantiers illimités' : n(pl.max_open_projects, 'chantier actif', 'chantiers actifs'),
+    pl.max_chefs == null ? "Plusieurs chefs d'équipe" : pl.max_chefs > 0 ? n(pl.max_chefs, "chef d'équipe", "chefs d'équipe") : null,
+    pl.contractors ? 'Intervenants et sous-traitants' : null,
+    pl.reminders ? 'Rappels sur le téléphone' : null,
+    pl.ai ? 'Assistant IA (à venir)' : null,
+    pl.ads ? 'Avec un encart partenaire' : 'Sans publicité',
+  ].filter(Boolean);
+}
+// La premiere offre qui comprend une fonction (pour dire « fait partie de l'offre Pro »)
+const planWith = f => (state.plan?.plans || []).find(p => p[f])?.name || 'supérieure';
+
+// Ecran affiche a la place d'une fonction que l'offre ne comprend pas
+function lockedHtml(title, text) {
+  return `
+    <div class="glass rounded-2xl p-6 text-center max-w-md mx-auto" data-locked>
+      <div class="text-3xl mb-2" aria-hidden="true">🔒</div>
+      <h2 class="text-lg font-bold mb-1">${title}</h2>
+      <p class="text-sm text-slate-400 mb-4">${text}</p>
+      ${state.profile.role === 'admin'
+        ? `<button type="button" data-action="offer" class="bg-brand-500 hover:bg-brand-400 text-onbrand font-bold px-5 py-2.5 rounded-lg transition">Voir les offres</button>`
+        : `<p class="text-sm text-slate-500">Parles-en à ton patron : c'est lui qui choisit l'offre.</p>`}
+    </div>`;
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-action="offer"]')) openOffer(); });
+
+// ---------- « Mon offre » : l'offre en cours, ce qui est utilise, les trois offres ----------
+async function openOffer() {
+  $$('[data-modal]').forEach(m => m.remove());
+  const el = openPanel('Mon offre', '<div class="spinner mx-auto my-8"></div>');
+  const body = $('[data-bind="body"]', el);
+  const isAdmin = state.profile.role === 'admin';
+  const paint = async () => {
+    const d = await loadPlan();
+    if (!el.isConnected) return;
+    if (!d) { body.innerHTML = '<p class="text-sm text-slate-400">Les offres ne sont pas disponibles pour le moment. Réessaie dans un instant.</p>'; return; }
+    const cur = d.plan, u = d.usage, people = Number(u.members) + Number(u.invitations), open = Number(u.open_projects);
+    const chosen = d.plans.find(p => p.key === d.chosen) || cur;
+    const gauge = (label, used, max, hint) => `
+      <div class="mt-3" data-gauge>
+        <div class="flex justify-between text-sm"><span>${label}</span><b>${used}${max == null ? '' : ` / ${max}`}</b></div>
+        ${max == null ? '' : `<div class="h-1.5 rounded-full bg-ink-700 mt-1 overflow-hidden"><div class="h-full rounded-full ${used >= max ? 'bg-amber-400' : 'bg-brand-500'}" style="width:${Math.min(100, used / max * 100)}%"></div></div>`}
+        ${hint ? `<div class="text-xs text-slate-500 mt-1">${hint}</div>` : ''}
+      </div>`;
+    const card = pl => {
+      const mine = pl.key === d.key, asked = d.request?.plan === pl.key;
+      const up = PLAN_ORDER.indexOf(pl.key) > PLAN_ORDER.indexOf(d.key);
+      let action = '';
+      if (mine) action = `<div class="text-sm font-semibold text-emerald-300 mt-3">✓ C'est ton offre${d.until && !d.expired ? ` jusqu'au ${fmtDate(d.until)}` : ''}</div>`;
+      else if (asked) action = `
+        <div class="text-sm text-amber-300 mt-3">Demande envoyée ${fmtAgo(d.request.created_at)}. BabTech te répond vite.</div>
+        <button type="button" data-do="cancel" class="w-full bg-ink-700 hover:bg-ink-600 font-bold py-2.5 rounded-lg transition mt-2">Annuler ma demande</button>`;
+      else if (isAdmin) action = `<button type="button" data-do="ask" data-plan="${escapeHtml(pl.key)}" class="w-full ${up ? 'bg-brand-500 hover:bg-brand-400 text-onbrand' : 'bg-ink-700 hover:bg-ink-600'} font-bold py-2.5 rounded-lg transition mt-3">${up ? 'Passer à' : 'Revenir à'} ${escapeHtml(pl.name)}</button>`;
+      return `
+        <div class="rounded-2xl border ${mine ? 'border-brand-500/70 bg-brand-500/5' : 'border-ink-700 bg-ink-900/40'} p-4" data-plan-card="${escapeHtml(pl.key)}">
+          <div class="flex items-baseline justify-between gap-3">
+            <h3 class="text-lg font-bold">${escapeHtml(pl.name)}</h3>
+            <div class="font-bold whitespace-nowrap ${Number(pl.price_month) > 0 ? 'text-brand-400' : 'text-slate-300'}">${planPrice(pl)}</div>
+          </div>
+          ${pl.tagline ? `<p class="text-sm text-slate-400 mt-0.5">${escapeHtml(pl.tagline)}</p>` : ''}
+          <ul class="text-sm text-slate-300 mt-2.5 space-y-1">${planFeatures(pl).map(f => `<li class="flex gap-2"><span class="text-emerald-400" aria-hidden="true">✓</span><span>${escapeHtml(f)}</span></li>`).join('')}</ul>
+          ${action}
+        </div>`;
+    };
+    body.innerHTML = `
+      <div class="rounded-xl bg-ink-900/50 p-4 mb-4" data-bind="current">
+        <div class="flex items-center justify-between gap-2"><span class="text-sm text-slate-400">Offre actuelle de ${escapeHtml(state.company?.name || "l'entreprise")}</span>${planBadge(cur)}</div>
+        ${d.expired ? `<p class="text-sm text-amber-300 mt-2">Ton offre ${escapeHtml(chosen.name)} s'est terminée le ${fmtDate(d.until)}. Rien n'est supprimé : tu ne peux simplement plus ajouter au-delà des limites.</p>`
+          : d.until ? `<p class="text-sm text-slate-400 mt-2">Active jusqu'au ${fmtDate(d.until)}.</p>` : ''}
+        ${gauge('Personnes', people, cur.max_members, Number(u.invitations) ? `dont ${u.invitations} invitation(s) en cours` : '')}
+        ${gauge('Chantiers actifs', open, cur.max_open_projects, cur.max_open_projects == null ? '' : 'planifiés ou en cours')}
+        ${(cur.max_members != null && people > cur.max_members) || (cur.max_open_projects != null && open > cur.max_open_projects)
+          ? `<p class="text-xs text-amber-300 mt-3">Tu dépasses les limites de cette offre : rien n'est retiré, mais tu ne peux plus ajouter.</p>` : ''}
+      </div>
+      <p class="text-sm text-slate-400 mb-4">Phase de test : <b class="text-slate-200">aucun paiement n'est demandé</b>. ${isAdmin ? "Tu choisis une offre, BabTech l'active." : "Seul le patron peut changer d'offre."} Tes données ne sont jamais supprimées, quelle que soit l'offre.</p>
+      <div class="space-y-3">${d.plans.map(card).join('')}</div>`;
+  };
+  body.addEventListener('click', async e => {
+    const b = e.target.closest('[data-do]'); if (!b) return;
+    if (b.dataset.do === 'ask') {
+      const pl = state.plan.plans.find(p => p.key === b.dataset.plan);
+      if (!confirm(`Demander l'offre ${pl.name} ? Aucun paiement n'est demandé pendant la phase de test.`)) return;
+      b.disabled = true;
+      const { error } = await supa.rpc('request_plan', { p_plan: pl.key });
+      if (error) { b.disabled = false; notify(friendly(error.message), 'error'); return; }
+      notify("Demande envoyée. Un message t'attendra sur l'accueil dès que l'offre est active.", 'success');
+    } else if (b.dataset.do === 'cancel') {
+      const { error } = await supa.rpc('cancel_plan_request');
+      if (error) { notify(friendly(error.message), 'error'); return; }
+      notify('Demande annulée', 'info');
+    }
+    paint();
+  });
+  paint();
+}
+
+// ---------- Encart partenaire (offres avec publicite) : toujours signale comme tel ----------
+async function paintSponsorCard(box) {
+  if (!box || !planCan('ads')) return;
+  const isAdmin = state.profile.role === 'admin';
+  let s = state.sponsor && Date.now() - state.sponsor.at < 10 * 60e3 ? state.sponsor.data : undefined;
+  if (s === undefined) {                      // une seule demande (et une seule vue comptee) toutes les 10 minutes
+    const { data, error } = await supa.rpc('get_sponsor');
+    s = error ? null : data;
+    state.sponsor = { at: Date.now(), data: s };
+  }
+  const link = 'bg-ink-700 hover:bg-ink-600 text-sm font-bold px-3.5 py-2 rounded-lg transition';
+  const remove = isAdmin ? `<button type="button" data-action="offer" class="text-xs text-slate-400 underline">Retirer la publicité</button>` : '';
+  if (!s) {
+    if (!isAdmin) return;                     // pas de partenaire en ce moment : on presente l'offre suivante au patron
+    const next = (state.plan?.plans || []).find(p => !p.ads);
+    if (!next) return;
+    box.innerHTML = `
+      <div class="glass rounded-2xl p-4 md:p-5" data-sponsor="maison">
+        <div class="text-[11px] uppercase tracking-wider text-brand-400 font-bold mb-1">Offre ${escapeHtml(next.name)}</div>
+        <div class="font-semibold">Travaille avec ton équipe</div>
+        <div class="text-sm text-slate-300 mt-0.5">${escapeHtml(planFeatures(next).slice(0, 4).join(' · '))}.</div>
+        <button type="button" data-action="offer" class="mt-3 bg-brand-500 hover:bg-brand-400 text-onbrand text-sm font-bold px-3.5 py-2 rounded-lg transition">Voir les offres</button>
+      </div>`;
+    box.hidden = false;
+    return;
+  }
+  const url = /^https:\/\/\S+$/.test(s.url || '') ? s.url : null;
+  const tel = String(s.phone || '').replace(/[^+\d]/g, '');
+  box.innerHTML = `
+    <div class="glass rounded-2xl p-4 md:p-5" data-sponsor="${escapeHtml(s.id)}">
+      <div class="flex items-center justify-between gap-3 mb-1.5">
+        <span class="text-[11px] uppercase tracking-wider text-slate-500 font-bold">Publicité · Partenaire</span>${remove}
+      </div>
+      <div class="text-xs text-slate-400">${escapeHtml(s.name)}</div>
+      <div class="font-semibold break-words">${escapeHtml(s.title)}</div>
+      ${s.body ? `<div class="text-sm text-slate-300 break-words mt-0.5">${escapeHtml(s.body)}</div>` : ''}
+      <div class="flex flex-wrap gap-2 mt-3">
+        ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer sponsored" data-sponsor-click class="bg-brand-500 hover:bg-brand-400 text-onbrand text-sm font-bold px-3.5 py-2 rounded-lg transition">${escapeHtml(s.cta || 'En savoir plus')}</a>` : ''}
+        ${tel ? `<a href="tel:${escapeHtml(tel)}" data-sponsor-click class="${link}">Appeler</a>` : ''}
+      </div>
+    </div>`;
+  box.hidden = false;
+  box.addEventListener('click', e => {
+    if (e.target.closest('[data-sponsor-click]')) supa.rpc('sponsor_click', { p_sponsor_id: s.id }).then(() => {}, () => {});
+  });
+}
+
+// ---------- Conseils par e-mail : case dans « Mon compte », lien de desinscription dans chaque e-mail ----------
+async function wireMailPref(box) {
+  if (!box) return;
+  const { data, error } = await supa.rpc('my_mail_pref');
+  if (error || !box.isConnected) { box.closest('[data-bind="conseils-wrap"]')?.remove(); return; }
+  box.checked = !!data; box.disabled = false;
+  box.addEventListener('change', async () => {
+    box.disabled = true;
+    const { error: err } = await supa.rpc('set_mail_pref', { p_on: box.checked });
+    box.disabled = false;
+    if (err) { box.checked = !box.checked; notify(friendly(err.message), 'error'); return; }
+    notify(box.checked ? 'Tu recevras nos conseils par e-mail' : 'Tu ne recevras plus nos conseils par e-mail', 'success');
+  });
+}
+async function handleUnsubscribeLink() {
+  const token = new URLSearchParams(location.search).get('stop');
+  if (!token) return;
+  history.replaceState({}, '', location.pathname);
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(token)) return;
+  const { error } = await supa.rpc('mail_unsubscribe', { p_token: token });
+  setTimeout(() => openPanel('Désinscription', error
+    ? `<p class="text-sm text-slate-300">La désinscription n'a pas pu être enregistrée. Réessaie dans un instant, ou décoche la case dans « Mon compte ».</p>`
+    : `<p class="text-sm text-slate-300">C'est noté : tu ne recevras plus les conseils de GestChantier par e-mail.</p>
+       <p class="text-sm text-slate-400 mt-3">Tu peux changer d'avis à tout moment dans « Mon compte ». Les e-mails liés à ton compte (mot de passe, invitation) continuent d'arriver.</p>`), 500);
+}
+
+// ---------- Super-admin : offre d'une entreprise ----------
+const aRow = (main, sub, actions) => `
+  <div class="flex flex-wrap items-center justify-between gap-3 p-3 rounded-lg bg-ink-900/50">
+    <div class="min-w-0"><div class="font-medium break-words">${main}</div><div class="text-xs text-slate-500 break-words">${sub}</div></div>
+    <div class="flex flex-wrap gap-2">${actions}</div>
+  </div>`;
+const offerPlan = key => (adminCache?.offers?.plans || []).find(p => p.key === key) || { key, name: key, price_month: 0 };
+const offerOf = id => (adminCache?.offers?.companies || []).find(x => x.id === id);
+const requestRows = offers => offers.requests.map(r => aRow(escapeHtml(r.company_name),
+  `demande l'offre ${escapeHtml(offerPlan(r.plan).name)} · aujourd'hui en ${escapeHtml(offerPlan(r.current_plan).name)} · ${fmtAgo(r.created_at)}${r.requester_email ? ` · ${escapeHtml(r.requester_email)}` : ''}`,
+  aBtn(B_OK, 'plan-accept', r.id, 'Activer') + aBtn(B_DANGER, 'plan-refuse', r.id, 'Refuser') + aBtn(B_SOFT, 'view-company', r.company_id, 'Voir'))).join('');
+
+function openCompanyPlan(id) {
+  const c = adminCache.companies.find(x => x.id === id), o = offerOf(id);
+  if (!c || !o) return;
+  const input = 'w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2.5 focus:outline-none focus:border-brand-500';
+  const el = (innerWidth < 768 ? openSheet : openPanel)(`Offre de ${c.name}`, `
+    <form data-form="company-plan" class="space-y-4 px-1 pb-2">
+      <div class="space-y-2">${adminCache.offers.plans.map(pl => `
+        <label class="flex items-center gap-3 p-3 rounded-xl bg-ink-900/50 cursor-pointer">
+          <input type="radio" name="plan" value="${escapeHtml(pl.key)}" ${o.plan === pl.key ? 'checked' : ''} class="w-5 h-5 accent-brand-500 shrink-0">
+          <span class="flex-1 min-w-0"><b>${escapeHtml(pl.name)}</b><span class="block text-xs text-slate-400">${escapeHtml(planFeatures(pl).slice(0, 3).join(' · '))}</span></span>
+          <span class="text-sm font-bold whitespace-nowrap">${planPrice(pl)}</span>
+        </label>`).join('')}</div>
+      <label class="block text-sm font-medium">Jusqu'au (facultatif)
+        <input type="date" name="until" value="${escapeHtml(o.plan_until || '')}" min="${todayISO()}" class="${input} mt-1">
+      </label>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" data-days="14" class="chip-btn">14 jours d'essai</button>
+        <button type="button" data-days="30" class="chip-btn">1 mois</button>
+        <button type="button" data-days="0" class="chip-btn">Sans date de fin</button>
+      </div>
+      <p class="text-xs text-slate-500">Avec une date, l'entreprise revient en Gratuit le lendemain, sans rien perdre. Sans date, l'offre reste jusqu'à ce que tu la changes. L'entreprise reçoit un message sur son accueil.</p>
+      <button type="submit" class="w-full ${B_MAIN} font-bold py-3 rounded-lg transition">Appliquer</button>
+    </form>`);
+  const form = $('form', el);
+  form.addEventListener('click', e => {
+    const b = e.target.closest('[data-days]'); if (!b) return;
+    const n = Number(b.dataset.days), d = new Date(); d.setDate(d.getDate() + n); d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+    form.elements.until.value = n ? d.toISOString().slice(0, 10) : '';
+  });
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const plan = form.elements.plan.value, until = plan === 'gratuit' ? null : form.elements.until.value || null;
+    const { error } = await supa.rpc('admin_set_company_plan', { p_company_id: id, p_plan: plan, p_until: until });
+    if (error) { notify(error.message, 'error'); return; }
+    el.remove();
+    notify(`${c.name} : offre ${offerPlan(plan).name}${until ? ` jusqu'au ${fmtDate(until)}` : ''}`, 'success');
+    renderPage(true);
+  });
+}
+
+// ---------- Super-admin : page « Offres » (offres et prix, partenaires, conseils par e-mail) ----------
+const TRADES = ['Plaquiste', 'Plombier', 'Électricien', 'Maçon', 'Menuisier', 'Couvreur', 'Carreleur', 'Peintre', 'Chauffagiste', 'Autre'];
+const csvCell = v => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
+function adminOffers(wrap, { companies, offers }) {
+  if (!offers) { wrap.innerHTML = aEmpty("Les offres n'ont pas pu être chargées. Appuie sur Rafraîchir."); return; }
+  const input = 'w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2.5 focus:outline-none focus:border-brand-500';
+  const tabs = [['plans', 'Offres', offers.requests.length], ['sponsors', 'Partenaires', offers.sponsors.filter(s => s.live).length], ['contacts', 'Conseils e-mail', offers.contacts.length]];
+  if (!tabs.some(t => t[0] === adminUI.offersTab)) adminUI.offersTab = 'plans';
+  const tab = adminUI.offersTab;
+  const active = companies.filter(c => c.status === 'active');
+  const eff = id => (offerOf(id) || {}).effective || 'gratuit';
+  const byPlan = key => active.filter(c => eff(c.id) === key).length;
+  let body = '';
+
+  if (tab === 'plans') {
+    const revenue = offers.plans.reduce((s, pl) => s + Number(pl.price_month) * byPlan(pl.key), 0);
+    const num = (name, label, value, attrs = '') => `
+      <label class="block text-xs uppercase tracking-wide text-slate-400">${label}
+        <input name="${name}" type="number" inputmode="decimal" value="${value ?? ''}" ${attrs} class="${input} mt-1 text-base normal-case text-slate-100">
+      </label>`;
+    const check = (name, label, on) => `<label class="flex items-center gap-2.5 text-sm"><input type="checkbox" name="${name}" ${on ? 'checked' : ''} class="w-5 h-5 accent-brand-500">${label}</label>`;
+    body = `
+      ${offers.requests.length ? aCard(`Demandes d'offre <span class="text-amber-400">(${offers.requests.length})</span>`, "Ces patrons ont demandé à changer d'offre. Aucun paiement n'est pris : tu actives à la main.", `<div class="space-y-2">${requestRows(offers)}</div>`) : ''}
+      ${aCard('Revenu simulé', 'Ce que rapporteraient les entreprises actives si chacune payait son offre. Aucun paiement réel pour le moment.', `
+        <div class="text-3xl font-bold text-brand-400" data-bind="revenue">${fmtPrice(revenue)} <span class="text-base font-semibold text-slate-400">HT / mois</span></div>
+        <div class="flex flex-wrap gap-2 mt-3">${offers.plans.map(pl => planBadge(pl, ` · ${byPlan(pl.key)}`)).join('')}</div>`)}
+      ${offers.plans.map(pl => aCard(`${escapeHtml(pl.name)} <span class="text-slate-500 font-normal text-sm">· ${byPlan(pl.key)} entreprise(s) active(s)</span>`, escapeHtml(pl.tagline || ''), `
+        <form data-form="plan" data-key="${escapeHtml(pl.key)}" class="space-y-4">
+          <div class="grid grid-cols-2 gap-3">
+            ${num('price', 'Prix HT / mois (€)', Number(pl.price_month), `min="0" max="9999" step="0.5" required ${pl.key === 'gratuit' ? 'disabled' : ''}`)}
+            ${num('members', 'Personnes max', pl.max_members, 'min="1" step="1" placeholder="Illimité"')}
+            ${num('projects', 'Chantiers actifs max', pl.max_open_projects, 'min="1" step="1" placeholder="Illimité"')}
+            ${num('chefs', "Chefs d'équipe max", pl.max_chefs, 'min="0" step="1" placeholder="Illimité"')}
+          </div>
+          <div class="flex flex-wrap gap-x-5 gap-y-2.5">
+            ${check('contractors', 'Intervenants', pl.contractors)}${check('reminders', 'Rappels', pl.reminders)}${check('ads', 'Encart partenaire (pub)', pl.ads)}
+          </div>
+          <p class="text-xs text-slate-500">Case vide = sans limite. Le changement s'applique tout de suite à toutes les entreprises de cette offre.</p>
+          <button type="submit" class="${B_SOFT} font-bold px-5 py-2.5 rounded-lg transition">Enregistrer ${escapeHtml(pl.name)}</button>
+        </form>`)).join('')}`;
+  }
+
+  if (tab === 'sponsors') {
+    const adPlans = offers.plans.filter(p => p.ads).map(p => p.key);
+    const reach = active.filter(c => adPlans.includes(eff(c.id))).length;
+    const ed = offers.sponsors.find(s => s.id === adminUI.sponsorEdit) || null;
+    const v = k => escapeHtml(ed ? ed[k] ?? '' : '');
+    const state_ = s => !s.active ? ['En pause', 'bg-slate-700 text-slate-300'] : s.live ? ['En ligne', 'bg-emerald-900/60 text-emerald-300']
+      : s.starts_on > todayISO() ? ['À venir', 'bg-sky-900/60 text-sky-300'] : ['Terminé', 'bg-orange-900/60 text-orange-300'];
+    body = `
+      ${aCard(ed ? `Modifier ${escapeHtml(ed.name)}` : 'Nouveau partenaire', `Un encart affiché sur l'accueil des entreprises dont l'offre comporte de la publicité (${reach} entreprise(s) active(s) aujourd'hui). Il est toujours signalé « Publicité · Partenaire ».`, `
+        <form data-form="sponsor" class="space-y-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label class="block text-sm font-medium">Nom du partenaire<input name="name" required maxlength="60" value="${v('name')}" placeholder="Ex : Négoce du Sud" class="${input} mt-1"></label>
+            <label class="block text-sm font-medium">Métier visé<select name="trade" class="${input} mt-1"><option value="">Tous les métiers</option>${TRADES.map(t => `<option ${ed && ed.trade === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+          </div>
+          <label class="block text-sm font-medium">Accroche<input name="title" required maxlength="80" value="${v('title')}" placeholder="Ex : -10 % sur le placo jusqu'à fin mars" class="${input} mt-1"></label>
+          <label class="block text-sm font-medium">Texte (facultatif)<textarea name="body" rows="2" maxlength="200" placeholder="Une ou deux lignes." class="${input} mt-1">${v('body')}</textarea></label>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label class="block text-sm font-medium">Lien (https://…)<input name="url" type="url" inputmode="url" maxlength="500" value="${v('url')}" placeholder="https://" class="${input} mt-1"></label>
+            <label class="block text-sm font-medium">Texte du bouton<input name="cta" maxlength="30" value="${v('cta')}" placeholder="En savoir plus" class="${input} mt-1"></label>
+            <label class="block text-sm font-medium">Téléphone (facultatif)<input name="phone" type="tel" maxlength="25" value="${v('phone')}" class="${input} mt-1"></label>
+            <div class="grid grid-cols-2 gap-3">
+              <label class="block text-sm font-medium">Du<input name="starts_on" type="date" value="${ed ? v('starts_on') : todayISO()}" class="${input} mt-1"></label>
+              <label class="block text-sm font-medium">Au<input name="ends_on" type="date" value="${v('ends_on')}" class="${input} mt-1"></label>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="submit" class="${B_MAIN} font-bold px-5 py-2.5 rounded-lg transition">${ed ? 'Enregistrer' : 'Mettre en ligne'}</button>
+            ${ed ? `<button type="button" data-do="sponsor-new" class="${B_SOFT} font-bold px-5 py-2.5 rounded-lg transition">Annuler</button>` : ''}
+          </div>
+        </form>`)}
+      ${aCard(`Partenaires <span class="text-slate-500 font-normal">(${offers.sponsors.length})</span>`, '', offers.sponsors.length ? `<div class="space-y-2">${offers.sponsors.map(s => `
+        <div class="p-3 rounded-lg bg-ink-900/50" data-sponsor-row="${escapeHtml(s.id)}">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0"><div class="font-medium break-words">${escapeHtml(s.name)}</div><div class="text-sm text-slate-300 break-words">${escapeHtml(s.title)}</div></div>
+            <span class="badge ${state_(s)[1]} whitespace-nowrap shrink-0">${state_(s)[0]}</span>
+          </div>
+          <div class="text-xs text-slate-500 mt-1">${escapeHtml(s.trade || 'Tous les métiers')} · du ${fmtDate(s.starts_on)}${s.ends_on ? ` au ${fmtDate(s.ends_on)}` : ', sans date de fin'}</div>
+          <div class="text-xs text-slate-400 mt-1">30 jours : <b>${Number(s.views_30)}</b> vue(s), <b>${Number(s.clicks_30)}</b> clic(s) · depuis le début : ${Number(s.views)} vue(s), ${Number(s.clicks)} clic(s)</div>
+          <div class="flex flex-wrap gap-2 mt-2.5">
+            ${aBtn(B_SOFT, 'sponsor-edit', s.id, 'Modifier')}${aBtn(B_SOFT, 'sponsor-toggle', s.id, s.active ? 'Mettre en pause' : 'Remettre en ligne')}${aBtn(B_SOFT, 'sponsor-delete', s.id, 'Supprimer')}
+          </div>
+        </div>`).join('')}</div>` : aEmpty("Aucun partenaire pour l'instant. Sans partenaire, le patron en offre gratuite voit à la place une présentation de l'offre suivante."))}`;
+  }
+
+  if (tab === 'contacts') {
+    const list = offers.contacts;
+    body = `
+      ${aCard(`Ils ont demandé les conseils <span class="text-slate-500 font-normal">(${list.length})</span>`, "Seules les personnes qui ont coché la case (à l'inscription ou dans « Mon compte ») et confirmé leur adresse sont ici. La date et l'origine de l'accord sont gardées comme preuve.", `
+        <div class="flex flex-wrap gap-2 mb-4">
+          <button type="button" data-do="contacts-copy" class="${B_MAIN} ${A_BTN}" ${list.length ? '' : 'disabled'}>Copier les adresses</button>
+          <button type="button" data-do="contacts-csv" class="${B_SOFT} ${A_BTN}" ${list.length ? '' : 'disabled'}>Télécharger le fichier</button>
+        </div>
+        ${list.length ? `<div class="space-y-2">${list.map(c => `
+          <div class="p-3 rounded-lg bg-ink-900/50">
+            <div class="font-medium break-words">${escapeHtml(`${c.first_name || ''} ${c.last_name || ''}`.trim() || c.email)}</div>
+            <div class="text-xs text-slate-400 break-all">${escapeHtml(c.email)}</div>
+            <div class="text-xs text-slate-500">${escapeHtml([c.company_name, c.trade, ROLE_LABELS[c.role]].filter(Boolean).join(' · ') || 'Sans entreprise')} · accord du ${fmtDate(c.opt_in_at)} (${c.source === 'inscription' ? "à l'inscription" : 'dans Mon compte'})</div>
+          </div>`).join('')}</div>` : aEmpty("Personne pour l'instant. La case est proposée à l'inscription et dans « Mon compte », jamais cochée d'avance.")}`)}
+      ${aCard('Les règles à respecter', '', `
+        <ul class="text-sm text-slate-300 space-y-2 list-disc pl-5">
+          <li>N'écris qu'aux personnes de cette liste, et seulement pour des conseils ou des nouveautés en lien avec leur métier.</li>
+          <li>Chaque e-mail doit dire qui l'envoie (BabTech) et contenir le lien de désinscription de la personne : il est dans le fichier, colonne « lien_desinscription ».</li>
+          <li>N'utilise jamais les adresses des clients saisies dans les chantiers : elles appartiennent aux artisans.</li>
+          <li>Retélécharge le fichier avant chaque envoi : ceux qui se sont désinscrits n'y sont plus.</li>
+        </ul>`)}`;
+  }
+
+  wrap.innerHTML = `
+    <div class="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">${tabs.map(([id, label, n]) =>
+      `<button type="button" data-offers-tab="${id}" class="chip-btn ${tab === id ? 'on' : ''}" aria-pressed="${tab === id}">${label} <span class="opacity-70">${n}</span></button>`).join('')}</div>
+    ${body}`;
+
+  const saveSponsor = (s, msg) => adminAction('admin_save_sponsor', {
+    p_id: s.id || null, p_name: s.name, p_title: s.title, p_body: s.body || '', p_cta: s.cta || '', p_url: s.url || '', p_phone: s.phone || '',
+    p_trade: s.trade || '', p_active: s.active ?? true, p_starts_on: s.starts_on || null, p_ends_on: s.ends_on || null }, msg);
+  wrap.addEventListener('click', async e => {
+    const t = e.target.closest('[data-offers-tab]');
+    if (t) { adminUI.offersTab = t.dataset.offersTab; renderPage(); return; }
+    const b = e.target.closest('[data-do]'); if (!b) return;
+    const s = offers.sponsors.find(x => x.id === b.dataset.id);
+    const links = () => offers.contacts.map(c => `${location.origin}${location.pathname}?stop=${c.token}`);
+    ({
+      'sponsor-edit':   () => { adminUI.sponsorEdit = s.id; renderPage(); },
+      'sponsor-new':    () => { adminUI.sponsorEdit = null; renderPage(); },
+      'sponsor-toggle': () => saveSponsor({ ...s, active: !s.active }, s.active ? 'Partenaire mis en pause' : 'Partenaire remis en ligne'),
+      'sponsor-delete': () => confirm(`Supprimer « ${s.name} » ? Ses chiffres (vues, clics) sont effacés aussi.`) && adminAction('admin_delete_sponsor', { p_id: s.id }, 'Partenaire supprimé'),
+      'contacts-copy':  async () => {
+        const text = offers.contacts.map(c => c.email).join(', ');
+        try { await navigator.clipboard.writeText(text); notify(`${offers.contacts.length} adresse(s) copiée(s)`, 'success'); } catch (err) { prompt('Copie les adresses :', text); }
+      },
+      'contacts-csv':   () => {
+        const l = links();
+        const rows = [['email', 'prenom', 'nom', 'entreprise', 'metier', 'role', 'accord_le', 'origine', 'lien_desinscription'],
+          ...offers.contacts.map((c, i) => [c.email, c.first_name, c.last_name, c.company_name, c.trade, ROLE_LABELS[c.role] || '', String(c.opt_in_at || '').slice(0, 10), c.source, l[i]])];
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(csvCell).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+        a.download = `gestchantier-conseils-${todayISO()}.csv`;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        notify('Fichier téléchargé', 'success');
+      },
+    })[b.dataset.do]?.();
+  });
+  wrap.addEventListener('submit', e => {
+    e.preventDefault();
+    const f = e.target.elements, nOrNull = x => x.value === '' ? null : Number(x.value);
+    if (e.target.dataset.form === 'plan') {
+      adminAction('admin_update_plan', { p_key: e.target.dataset.key, p_price: f.price.disabled ? 0 : Number(f.price.value), p_max_members: nOrNull(f.members),
+        p_max_open_projects: nOrNull(f.projects), p_max_chefs: nOrNull(f.chefs), p_contractors: f.contractors.checked, p_reminders: f.reminders.checked, p_ads: f.ads.checked }, 'Offre enregistrée');
+    } else if (e.target.dataset.form === 'sponsor') {
+      const ed = offers.sponsors.find(s => s.id === adminUI.sponsorEdit);
+      const s = { id: ed?.id, active: ed ? ed.active : true };
+      ['name', 'title', 'body', 'cta', 'url', 'phone', 'trade', 'starts_on', 'ends_on'].forEach(k => { s[k] = f[k].value.trim(); });
+      if (!s.url && !s.phone) { notify('Indique un lien ou un téléphone.', 'error'); return; }
+      adminUI.sponsorEdit = null;
+      saveSponsor(s, ed ? 'Partenaire enregistré' : 'Partenaire mis en ligne');
+    }
+  });
+}
+
+// ============================================================
 // NAVIGATION
 // ============================================================
 const PAGE_TITLES = { dashboard:'Tableau de bord', projects:'Chantiers', planning:'Planning', todos:'À prévoir', materials:'Matériel', tools:'Outillage',
-                      messages:'Messages', contractors:'Intervenants', team:'Équipe', rewards:'Trophées', companies:'Entreprises', users:'Utilisateurs', notices:'Annonces', log:'Journal' };
+                      messages:'Messages', contractors:'Intervenants', team:'Équipe', rewards:'Trophées', companies:'Entreprises', users:'Utilisateurs', offers:'Offres', notices:'Annonces', log:'Journal' };
 // Pages rangees dans « Plus » sur telephone
 const MORE_PAGES = ['todos', 'materials', 'tools', 'messages', 'contractors', 'team', 'rewards'];
-const ADMIN_PAGES = ['dashboard', 'companies', 'users', 'notices', 'log'];
+const ADMIN_PAGES = ['dashboard', 'companies', 'users', 'offers', 'notices', 'log'];
 // Chaque role a son propre menu : le super-admin ne voit pas les ecrans d'artisan, et inversement
 function pagesFor(role) {
   if (role === 'super_admin') return ADMIN_PAGES;
@@ -731,10 +1150,14 @@ async function renderPage(force=false) {
   else if (state.page === 'dashboard') await renderDashboard(host, force);
   else if (state.page === 'projects')  await renderProjects(host, force);
   else if (state.page === 'planning')  await renderPlanning(host, force);
+  else if (state.page === 'contractors' && !planCan('contractors'))
+    host.innerHTML = lockedHtml(`Les intervenants font partie de l'offre ${escapeHtml(planWith('contractors'))}`,
+      "Carnet d'intervenants et de sous-traitants, avec leur rôle, leur prix et le reste à payer sur chaque chantier. Ce que tu as déjà saisi est gardé.");
   else if (MODULES[state.page])        await renderModule(host, MODULES[state.page], force);
   else if (state.page === 'team')      await renderTeam(host, force);
   else if (state.page === 'rewards')   await renderRewards(host);
   if (force) refreshBell();
+  if (force && state.profile.role !== 'super_admin') loadPlan().catch(() => {});   // l'offre a pu changer entre-temps
 }
 
 // ============================================================
@@ -766,7 +1189,7 @@ function userStatus(u) {
 // ---------- Espace super-admin : Pilotage, Entreprises, Utilisateurs, Annonces, Journal ----------
 let adminCache = null;
 // Filtres et recherches : gardes d'un ecran a l'autre
-const adminUI = { companies: 'all', users: 'all', q: { companies: '', users: '', log: '' }, noticeTarget: '' };
+const adminUI = { companies: 'all', users: 'all', q: { companies: '', users: '', log: '' }, noticeTarget: '', offersTab: 'plans', sponsorEdit: null };
 const B_MAIN = 'bg-brand-500 hover:bg-brand-400 text-onbrand', B_SOFT = 'bg-ink-700 hover:bg-ink-600',
       B_OK = 'bg-emerald-600 hover:bg-emerald-500 text-white', B_DANGER = 'bg-rose-700/80 hover:bg-rose-600 text-white';
 const A_BTN = 'text-sm font-bold px-3.5 py-2 rounded-lg whitespace-nowrap transition';
@@ -848,13 +1271,13 @@ async function renderAdminPage(host, force) {
   const page = state.page;
   host.innerHTML = '<div class="spinner mx-auto my-10"></div>';
   if (force || !adminCache) {
-    const { data, error } = await supa.rpc('admin_overview');
+    const [{ data, error }, offers] = await Promise.all([supa.rpc('admin_overview'), supa.rpc('admin_offers')]);
     if (error) { notify(error.message, 'error'); host.innerHTML = aEmpty("Les données n'ont pas pu être chargées. Appuie sur Rafraîchir."); return; }
-    adminCache = data;
+    adminCache = { ...data, offers: offers.error ? null : offers.data };
   }
   const wrap = document.createElement('div');
   wrap.className = 'anim-in space-y-5';
-  await ({ dashboard: adminPilotage, companies: adminCompanies, users: adminUsers, notices: adminNotices, log: adminLog })[page](wrap, adminCache);
+  await ({ dashboard: adminPilotage, companies: adminCompanies, users: adminUsers, offers: adminOffers, notices: adminNotices, log: adminLog })[page](wrap, adminCache);
   if (state.page !== page || !host.isConnected) return;   // on a change d'ecran pendant le chargement
   wrap.addEventListener('click', e => adminClick(e, adminCache));
   host.innerHTML = '';
@@ -873,6 +1296,9 @@ function adminClick(e, { companies, users }) {
     'suspend-user':     () => confirm(`Suspendre le compte ${name} ?`) && adminAction('admin_set_user_status', { p_user_id: id, p_status: 'suspended' }, 'Compte suspendu'),
     'activate-user':    () => adminAction('admin_set_user_status', { p_user_id: id, p_status: 'active' }, 'Compte réactivé'),
     'view-company':     () => openCompanyDetail(id),
+    'plan':             () => openCompanyPlan(id),
+    'plan-accept':      () => { const r = (adminCache.offers?.requests || []).find(x => x.id === id); if (r) adminAction('admin_set_company_plan', { p_company_id: r.company_id, p_plan: r.plan, p_until: null }, `${r.company_name} : offre ${offerPlan(r.plan).name} activée`); },
+    'plan-refuse':      () => confirm('Refuser cette demande ? L\'entreprise garde son offre actuelle.') && adminAction('admin_refuse_plan_request', { p_request_id: id }, 'Demande refusée'),
     'reset-password':   () => confirm(`Créer un nouveau mot de passe pour ${name} ? L'ancien ne fonctionnera plus et ses appareils seront déconnectés.`) && resetUserPassword(id, name),
     'notice-to':        () => { adminUI.noticeTarget = id; navigate('notices'); },
     'delete-notice':    () => confirm('Retirer cette annonce ? Elle disparaît tout de suite chez les artisans.') && adminAction('admin_delete_notice', { p_notice_id: id }, 'Annonce retirée'),
@@ -881,7 +1307,7 @@ function adminClick(e, { companies, users }) {
 }
 
 // ---- Pilotage : les chiffres, ce qui attend une decision, qui relancer ----
-function adminPilotage(wrap, { visits, users, companies }) {
+function adminPilotage(wrap, { visits, users, companies, offers }) {
   const sum = (days, key) => visits.slice(-days).reduce((n, v) => n + (key ? v[key] : v.visitor + v.member), 0);
   const since = h => users.filter(u => u.last_seen_at && Date.now() - new Date(u.last_seen_at) < h * 3600e3).length;
   const pending = companies.filter(c => c.status === 'pending');
@@ -922,6 +1348,8 @@ function adminPilotage(wrap, { visits, users, companies }) {
     </div>`;
 
   wrap.innerHTML = `
+    ${offers?.requests.length ? aCard(`Demandes d'offre <span class="text-amber-400">(${offers.requests.length})</span>`, "Ces patrons ont demandé à changer d'offre. Aucun paiement n'est pris : tu actives à la main.",
+      `<div class="space-y-2">${requestRows(offers)}</div>`) : ''}
     ${pending.length ? aCard(`À valider <span class="text-amber-400">(${pending.length})</span>`, "Ces entreprises viennent de s'inscrire. Elles n'ont accès à rien tant que tu ne les as pas validées.",
       `<div class="space-y-2">${pending.map(c => row(escapeHtml(c.name),
         `${escapeHtml(c.trade || 'Métier non précisé')} · ${escapeHtml(c.owner_email || '')} · demande ${fmtAgo(c.created_at)}`,
@@ -948,7 +1376,8 @@ function adminPilotage(wrap, { visits, users, companies }) {
     ${aCard(`Inscriptions non terminées <span class="text-slate-500 font-normal">(${unfinished.length})</span>`, "Ils ont créé un compte mais n'ont pas encore créé leur entreprise.",
       unfinished.length ? `<div class="space-y-2">${unfinished.map(u => row(escapeHtml(`${u.first_name || ''} ${u.last_name || ''}`.trim() || u.email),
         `${escapeHtml(u.email)} · compte créé ${fmtAgo(u.created_at)}${u.confirmed === false ? ' · email non confirmé' : ''}`,
-        aMail(u.email))).join('')}</div>` : aEmpty('Aucune inscription en suspens.'))}`;
+        aMail(u.email))).join('')}</div>` : aEmpty('Aucune inscription en suspens.'))}
+    <button type="button" data-do="goto" data-page="log" class="md:hidden w-full ${B_SOFT} font-bold py-3 rounded-xl transition">Journal des actions</button>`;
 }
 
 // Recherche + filtres en pastilles, sans recharger les donnees
@@ -995,13 +1424,14 @@ function adminCompanies(wrap, { companies }) {
             </div>
             <div class="text-xs text-slate-400">${escapeHtml(c.trade || 'Métier non précisé')} · ${plural(Number(c.members) || 0, 'membre')} · ${plural(Number(c.projects) || 0, 'chantier')}</div>
             <div class="text-xs text-slate-500 break-words">${escapeHtml(c.owner_name || c.owner_email || 'Patron inconnu')} · ${c.status === 'pending' ? `demande ${fmtAgo(c.created_at)}` : c.last_activity ? `vue ${fmtAgo(c.last_activity)}` : 'jamais venue'}</div>
-            ${isQuiet(c) ? '<span class="badge bg-orange-900/60 text-orange-300 whitespace-nowrap mt-1.5">À relancer</span>' : ''}
+            <div class="flex flex-wrap gap-1.5 mt-1.5 empty:hidden">${offerOf(c.id) && c.status !== 'pending' && c.status !== 'rejected' ? planBadge(offerPlan(offerOf(c.id).effective), offerOf(c.id).effective !== offerOf(c.id).plan ? ' · essai terminé' : offerOf(c.id).plan_until ? ` · jusqu'au ${fmtDate(offerOf(c.id).plan_until)}` : '') : ''}${isQuiet(c) ? '<span class="badge bg-orange-900/60 text-orange-300 whitespace-nowrap">À relancer</span>' : ''}</div>
           </div>
         </div>
         <div class="flex flex-wrap gap-2 mt-3">
           ${c.status === 'pending' ? aBtn(B_OK, 'approve', c.id, 'Valider') + aBtn(B_DANGER, 'reject', c.id, 'Refuser') : ''}
           ${aBtn(c.status === 'pending' ? B_SOFT : B_MAIN, 'view-company', c.id, 'Voir la fiche')}
           ${aMail(c.owner_email)}${aTel(c.owner_phone)}
+          ${c.status === 'active' && offerOf(c.id) ? aBtn(B_SOFT, 'plan', c.id, 'Offre') : ''}
           ${c.status === 'active' ? aBtn(B_SOFT, 'notice-to', c.id, 'Annonce') + aBtn(B_SOFT, 'suspend-company', c.id, 'Suspendre') : ''}
           ${c.status === 'suspended' ? aBtn(B_OK, 'activate-company', c.id, 'Réactiver') : ''}
         </div>
@@ -1164,6 +1594,7 @@ async function renderDashboard(host, force) {
   // Recompenses et rappels : remplis a part, sans retarder l'affichage de l'accueil
   paintRewardsCard($('[data-bind="rewards-card"]', node)).catch(() => {});
   paintPushCard($('[data-bind="push-card"]', node)).catch(() => {});
+  paintSponsorCard($('[data-bind="sponsor-card"]', node)).catch(() => {});
 
   const kpisEl = $('[data-bind="kpis"]', node);
   kpisEl.innerHTML = kpis.map(k => `
@@ -1380,7 +1811,7 @@ async function renderProjects(host, force) {
         ${showFinance && p.budget_ht ? `<div class="mt-3 text-sm"><span class="text-slate-500">Budget HT :</span> <b class="text-brand-400">${fmtMoney(p.budget_ht)}</b></div>` : ''}
         <div class="mt-3 flex flex-wrap justify-end gap-2">
           <button type="button" class="to-planning text-xs bg-ink-700 hover:bg-ink-600 text-slate-200 px-3 py-1.5 rounded-lg">Planning</button>
-          ${canManage() ? `<button type="button" class="contractors text-xs bg-ink-700 hover:bg-ink-600 text-slate-200 px-3 py-1.5 rounded-lg">Intervenants${lineCount(p) ? ` · ${lineCount(p)}` : ''}</button>` : ''}
+          ${canManage() && planCan('contractors') ? `<button type="button" class="contractors text-xs bg-ink-700 hover:bg-ink-600 text-slate-200 px-3 py-1.5 rounded-lg">Intervenants${lineCount(p) ? ` · ${lineCount(p)}` : ''}</button>` : ''}
           <button type="button" class="journal text-xs bg-ink-700 hover:bg-ink-600 text-slate-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15z"/><path d="M6.5 17A2.5 2.5 0 0 0 4 19.5 2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>
             Journal
@@ -2603,6 +3034,13 @@ async function renderTeam(host) {
   if (e1) { notify(e1.message, 'error'); host.appendChild(node); return; }
 
   const membersEl = $('[data-bind="members"]', node);
+  if (state.profile.role === 'admin') {
+    const d = await loadPlan(), pl = d?.plan;
+    if (pl) {
+      const used = Number(d.usage.members) + Number(d.usage.invitations), full = pl.max_members != null && used >= pl.max_members;
+      membersEl.insertAdjacentHTML('beforebegin', `<p class="text-sm ${full ? 'text-amber-300' : 'text-slate-400'} mb-4" data-bind="plan-usage">Offre ${escapeHtml(pl.name)} : ${used}${pl.max_members == null ? '' : ` / ${pl.max_members}`} personne${used > 1 ? 's' : ''}${Number(d.usage.invitations) ? ', invitations comprises' : ''}.${full ? ' Pour agrandir l\'équipe, change d\'offre.' : ''} <button type="button" data-action="offer" class="underline">Mon offre</button></p>`);
+    }
+  }
   if (!members?.length) {
     membersEl.innerHTML = '<p class="text-sm text-slate-500">Aucun membre.</p>';
   } else {
@@ -2995,6 +3433,11 @@ const IOS_STEPS = `
   </ol>`;
 
 async function openReminders() {
+  if (!planCan('reminders')) {
+    (innerWidth < 768 ? openSheet : openPanel)('Rappels', `<div class="pb-4">${lockedHtml(`Les rappels font partie de l'offre ${escapeHtml(planWith('reminders'))}`,
+      "Ta journée le matin, le journal le soir, le bilan du vendredi : ils arrivent sur le téléphone, aux heures que tu choisis.")}</div>`);
+    return;
+  }
   const el = (innerWidth < 768 ? openSheet : openPanel)('Rappels', '<div class="spinner mx-auto my-8"></div>');
   const body = $('[data-bind="body"]', el);
   let pushKey = null;
@@ -3104,6 +3547,7 @@ async function openReminders() {
 
 // Carte d'invitation sur l'accueil, tant que les rappels ne sont pas actives sur cet appareil
 async function paintPushCard(box) {
+  if (!planCan('reminders')) return;
   if (Number(lsGet('gc.push.later') || 0) > Date.now()) return;
   const needInstall = !pushSupported() && isIOS && !isStandalone();
   if (!needInstall && (!pushSupported() || Notification.permission === 'denied')) return;
@@ -3152,6 +3596,8 @@ async function loadProfile() {
   } else {
     state.company = null;
   }
+  state.plan = null; state.sponsor = null;
+  if (state.company && profile.role !== 'super_admin') await loadPlan().catch(() => {});
 }
 
 async function tryAcceptInvite() {
@@ -3174,6 +3620,7 @@ async function tryAcceptInvite() {
 
 async function boot() {
   if (!supa) { showSetup(); return; }
+  if (!boot.stopChecked) { boot.stopChecked = true; handleUnsubscribeLink().catch(() => {}); }
   render(tpl('tpl-loading'));
   const { data: { session }, error } = await supa.auth.getSession();
   if (error) { notify(error.message, 'error'); showAuth(); return; }
