@@ -249,3 +249,62 @@ test('numéros à composer', () => {
   assert.equal(E.dial('+33 (0)6 22 33 44 55'), '+33622334455'); assert.equal(E.dial('0033 (0)6 22 33 44 55'), '0033622334455');
   assert.equal(E.dial('(0)4 67 11 22 33'), '0467112233'); assert.equal(E.dial('06.12.34.56.78'), '0612345678'); assert.equal(E.dial(null), '');
 });
+
+// ---------- Comptabilité ----------
+const TICKET = Uint8Array.from(Buffer.from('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', 'base64'));   // une petite photo de ticket (60 × 90)
+const R = (id, kind, d, amount = null, note = '') => ({ id, kind, day: d, amount, note, created_at: d + 'T10:00:00Z' });
+test('justificatifs : types, montants, totaux', () => {
+  assert.deepEqual(E.RECEIPT_KINDS.map(x => x[0]), ['carburant', 'repas', 'perso', 'achat', 'entretien', 'administratif']);
+  assert.equal(E.receiptKind('entretien'), 'Entretien locaux / véhicules'); assert.equal(E.receiptKind('inconnu'), 'Autre');
+  assert.equal(E.parseAmount('84,30'), 84.3); assert.equal(E.parseAmount(' 1 250 '), 1250); assert.equal(E.parseAmount('12.5'), 12.5); assert.equal(E.parseAmount(''), null); assert.equal(E.parseAmount(null), null);
+  for (const bad of ['abc', '-5', '12,345', '1e3', '1000000', '12,5,0']) assert.ok(Number.isNaN(E.parseAmount(bad)), bad);
+  assert.equal(E.euros(1234.5), '1 234,50 €'); assert.equal(E.euros('84.30'), '84,30 €'); assert.equal(E.euros(0), '0,00 €'); assert.equal(E.euros(999999.99), '999 999,99 €'); assert.equal(E.euros(null), '');
+  const t = E.receiptTotals([R('a', 'repas', '2027-03-02', '18.50'), R('b', 'carburant', '2027-03-09', 84.3), R('c', 'repas', '2027-03-10'), R('d', 'carburant', '2027-03-11', 0.1), R('e', 'carburant', '2027-03-12', 0.2)]);
+  assert.deepEqual(t.byKind.map(k => [k.kind, k.n, k.sum, k.missing]), [['carburant', 3, 84.6, 0], ['repas', 2, 18.5, 1]], "dans l'ordre des types, au centime près");
+  assert.deepEqual([t.n, t.sum, t.missing], [5, 103.1, 1]);
+  assert.deepEqual(E.receiptTotals([]), { n: 0, sum: 0, missing: 0, byKind: [] });
+});
+test('justificatifs : périodes', () => {
+  assert.deepEqual(E.period('2027-03'), { key: '2027-03', from: '2027-03-01', to: '2027-03-31', label: 'mars 2027' });
+  assert.deepEqual(E.period('2028-02'), { key: '2028-02', from: '2028-02-01', to: '2028-02-29', label: 'février 2028' });
+  assert.deepEqual(E.period('2027-T1'), { key: '2027-T1', from: '2027-01-01', to: '2027-03-31', label: '1er trimestre 2027 (janvier à mars)' });
+  assert.deepEqual(E.period('2027-T4'), { key: '2027-T4', from: '2027-10-01', to: '2027-12-31', label: '4e trimestre 2027 (octobre à décembre)' });
+  assert.deepEqual(E.period('2027'), { key: '2027', from: '2027-01-01', to: '2027-12-31', label: 'année 2027' });
+  assert.equal(E.period('2027-13'), null); assert.equal(E.period('n importe quoi'), null); assert.equal(E.period('2027-T5'), null);
+  assert.deepEqual(E.periodChoices('2027-03-10').map(p => p.key), ['2027-03', '2027-02', '2027-T1', '2026-T4', '2027', '2026']);
+  assert.deepEqual(E.periodChoices('2027-01-05').map(p => p.key), ['2027-01', '2026-12', '2027-T1', '2026-T4', '2027', '2026']);
+  assert.equal(E.monthShift('2027-01', -1), '2026-12'); assert.equal(E.monthShift('2026-12', 1), '2027-01'); assert.equal(E.monthShift('2027-03', 0), '2027-03');
+});
+test('justificatifs : le PDF pour le comptable', () => {
+  assert.deepEqual(E.jpegSize(TICKET), { w: 60, h: 90, n: 3 }); assert.equal(E.jpegSize(new Uint8Array([1, 2, 3])), null); assert.equal(E.jpegSize(null), null);
+  const rows = [{ ...R('a', 'carburant', '2027-03-09', 84.3, 'Plein du Trafic (Total) — "A9"'), jpeg: TICKET }, { ...R('b', 'repas', '2027-03-02', null, 'Déjeuner chantier Œuvre à 12 €\nligne 2'), jpeg: TICKET }, { ...R('c', 'perso', '2027-03-20', 12, '😀 ' + 'mot '.repeat(150)), jpeg: null }];
+  const pdf = E.receiptsPdf({ company: 'Dupont Plâtrerie (SARL)', label: 'mars 2027', made: '2027-04-02', rows });
+  assert.ok(pdf instanceof Uint8Array);
+  const s = Buffer.from(pdf).toString('latin1');
+  assert.ok(s.startsWith('%PDF-1.4') && s.trimEnd().endsWith('%%EOF'));
+  // la table des objets pointe au bon endroit : sans cela, un lecteur PDF refuse le fichier
+  const xref = Number(s.match(/startxref\n(\d+)\n%%EOF/)[1]); assert.equal(s.slice(xref, xref + 4), 'xref');
+  const offs = [...s.slice(xref).matchAll(/^(\d{10}) 00000 n \r?\n/gm)].map(m => Number(m[1])); assert.ok(offs.length >= 10);
+  offs.forEach((o, i) => assert.equal(s.slice(o, o + `${i + 1} 0 obj`.length), `${i + 1} 0 obj`, 'objet ' + (i + 1)));
+  for (const m of s.matchAll(/\/Length (\d+) >>\nstream\n/g)) assert.equal(s.slice(m.index + m[0].length + Number(m[1]), m.index + m[0].length + Number(m[1]) + 10), '\nendstream', 'longueur de flux');
+  assert.equal((s.match(/\/Type \/Page\b/g) || []).length, 4, 'une page de résumé, puis une page par justificatif');
+  assert.equal((s.match(/\/Subtype \/Image/g) || []).length, 2, 'les deux photos lisibles sont dedans');
+  assert.ok(s.includes('/Width 60 /Height 90') && s.includes('/DCTDecode') && s.includes('/DeviceRGB'));
+  // le texte : accents et euro dans l'encodage du PDF, parenthèses protégées, rien qui casse le fichier
+  assert.ok(s.includes('Dupont Pl\xe2trerie \\(SARL\\)') && s.includes('84,30 \x80') && s.includes('Entretien') === false && s.includes('Carburant') && s.includes('09/03/2027'));
+  assert.ok(s.includes('\x8cuvre \xe0 12 \x80 ligne 2'), 'œ et € sont écrits, le retour à la ligne est aplati');
+  assert.ok(s.includes('Photo illisible'), 'une photo perdue est dite, pas cachée'); assert.ok(s.includes('1 sans montant'));
+  // dans l'ordre des dates, numérotés
+  assert.ok(s.indexOf('02/03/2027') < s.indexOf('09/03/2027') && s.indexOf('09/03/2027') < s.indexOf('20/03/2027'));
+  // beaucoup de justificatifs : la liste continue sur plusieurs pages
+  const many = E.receiptsPdf({ company: 'A', label: 'année 2027', made: '2028-01-03', rows: [...Array(90)].map((_, i) => ({ ...R('r' + i, 'achat', '2027-05-01', 1), jpeg: null })) });
+  assert.equal((Buffer.from(many).toString('latin1').match(/\/Type \/Page\b/g) || []).length, 3 + 90, 'la liste déborde sur trois pages');
+  // des caractères larges ne débordent pas sur le montant : 190 points de colonne, un « @ » en prend 10
+  const wide = Buffer.from(E.receiptsPdf({ company: 'A', label: 'mars 2027', made: '2027-04-02', rows: [{ ...R('w', 'achat', '2027-03-01', 5, '@'.repeat(80)), jpeg: null }] })).toString('latin1');
+  const cut = wide.match(/\((@+)\x85\) Tj/); assert.ok(cut && cut[1].length <= 18 && cut[1].length >= 15, 'coupé à la bonne largeur : ' + (cut && cut[1].length));
+  assert.ok(Math.max(...[...wide.matchAll(/\((@+)\) Tj/g)].map(m => m[1].length)) <= 48, 'et sur la page du justificatif, chaque ligne tient entre les marges');
+  // un PDF en plusieurs parties : la numérotation continue
+  const part2 = Buffer.from(E.receiptsPdf({ company: 'A', label: 'mars 2027, partie 2 sur 2', made: '2027-04-02', first: 65, rows: [{ ...R('p', 'achat', '2027-03-01', 5), jpeg: null }] })).toString('latin1');
+  assert.ok(part2.includes('(N\xb0 66 ') && !part2.includes('(N\xb0 1 ') && part2.includes('(66) Tj'));
+  const empty = E.receiptsPdf({ company: 'A', label: 'mars 2027', made: '2027-04-02', rows: [] }); assert.equal((Buffer.from(empty).toString('latin1').match(/\/Type \/Page\b/g) || []).length, 1);
+});

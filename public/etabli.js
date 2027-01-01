@@ -428,7 +428,7 @@ export function setAside(data, when, role) {
 // Un numéro à composer : « +33 (0)6 12... » s'appelle sans ce zéro
 export const dial = phone => String(phone || '').replace(/^(\s*(?:\+|00)[\d\s.]*)\(\s*0\s*\)/, '$1').replace(/[^0-9+]/g, '');
 // Une photo réduite et redessinée (1600 px, JPEG) : légère, et sans le lieu que le téléphone y cache
-export async function shrinkPhoto(file, max = 1600) {
+export async function shrinkPhoto(file, max = 1600, quality = 0.82) {
   let pic, url = '';
   try { pic = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
   catch (e) {                                   // vieux Safari, ou format que createImageBitmap ne lit pas
@@ -438,5 +438,145 @@ export async function shrinkPhoto(file, max = 1600) {
   const w = pic.naturalWidth || pic.width, h = pic.naturalHeight || pic.height, k = Math.min(1, max / Math.max(w, h)), canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(w * k)); canvas.height = Math.max(1, Math.round(h * k));
   canvas.getContext('2d').drawImage(pic, 0, 0, canvas.width, canvas.height); pic.close?.(); if (url) URL.revokeObjectURL(url);
-  return new Promise((ok, ko) => canvas.toBlob(b => b ? ok(b) : ko(new Error('image')), 'image/jpeg', 0.82));
+  return new Promise((ok, ko) => canvas.toBlob(b => b ? ok(b) : ko(new Error('image')), 'image/jpeg', quality));
+}
+
+// ============================================================
+// Comptabilité : les justificatifs du patron (tickets, factures en photo)
+// ============================================================
+export const RECEIPT_KINDS = [['carburant', 'Carburant'], ['repas', 'Repas'], ['perso', 'Perso'], ['achat', 'Achat ponctuel'], ['entretien', 'Entretien locaux / véhicules'], ['administratif', 'Administratif']];
+export const receiptKind = k => (RECEIPT_KINDS.find(x => x[0] === k) || [k, 'Autre'])[1];
+// Un montant tapé au clavier : « 84,30 » → 84.3 ; rien → null ; illisible → NaN
+export function parseAmount(s) {
+  const t = String(s ?? '').replace(/[\s\u00a0\u202f€]/g, '');
+  return !t ? null : /^\d{1,6}([.,]\d{1,2})?$/.test(t) ? Number(t.replace(',', '.')) : NaN;
+}
+const hasAmount = r => r.amount != null && r.amount !== '' && Number.isFinite(Number(r.amount));
+// « 1 234,50 € », toujours écrit pareil (à l'écran comme dans le PDF)
+export const euros = n => { if (n == null || n === '' || !Number.isFinite(Number(n))) return '';
+  const c = Math.round(Number(n) * 100); return `${String(Math.floor(c / 100)).replace(/\B(?=(\d{3})+$)/g, ' ')},${pad(c % 100)} €`; };
+// Les totaux, comptés en centimes : par type (dans l'ordre des types), puis en tout. `missing` : ceux qui n'ont pas de montant.
+export function receiptTotals(rows) {
+  const sum = l => l.filter(hasAmount).reduce((s, r) => s + Math.round(Number(r.amount) * 100), 0) / 100, miss = l => l.filter(r => !hasAmount(r)).length;
+  const byKind = RECEIPT_KINDS.map(([kind, label]) => { const l = rows.filter(r => r.kind === kind); return { kind, label, n: l.length, sum: sum(l), missing: miss(l) }; }).filter(k => k.n);
+  return { n: rows.length, sum: sum(rows), missing: miss(rows), byKind };
+}
+// Une période à envoyer au comptable : un mois « 2027-03 », un trimestre « 2027-T1 », une année « 2027 »
+const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+const monthEnd = (y, m) => pad(new Date(Date.UTC(y, m, 0)).getUTCDate());
+export function period(key) {
+  let m = /^(\d{4})-(\d{2})$/.exec(key || '');
+  if (m) { const y = +m[1], mo = +m[2]; return mo < 1 || mo > 12 ? null : { key, from: `${key}-01`, to: `${key}-${monthEnd(y, mo)}`, label: `${MOIS[mo - 1]} ${y}` }; }
+  m = /^(\d{4})-T([1-4])$/.exec(key || '');
+  if (m) { const y = +m[1], q = +m[2], a = q * 3 - 2, b = q * 3;
+    return { key, from: `${y}-${pad(a)}-01`, to: `${y}-${pad(b)}-${monthEnd(y, b)}`, label: `${q === 1 ? '1er' : q + 'e'} trimestre ${y} (${MOIS[a - 1]} à ${MOIS[b - 1]})` }; }
+  return /^\d{4}$/.test(key || '') ? { key, from: `${key}-01-01`, to: `${key}-12-31`, label: `année ${key}` } : null;
+}
+export const monthShift = (ym, n) => { const [y, m] = ym.split('-').map(Number), t = y * 12 + m - 1 + n; return `${Math.floor(t / 12)}-${pad(t % 12 + 1)}`; };
+// Ce qu'on propose d'envoyer : ce mois, le mois dernier, ce trimestre, le précédent, cette année, l'an dernier
+export function periodChoices(today) {
+  const ym = today.slice(0, 7), y = +today.slice(0, 4), q = Math.ceil(+today.slice(5, 7) / 3);
+  return [ym, monthShift(ym, -1), `${y}-T${q}`, q === 1 ? `${y - 1}-T4` : `${y}-T${q - 1}`, String(y), String(y - 1)].map(period);
+}
+
+// ---- Le PDF pour le comptable : écrit ici, sans bibliothèque (aucun script extérieur n'est permis) ----
+// Largeur, hauteur et nombre de couleurs d'une photo JPEG, lus dans le fichier ; null si ce n'en est pas une
+export function jpegSize(b) {
+  if (!b || b.length < 4 || b[0] !== 0xFF || b[1] !== 0xD8) return null;
+  for (let i = 2; i + 9 < b.length;) {
+    if (b[i] !== 0xFF) return null;
+    const k = b[i + 1];
+    if (k === 0xFF) { i++; continue; }
+    if (k === 0x01 || (k >= 0xD0 && k <= 0xD8)) { i += 2; continue; }
+    if (k >= 0xC0 && k <= 0xCF && ![0xC4, 0xC8, 0xCC].includes(k)) return { w: (b[i + 7] << 8) | b[i + 8], h: (b[i + 5] << 8) | b[i + 6], n: b[i + 9] };
+    const len = (b[i + 2] << 8) | b[i + 3]; if (len < 2) return null;
+    i += 2 + len;
+  }
+  return null;
+}
+// Le texte dans l'alphabet du PDF (WinAnsi) : une ligne, sans retour ; ce qu'il ne sait pas écrire devient « ? »
+const WIN = { '€': 128, '‚': 130, '„': 132, '…': 133, 'Š': 138, 'Œ': 140, 'Ž': 142, '‘': 145, '’': 146, '“': 147, '”': 148, '•': 149, '–': 150, '—': 151, '™': 153, 'š': 154, 'œ': 156, 'ž': 158, 'Ÿ': 159 };
+const WIN_BACK = new Set(Object.values(WIN));
+const pdfChars = s => [...String(s ?? '').replace(/[\s\u00a0\u202f]+/g, ' ').trim()].map(ch => { const c = ch.codePointAt(0);
+  return WIN[ch] ? String.fromCharCode(WIN[ch]) : (c >= 32 && c <= 126) || (c >= 161 && c <= 255) || WIN_BACK.has(c) ? ch : '?'; }).join('');
+const pdfStr = s => '(' + s.replace(/[\\()]/g, '\\$&') + ')';
+// Largeur d'un texte en Helvetica : les vraies largeurs de la police (millièmes du corps), de l'espace à « ~ », puis les signes à part.
+// Une lettre accentuée a la largeur de sa lettre. Sans cela, un texte plein de « @ » ou de « — » débordait sur le montant.
+const W_ASCII = [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015,
+  667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333,
+  556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584];
+const W_MORE = { 128: 556, 130: 222, 132: 333, 133: 1000, 138: 667, 140: 1000, 142: 611, 145: 222, 146: 222, 147: 333, 148: 333, 149: 350, 150: 556, 151: 1000, 153: 1000, 154: 500, 156: 944, 158: 500, 159: 667,
+  161: 333, 166: 260, 168: 333, 169: 737, 170: 370, 171: 556, 172: 584, 174: 737, 175: 333, 176: 400, 177: 584, 178: 333, 179: 333, 180: 333, 182: 537, 183: 278, 184: 333, 185: 333, 186: 365, 187: 556, 188: 834, 189: 834, 190: 834, 191: 611,
+  198: 1000, 208: 722, 215: 584, 216: 778, 222: 667, 223: 611, 230: 889, 240: 556, 247: 584, 248: 611, 254: 556 };
+const glyph = ch => { const c = ch.charCodeAt(0); if (c >= 32 && c <= 126) return W_ASCII[c - 32]; if (W_MORE[c]) return W_MORE[c];
+  const base = ch.normalize('NFD').charCodeAt(0); return base !== c && base >= 65 && base <= 122 ? W_ASCII[base - 32] : 556; };
+// en gras, les chiffres gardent leur largeur (les montants s'alignent) ; les lettres sont un peu plus larges
+const textW = (s, size, bold) => [...s].reduce((n, ch) => n + glyph(ch), 0) * size / 1000 * (bold && /[^\d ,.\x80]/.test(s) ? 1.08 : 1);
+const fit = (s, max, size) => { let t = pdfChars(s); if (textW(t, size) <= max) return t; while (t && textW(t + '\x85', size) > max) t = t.slice(0, -1); return t.trimEnd() + '\x85'; };
+const wrap = (s, max, size, lines) => { const out = []; let cur = '';
+  for (let word of pdfChars(s).split(' ')) {
+    while (textW(word, size) > max) { let k = word.length; while (k > 1 && textW(word.slice(0, k), size) > max) k--; if (cur) { out.push(cur); cur = ''; } out.push(word.slice(0, k)); word = word.slice(k); }
+    if (cur && textW(cur + ' ' + word, size) > max) { out.push(cur); cur = word; } else cur = cur ? cur + ' ' + word : word;
+  }
+  if (cur) out.push(cur);
+  return out.length > lines ? [...out.slice(0, lines - 1), fit(out[lines - 1] + ' ' + out[lines], max, size).replace(/\x85?$/, '\x85')] : out; };
+// rows : { kind, day, note, amount, created_at, jpeg } ; jpeg : les octets de la photo, ou null si elle n'a pas pu être lue.
+// Rend les octets du PDF : une page de résumé (totaux par type, liste), puis une page par justificatif, dans l'ordre des dates.
+export function receiptsPdf({ company, label, made, rows, first = 0 }) {   // first : combien de justificatifs dans les PDF d'avant (numérotation à la suite)
+  const PW = 595, PH = 842, M = 40, pages = [];   // A4, en points
+  let cur = null, y = 0;
+  const page = () => { cur = { ops: [], imgs: [] }; pages.push(cur); y = PH - M - 12; };
+  const text = (x, at, s, { size = 10, bold = false, right = false, gray = 0 } = {}) => { const t = pdfChars(s); if (!t) return;
+    cur.ops.push(`BT ${gray} g /F${bold ? 2 : 1} ${size} Tf ${(right ? x - textW(t, size, bold) : x).toFixed(1)} ${at.toFixed(1)} Td ${pdfStr(t)} Tj ET`); };
+  const rule = (at, g = .75) => cur.ops.push(`${g} G 0.5 w ${M} ${at.toFixed(1)} m ${PW - M} ${at.toFixed(1)} l S`);
+  const fr = d => String(d || '').slice(0, 10).split('-').reverse().join('/');
+  const list = [...rows].sort((a, b) => String(a.day).localeCompare(String(b.day)) || String(a.created_at || '').localeCompare(String(b.created_at || '')));
+  const tot = receiptTotals(list), B = { bold: true };
+
+  // ---- le résumé ----
+  page();
+  text(M, y - 4, 'Justificatifs', { size: 20, bold: true }); y -= 28;
+  text(M, y, fit(company, PW - 2 * M, 13), { size: 13 }); y -= 18;
+  text(M, y, `${cap(label)} · ${tot.n} justificatif${tot.n > 1 ? 's' : ''}`, { size: 11 }); y -= 15;
+  text(M, y, `Document préparé le ${fr(made)} avec GestChantier. Montants TTC saisis par l'entreprise, à vérifier sur les pièces.`, { size: 8.5, gray: .4 }); y -= 28;
+  if (!tot.n) text(M, y, 'Aucun justificatif sur cette période.', { size: 11 });
+  else {
+    text(M, y, 'Par type', { size: 12, bold: true }); text(PW - M - 110, y, 'Nombre', { right: true, gray: .4 }); text(PW - M, y, 'Total', { right: true, gray: .4 }); y -= 7; rule(y); y -= 15;
+    tot.byKind.forEach(k => { text(M, y, k.label); text(PW - M - 110, y, String(k.n), { right: true }); text(PW - M, y, k.n > k.missing ? euros(k.sum) : '\u2014', { right: true }); y -= 15; });
+    rule(y + 9); y -= 6; text(M, y, 'Total', B); text(PW - M - 110, y, String(tot.n), { ...B, right: true }); text(PW - M, y, tot.n > tot.missing ? euros(tot.sum) : '\u2014', { ...B, right: true }); y -= 15;
+    if (tot.missing) { text(M, y, `${tot.missing} sans montant saisi : à lire sur la pièce.`, { size: 9, gray: .4 }); y -= 13; }
+    y -= 16;
+    const head = () => { text(M, y, 'N°', B); text(M + 30, y, 'Date', B); text(M + 95, y, 'Type', B); text(M + 250, y, 'Description', B); text(PW - M, y, 'Montant', { ...B, right: true }); y -= 7; rule(y); y -= 14; };
+    head();
+    list.forEach((r, i) => { if (y < M + 24) { page(); head(); }
+      text(M, y, String(i + 1 + first)); text(M + 30, y, fr(r.day)); text(M + 95, y, fit(receiptKind(r.kind), 150, 10)); text(M + 250, y, fit(r.note, 190, 10)); text(PW - M, y, euros(r.amount), { right: true }); y -= 15; });
+  }
+  // ---- une page par justificatif ----
+  list.forEach((r, i) => { page();
+    text(M, y, `N° ${i + 1 + first} · ${fr(r.day)} · ${receiptKind(r.kind)}`, { size: 13, bold: true }); text(PW - M, y, euros(r.amount), { size: 13, bold: true, right: true }); y -= 9; rule(y); y -= 17;
+    wrap(r.note, PW - 2 * M, 10.5, 6).forEach(l => { text(M, y, l, { size: 10.5 }); y -= 14; });
+    const s = jpegSize(r.jpeg);
+    if (!s || !s.w || !s.h || ![1, 3].includes(s.n)) { text(M, y - 10, "Photo illisible : elle n'a pas pu être jointe.", { size: 10, gray: .4 }); return; }
+    const bw = PW - 2 * M, bh = y - 4 - (M + 18), k = Math.min(bw / s.w, bh / s.h), w = s.w * k, h = s.h * k, name = `Im${cur.imgs.length + 1}`;
+    cur.imgs.push({ name, ...s, data: r.jpeg });
+    cur.ops.push(`q ${w.toFixed(1)} 0 0 ${h.toFixed(1)} ${(M + (bw - w) / 2).toFixed(1)} ${(y - 4 - h).toFixed(1)} cm /${name} Do Q`); });
+
+  // ---- le fichier ----
+  const objs = [null, null, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'];   // 1 : catalogue, 2 : pages, 3 et 4 : polices
+  const add = o => objs.push(o);   // rend le numéro de l'objet
+  const kids = pages.map((p, i) => { cur = p;
+    text(M, M - 12, fit(`GestChantier · ${company} · ${label}`, PW - 2 * M - 80, 8), { size: 8, gray: .5 }); text(PW - M, M - 12, `page ${i + 1} / ${pages.length}`, { size: 8, gray: .5, right: true });
+    const xo = p.imgs.map(im => `/${im.name} ${add([`<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /${im.n === 1 ? 'DeviceGray' : 'DeviceRGB'} /BitsPerComponent 8 /Filter /DCTDecode /Length ${im.data.length} >>\nstream\n`, im.data, '\nendstream'])} 0 R`).join(' ');
+    const body = p.ops.join('\n'), c = add(`<< /Length ${body.length} >>\nstream\n${body}\nendstream`);
+    return add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>${xo ? ` /XObject << ${xo} >>` : ''} >> /Contents ${c} 0 R >>`); });
+  objs[0] = '<< /Type /Catalog /Pages 2 0 R >>'; objs[1] = `<< /Type /Pages /Count ${kids.length} /Kids [${kids.map(k => `${k} 0 R`).join(' ')}] >>`;
+  const info = add(`<< /Title ${pdfStr(pdfChars(`Justificatifs ${label} - ${company}`))} /Producer (GestChantier) >>`);
+  const chunks = [], offs = []; let pos = 0;
+  const put = b => { const u = typeof b === 'string' ? Uint8Array.from(b, ch => ch.charCodeAt(0) & 255) : b; chunks.push(u); pos += u.length; };
+  put('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n');
+  objs.forEach((o, i) => { offs.push(pos); put(`${i + 1} 0 obj\n`); [].concat(o).forEach(put); put('\nendobj\n'); });
+  const xref = pos;
+  put(`xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offs.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R /Info ${info} 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  const out = new Uint8Array(pos); let at = 0; chunks.forEach(c => { out.set(c, at); at += c.length; });
+  return out;
 }

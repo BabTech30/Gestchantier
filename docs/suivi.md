@@ -5,8 +5,8 @@ Mis à jour à chaque lot de travail. C'est la mémoire commune : ce qui n'est p
 ## En ce moment
 
 - **En ligne** : l'appli jusqu'à l'alerte d'inscription au super-admin et aux messages visibles dans le village (base : migrations 001 à 027 ; fonctions `rappels` et `intervention` ; cache `gc-v9`).
-- **Prêt, pas en ligne** : rien.
-- **Ensuite, dans cet ordre** : le module Comptabilité (voir « Idées du propriétaire ») ; plusieurs cartes de village selon la taille de l'entreprise ; village personnalisé aux couleurs de l'entreprise comme grande récompense ; consolidation de la 3D.
+- **Prêt, pas en ligne** : le module **Comptabilité** (migration 028, puis le site ; passer le cache à `gc-v10`). Aucune fonction serveur à toucher.
+- **Ensuite, dans cet ordre** : le portfolio (troisième destination d'une photo) ; plusieurs cartes de village selon la taille de l'entreprise ; village personnalisé aux couleurs de l'entreprise comme grande récompense ; consolidation de la 3D.
 
 ## Décidé
 
@@ -21,16 +21,22 @@ Mis à jour à chaque lot de travail. C'est la mémoire commune : ce qui n'est p
 | Alerte d'inscription | À la création de l'entreprise (pas du simple compte) ; nom et métier seulement, jamais d'e-mail dans la notification ; 20 par heure au plus |
 | Message « lu » | Par « J'ai lu » ou en ouvrant la page Messages ; ouvrir la cloche ne vaut pas lecture. Un message reste 14 jours au panneau, épinglé tant qu'un plus récent ne le remplace pas |
 | Ordre des cartes | Inchangé ; seule une annonce de GestChantier passe devant |
+| Comptabilité | Le patron seul (ni chef, ni compagnon, ni intervenant ; le super-admin n'y a pas accès par l'appli) ; photo datée, six types, description écrite ou dictée, montant TTC facultatif ; PDF fabriqué dans l'appli |
 
 ## Idées du propriétaire (à construire une par une, après accord sur le fonctionnement)
 
 - **Une photo, trois destinations** : en prenant une photo, choisir où elle va : un chantier (existe), le **portfolio** de l'entreprise (ses plus belles réalisations, à montrer), ou la **comptabilité**.
-- **Bâtiment Comptabilité** dans le village : tickets et factures pris en photo, rangés par type de justificatif : carburant, repas (note de frais), perso, achat ponctuel, entretien locaux/véhicules, administratif. Les documents sont gardés et **ressortent pour faire les bilans**.
-  - Décidé par le propriétaire : **le patron seul** voit les justificatifs (ni chef, ni compagnon, ni intervenant) ; chaque photo est **datée**, avec une **description écrite ou dictée** ; le comptable reçoit un **PDF**.
-  - Proposé, à confirmer : montant facultatif (pour les totaux par type dans le PDF) ; PDF fabriqué dans l'appli, sans service extérieur (résumé par type, puis une page par justificatif) ; rangement à part des photos de chantier.
-  - À vérifier avant de le dire aux clients : la valeur d'une photo de ticket sans l'original papier, et la durée de conservation.
+- **Bâtiment Comptabilité** : construit (voir ci-dessous). Reste de l'idée : que les documents ressortent pour faire les **bilans** au-delà du PDF par période.
 - **Améliorations de style** de l'appli : à préciser écran par écran.
 - **L'IA du client branchée sur l'appli** (évolution, à la vente) : le client connecte sa propre IA pour analyser ses documents ou modifier ses données lui-même. Demandera un accès réservé à son entreprise, limité et révocable, jamais les données d'un autre.
+
+## Comptabilité : ce qui est construit, ce qui reste ouvert
+
+- **Construit** : table `receipts` et coffre privé `justificatifs` (028), réservés au patron par la base ; page « Comptabilité » (mois par mois, filtre par type, total) ; le bouton photo du bas propose « Chantier » ou « Comptabilité » au patron ; corriger, supprimer ; « Envoyer au comptable » fabrique un PDF par mois, trimestre ou année (résumé par type, puis une page par justificatif), à partager ou télécharger ; bâtiment dans le village, sur une rangée que seul le patron voit ; l'export des données du patron contient la liste.
+- **Limites voulues** : 120 justificatifs par PDF (au-delà, l'appli propose plusieurs PDF de taille égale, numérotés à la suite) ; photos seulement (pas de facture reçue en PDF) ; le chiffre sur la photo n'est pas lu, le montant se tape.
+- **À décider avec le propriétaire** : dans quelle offre (aujourd'hui : toutes) ; ce qu'on dit de la valeur d'une photo sans l'original papier et de la durée de conservation (l'écran dit « Garde aussi les originaux papier ») ; une facture en PDF comme justificatif.
+- **À savoir** : le super-admin peut modifier n'importe quel profil, donc se donner le rôle de patron d'une entreprise (règle de la migration 014, d'avant ce lot) ; « le patron seul » tient tant qu'il ne le fait pas. À resserrer avant de vendre.
+- **À faire un jour** : effacer du coffre les photos d'une entreprise supprimée (la base efface les lignes, pas les fichiers) et les rares photos restées sans ligne ; des vignettes légères dans la liste (la photo entière est chargée).
 
 ## Plus tard
 
@@ -46,6 +52,8 @@ Mis à jour à chaque lot de travail. C'est la mémoire commune : ce qui n'est p
 - `gestchantier.babtech.fr` : à raccorder dans Netlify.
 
 ## Jamais vérifié
+
+- La Comptabilité sur un vrai téléphone : la photo, la dictée, et surtout le partage du PDF vers l'e-mail (iPhone et Android).
 
 - La page de l'intervenant sur un vrai iPhone ancien (iOS 15 ou 16).
 - L'alerte d'inscription reçue sur un vrai iPhone (il faut l'appli sur l'écran d'accueil, iOS 16.4 ou plus).

@@ -32,7 +32,7 @@ const MOB = { width: 390, height: 844 }, DESK = { width: 1280, height: 900 };
     await p.click('.tabbar [data-page="planning"]'); await p.waitForTimeout(400); ok(await title(p) === 'Planning', 'onglet Planning');
     await p.click('.tabbar [data-action="more"]'); await p.waitForSelector('.sheet'); await p.waitForTimeout(350); await p.screenshot({ path: S + '/n-plus.png' });
     const rows = (await p.locator('.sheet .sheet-row span').allTextContents()).join('|');
-    ok(rows === 'Équipe|Intervenants|Outillage|Trophées|Toutes les tâches|Matériel|Messages|Mon offre|Rappels|Mon compte|Passer en thème clair|Rafraîchir|Déconnexion', 'menu Plus (patron): ' + rows);
+    ok(rows === 'Équipe|Intervenants|Comptabilité|Outillage|Trophées|Toutes les tâches|Matériel|Messages|Mon offre|Rappels|Mon compte|Passer en thème clair|Rafraîchir|Déconnexion', 'menu Plus (patron): ' + rows);
     await p.click('.sheet [data-go="materials"]'); await p.waitForTimeout(400);
     ok(await title(p) === 'Matériel' && await p.locator('.sheet').count() === 0, 'Plus -> Matériel');
     ok(await p.locator('.tabbar [data-action="more"]').evaluate(e => e.classList.contains('on')), 'onglet Plus actif sur une page rangee dedans');
@@ -67,7 +67,7 @@ const MOB = { width: 390, height: 844 }, DESK = { width: 1280, height: 900 };
   { const p = await open('admin', 'light', DESK, 'patron-ordi');
     ok(!(await p.locator('.tabbar').isVisible()), 'ordinateur: pas de barre du bas');
     const side = (await p.locator('aside .nav-btn').allTextContents()).map(s => s.trim()).join('|');
-    ok(side === 'Accueil|Chantiers|Planning|Équipe|Intervenants|Outillage|Trophées|Toutes les tâches|Matériel|Messages', 'ordinateur patron: menu = ' + side);
+    ok(side === 'Accueil|Chantiers|Planning|Équipe|Intervenants|Comptabilité|Outillage|Trophées|Toutes les tâches|Matériel|Messages', 'ordinateur patron: menu = ' + side);
     ok(await p.locator('header [data-action="refresh"]').isVisible() && await p.locator('header [data-action="theme"]').isVisible(), 'ordinateur: rafraichir/theme dans l\'en-tete');
     await p.click('aside [data-page="todos"]'); await p.waitForTimeout(400); ok(await title(p) === 'Toutes les tâches', 'ordinateur: navigation');
     await p.context().close(); }

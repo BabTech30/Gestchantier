@@ -3,6 +3,8 @@
 const ROLE = localStorage.getItem('fake.role') || 'admin';
 const uid = { admin:'u-admin', chef:'u-chef', ouvrier:'u-ouv', super:'u-super' }[ROLE];
 const C = 'c-1';
+const RECEIPT_KINDS = ['carburant', 'repas', 'perso', 'achat', 'entretien', 'administratif'], files = new Map();
+const TICKET = 'data:image/jpeg;base64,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';   // une petite photo de ticket
 const day = n => { const d = new Date(); d.setDate(d.getDate() + n); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 const ts  = (n, h = 8) => { const d = new Date(); d.setDate(d.getDate() + n); d.setHours(h, 15, 0, 0); return d.toISOString(); };
 const db = {
@@ -259,6 +261,13 @@ class Q {
     // Comme la vraie base : un compagnon ne lit ni le carnet d'intervenants ni les prix (et on note toute tentative)
     if (['contractors','project_contractors'].includes(this.t) && !['admin','chef'].includes(ROLE)) { window.__refus = (window.__refus||0)+1; return { data: this.op==='select' ? [] : null, error: this.op==='select' ? null : { message:'refusé' } }; }
     const match = r => this.filters.every(f => f(r));
+    // Comme la vraie base : les justificatifs ne sont qu'au patron ; type connu, photo rangee chez l'entreprise, jamais deux fois la meme
+    if (this.t === 'receipts') { const rows = [].concat(this.payload || []);
+      if (ROLE !== 'admin') { window.__refus = (window.__refus||0)+1; return ['insert','upsert'].includes(this.op) ? { data:null, error:{ code:'42501', message:'new row violates row-level security policy for table "receipts"' } } : { data: this.op === 'select' ? [] : null, error:null }; }
+      if (this.op !== 'select' && this.op !== 'delete' && rows.some(p => ('kind' in p && !RECEIPT_KINDS.includes(p.kind)) || (p.amount != null && !(p.amount >= 0 && p.amount < 1e6)) || String(p.note || '').length > 500 || ('day' in p && !/^\d{4}-\d\d-\d\d$/.test(p.day))))
+        return { data:null, error:{ code:'23514', message:'new row for relation "receipts" violates check constraint' } };
+      if (this.op === 'insert' && rows.some(p => !String(p.photo_path || '').startsWith(C + '/'))) return { data:null, error:{ code:'23514', message:'new row for relation "receipts" violates check constraint "receipts_photo_in_company"' } };
+      if (this.op === 'insert' && rows.some(p => tbl.some(r => r.id === p.id || r.photo_path === p.photo_path))) return { data:null, error:{ code:'23505', message:'duplicate key value violates unique constraint "receipts_pkey"' } }; }
     const pl = myPlan()?.plan, act = r => ['planifie', 'en_cours'].includes(r.status);
     if (pl && !pl.contractors && this.op === 'insert' && ['contractors', 'project_contractors'].includes(this.t)) return { data:null, error:{ message:'new row violates row-level security policy' } };
     if (pl && pl.max_open_projects != null && this.t === 'projects' && ['insert', 'update'].includes(this.op) && act(this.payload)) {
@@ -375,8 +384,13 @@ export function createClient(){
         unenroll: async ({ factorId }) => { mfa.factors = mfa.factors.filter(f => f.id!==factorId); return { data:{}, error:null }; } }, updateUser: async () => ({ data:{}, error:null }), resetPasswordForEmail: async () => ({ data:{}, error:null }) },
     from: t => new Q(t),
     functions: { invoke: async () => ({ data: { sent: reminders.devices.length ? 1 : 0, removed: 0, failed: 0, devices: reminders.devices.length }, error: null }) },
-    storage: { from: () => ({ createSignedUrls: async paths => ({ data: paths.map(path => ({ path, signedUrl: PHOTO })), error:null }),
-      upload: async () => ({ data:{}, error:null }), remove: async () => ({ data:[], error:null }) }) },
+    // Le coffre « justificatifs » se souvient de ce qu'on y met, n'accepte que le patron et peut tomber en panne (window.__ko = ['storage:lire'], window.__net) ; les photos de chantier restent une image de demonstration
+    storage: { from: bucket => { const safe = bucket === 'justificatifs', denied = safe && ROLE !== 'admin', key = path => bucket + '/' + path, down = () => (window.__ko || []).includes('storage:lire');
+      const put = async (path, blob) => denied ? { data:null, error:{ statusCode:'403', message:'new row violates row-level security policy' } } : files.has(key(path)) ? { data:null, error:{ statusCode:'409', message:'The resource already exists' } } : (files.set(key(path), blob), (window.__sent ||= []).push(key(path)), { data:{ path }, error:null });
+      return { createSignedUrls: async paths => down() ? offline : ({ data: paths.map(path => denied ? { path, signedUrl:null, error:'Object not found' } : { path, signedUrl: files.has(key(path)) ? URL.createObjectURL(files.get(key(path))) : safe ? TICKET : PHOTO }), error:null }),
+        download: async path => down() ? offline : denied ? { data:null, error:{ message:'Object not found' } } : { data: files.get(key(path)) || await (await fetch(TICKET)).blob(), error:null },
+        upload: (path, blob) => safe ? netFault(true, () => put(path, blob), 'storage:envoi') : Promise.resolve({ data:{}, error:null }),
+        remove: async paths => { if ((window.__ko || []).includes('storage:effacer')) return offline; if (denied) return { data:[], error:null }; paths.forEach(path => { files.delete(key(path)); (window.__removed ||= []).push(key(path)); }); return { data:[], error:null }; } }; } },
     rpc: (fn, a) => netFault(['contractor_link', 'cut_contractor_link', 'write_passages', 'review_passage', 'set_todo_done', 'set_progress', 'add_steps', 'set_step_weight', 'drop_steps'].includes(fn), () => rpc(fn, a), 'rpc:' + fn, a),
   };
   async function rpc(fn, a) {

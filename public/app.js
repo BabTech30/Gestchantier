@@ -399,6 +399,7 @@ const MORE_ICONS = {
   offer:     '<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><path d="M7 7h.01"/>',
   team:      '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
   contractors: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>',
+  accounting: '<path d="M5 3h14v18l-2.5-1.8L14 21l-2-1.8L10 21l-2.5-1.8L5 21z"/><path d="M9 8h6M9 12h6"/>',
   rewards:   '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>',
   bell:      '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
   account:   '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
@@ -640,10 +641,10 @@ async function exportCompanyData() {
   const all = async (table, col, key = 'id') => { const out = []; for (;;) { let q = supa.from(table).select('*').order(col); if (key !== col) q = q.order(key); const { data, error } = await q.range(out.length, out.length + 999); if (error) throw error; out.push(...data); if (data.length < 1000) return out; } };
   let got; try { const kept = fellBack; await Promise.all([loadMembers(true), loadProjects()]); if (kept !== fellBack || loadFailed.has('members') || loadFailed.has('projects')) throw new Error("Je n'ai pas pu relire l'équipe ou les chantiers.");
     got = await Promise.all([all('project_notes', 'created_at'), all('todos', 'created_at'), all('project_steps', 'created_at'), all('project_progress', 'project_id', 'project_id'), all('materials', 'created_at'), all('tools', 'created_at'), all('announcements', 'created_at'),
-      ...(canManage() ? [all('contractors', 'created_at'), all('project_contractors', 'created_at'), all('passages', 'created_at')] : [[], [], []]), all('assignments', 'day')]);
+      ...(canManage() ? [all('contractors', 'created_at'), all('project_contractors', 'created_at'), all('passages', 'created_at')] : [[], [], []]), all('assignments', 'day'), isOwner() ? all('receipts', 'day') : []]);
   } catch (e) { notify(`L'export n'est pas complet, je ne l'ai pas téléchargé. ${friendly(e.message)}`, 'error'); return; }
-  const [journal, taches, travaux, avancement, materiel, outillage, messages, intervenants, intervenants_par_chantier, passages, planning] = got;
-  const data = { export_du: new Date().toISOString(), entreprise: state.company, equipe: await loadMembers(), chantiers: state.projects, journal, taches, travaux, avancement, materiel, outillage, messages, intervenants, intervenants_par_chantier, passages, planning };
+  const [journal, taches, travaux, avancement, materiel, outillage, messages, intervenants, intervenants_par_chantier, passages, planning, justificatifs] = got;
+  const data = { export_du: new Date().toISOString(), entreprise: state.company, equipe: await loadMembers(), chantiers: state.projects, journal, taches, travaux, avancement, materiel, outillage, messages, intervenants, intervenants_par_chantier, passages, planning, justificatifs };
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
   a.download = `gestchantier-export-${todayISO()}.json`;
@@ -1151,7 +1152,7 @@ function homeSwitch() {
   const b = (k, l) => `<button type="button" data-home="${k}" aria-pressed="${m === k}" class="px-3.5 py-1.5 rounded-full text-sm font-bold transition ${m === k ? 'bg-brand-500 text-onbrand' : 'text-slate-400 hover:text-slate-200'}">${l}</button>`;
   return `<div class="inline-flex bg-ink-800 border border-ink-700 rounded-full p-1" role="group" aria-label="Présentation de l'accueil">${b('classic', 'Classique')}${b('village', 'Village')}</div>`;
 }
-const V_ROOF = { amber: ['#f59e0b', '#d97706'], teal: ['#0d9488', '#0f766e'], indigo: ['#6366f1', '#4f46e5'], rose: ['#e11d48', '#be123c'], slate: ['#64748b', '#475569'], sky: ['#0ea5e9', '#0284c7'] };
+const V_ROOF = { amber: ['#f59e0b', '#d97706'], teal: ['#0d9488', '#0f766e'], indigo: ['#6366f1', '#4f46e5'], rose: ['#e11d48', '#be123c'], slate: ['#64748b', '#475569'], sky: ['#0ea5e9', '#0284c7'], emerald: ['#10b981', '#059669'] };
 const V_PAWN = ['#10b981', '#38bdf8', '#a78bfa', '#f472b6', '#fb923c', '#34d399'];
 const V_BADGE = { amber: '#f59e0b', rose: '#f43f5e', green: '#10b981', orange: '#fb923c' };
 const vShort = (s, n = 15) => { s = String(s || '').trim(); return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; };
@@ -1352,6 +1353,7 @@ const vNorm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, 
 const vTrade = text => { const t = vNorm(text); return (t && V_TRADES.find(m => m.mots.some(w => t.includes(w)))) || V_TRADES[V_TRADES.length - 1]; };
 
 // ---- La rue des chantiers livres : une maison par chantier termine ou archive ----
+const V_DY = 64;                                           // hauteur de la rangée des services (Comptabilité), que seul le patron voit
 const V_CAP = 8;                                            // maisons dessinees au plus ; au-dela, un « +N »
 const V_HX = i => (i < 4 ? 10 : 50) + 33 * i;               // bord gauche de la maison n° i (la place est au milieu)
 const V_STEPS = [                                           // les paliers : ce qui arrive dans la rue, et quand
@@ -1364,7 +1366,7 @@ const V_STEPS = [                                           // les paliers : ce 
 // Le dessin. `b` decrit chaque batiment : { label, sub, n, tone, aria }. `T` = habillage du metier, `liv` = chantiers livres.
 // Rend { svg, parts } : chaque morceau qui peut changer vit dans un <g data-part>, et `parts` garde son texte pour comparer ensuite.
 function villageSvg(b, { sites, pawns, team, van, lit, at, trade: T = vTrade(''), crates = { ordered: 0, stock: 0 }, tag = '', liv = { count: 0, names: [], from: null } }) {
-  const o = [], top = [], parts = new Map();
+  const o = [], top = [], parts = new Map(), dy = b.accounting ? V_DY : 0, H = 590 + dy;   // dy : la rue des chantiers livrés descend d'une rangée
   const part = (key, html, to = o) => { parts.set(key, html); to.push(`<g data-part="${escapeHtml(key)}">${html}</g>`); };
   const shadow = (x, y, w) => `<ellipse class="v-shadow" cx="${x + w / 2}" cy="${y}" rx="${w / 2 + 4}" ry="6"/>`;
   const win = (x, y) => `<rect class="v-glow" x="${x - 3}" y="${y - 3}" width="17" height="17" rx="3"/><rect class="v-win" x="${x}" y="${y}" width="11" height="11" rx="1.5"/>`;
@@ -1413,9 +1415,9 @@ function villageSvg(b, { sites, pawns, team, van, lit, at, trade: T = vTrade('')
       + (i.sub ? `<text class="v-sub" data-s x="${x + 10}" y="${y + 27.5}" font-size="10">${escapeHtml(i.sub)}</text>` : '') + '</g>', top); };
 
   // ---- sol, chemins, verdure ----
-  o.push('<rect class="v-ground" width="390" height="590"/>');
-  [[262, 8, 122, 52], [4, 122, 66, 26], [112, 158, 52, 84], [324, 332, 62, 40], [120, 20, 24, 60], [4, 496, 382, 48]].forEach(([x, y, w, h], i) => o.push(`<rect class="${i % 2 ? 'v-grass2' : 'v-grass'}" x="${x}" y="${y}" width="${w}" height="${h}" rx="18" opacity=".7"/>`));
-  o.push(road(150, 300, 18, 252), road(-10, 292, 410, 30), road(180, 140, 30, 164), road(64, 250, 30, 60), road(296, 250, 30, 60), road(44, 322, 28, 50), road(196, 322, 28, 50));
+  o.push(`<rect class="v-ground" width="390" height="${H}"/>`);
+  [[262, 8, 122, 52], [4, 122, 66, 26], [112, 158, 52, 84], [324, 332, 62, 40], [120, 20, 24, 60], [4, 496 + dy, 382, 48], ...(dy ? [[4, 486, 140, 58], [278, 528, 108, 22]] : [])].forEach(([x, y, w, h], i) => o.push(`<rect class="${i % 2 ? 'v-grass2' : 'v-grass'}" x="${x}" y="${y}" width="${w}" height="${h}" rx="18" opacity=".7"/>`));
+  o.push(road(150, 300, 18, 252 + dy), road(-10, 292, 410, 30), road(180, 140, 30, 164), road(64, 250, 30, 60), road(296, 250, 30, 60), road(44, 322, 28, 50), road(196, 322, 28, 50));
   if (team) o.push(road(331, 322, 28, 62));
   for (let x = 6; x < 390; x += 26) o.push(`<rect class="v-edge" x="${x}" y="306" width="12" height="2" rx="1"/>`);
   [[10, 132, .8], [150, 196, .8], [284, 50, .85], [298, 348, .7], [378, 338, .6], ...(team ? [] : [[328, 394, 1.1], [362, 410, .9]])].forEach(a => o.push(tree(...a)));
@@ -1442,6 +1444,9 @@ function villageSvg(b, { sites, pawns, team, van, lit, at, trade: T = vTrade('')
   zone('tools', [174, 353, 124, 87], house(174, 368, 72, T.teinte, { rh: 34, mark: T.embleme })
     + `<ellipse class="v-shadow" cx="273" cy="437" rx="27" ry="4"/><g data-bench transform="translate(249 391) scale(1.06)">${T.etabli}</g>`);
   if (team) zone('team', [308, 365, 76, 71], house(308, 380, 74, 'sky', { rh: 28, wh: 26, sign: '👷' }));
+  // ---- la rangee des services : la Comptabilite (le patron seul) ----
+  if (dy) { o.push(road(166, 522, 22, 12), tree(28, 508, .8), tree(66, 520, .65), tree(112, 506, .75), tree(368, 520, .6));
+    zone('accounting', [184, 489, 84, 53], house(186, 502, 80, 'emerald', { rh: 20, wh: 22, sign: '🧾' })); }
 
   // ---- la rue des chantiers livres ----
   const G = 541, n = liv.count, shown = Math.min(n, V_CAP), isNew = k => liv.from != null && liv.from < k ? ' class="v-new"' : '';
@@ -1471,7 +1476,7 @@ function villageSvg(b, { sites, pawns, team, van, lit, at, trade: T = vTrade('')
   else if (n >= 5) st.push(`<rect class="v-plot" x="354" y="${G - 28}" width="18" height="28" rx="2"/>`);
   else st.push(tree(362, G - 14, .8));
   if (n > shown) st.push(`<rect class="v-trunk" x="329" y="526" width="2" height="15"/>`);   // le poteau du « +N »
-  zone('delivered', [10, 494, 370, 62], `<g data-street="${n}" data-trade="${escapeHtml(T.key)}">${st.join('')}</g>`);
+  zone('delivered', [10, 494 + dy, 370, 62], `<g data-street="${n}" data-trade="${escapeHtml(T.key)}"${dy ? ` transform="translate(0 ${dy})"` : ''}>${st.join('')}</g>`);
 
   // ---- l'equipe, la ou le planning l'a placee aujourd'hui ----
   const SPOT = [[[230, 194], [230, 212], [230, 230]], [[340, 230], [353, 232], [366, 230]]];
@@ -1486,15 +1491,16 @@ function villageSvg(b, { sites, pawns, team, van, lit, at, trade: T = vTrade('')
   if (sites[0]) pill(`site:${sites[0].id}`, sites[1] ? 284 : 344, 247, 'end', { lo: 140, hi: sites[1] ? 386 : 344, leftOf: !!sites[1] });
   pill('contractors', 8, 326, 'start', { hi: 124 });
   pill('materials', 77, 446, 'mid', { hi: 146 }); pill('tools', 230, 446, 'mid', { lo: 172, hi: 286 }); pill('team', 345, 446, 'mid', { lo: 290 });
-  pill('plate', 6, 566, 'start', { hi: 172 });
-  pill('delivered', n ? 384 : 195, n ? 566 : 554, n ? 'end' : 'mid', { lo: n ? 178 : 4 });
+  pill('accounting', 276, 500, 'start', { lo: 274 });
+  pill('plate', 6, 566 + dy, 'start', { hi: 172 });
+  pill('delivered', n ? 384 : 195, (n ? 566 : 554) + dy, n ? 'end' : 'mid', { lo: n ? 178 : 4 });
   if (n > shown) { const t = `+${n - shown}`, w = Math.min(40, t.length * 7.4 + 12);
-    top.push(`<g data-b="delivered" data-pill data-fixed data-more aria-hidden="true"><rect class="v-pill" x="${330 - w / 2}" y="511" width="${w}" height="19" rx="9.5"/><text class="v-ink" x="330" y="524.6" text-anchor="middle" font-size="11.5" font-weight="800"${t.length > 4 ? ' textLength="30" lengthAdjust="spacingAndGlyphs"' : ''}>${escapeHtml(t)}</text></g>`); }
+    top.push(`<g data-b="delivered" data-pill data-fixed data-more aria-hidden="true"><rect class="v-pill" x="${330 - w / 2}" y="${511 + dy}" width="${w}" height="19" rx="9.5"/><text class="v-ink" x="330" y="${524.6 + dy}" text-anchor="middle" font-size="11.5" font-weight="800"${t.length > 4 ? ' textLength="30" lengthAdjust="spacingAndGlyphs"' : ''}>${escapeHtml(t)}</text></g>`); }
 
   // le jour montre par les pions, quand ce n'est pas aujourd'hui
   part('tag', tag ? `<g data-daytag aria-hidden="true"><rect x="${186 - tag.length * 3.9}" y="184" width="${tag.length * 7.8 + 20}" height="20" rx="10" fill="#f59e0b"/><text x="196" y="198.2" text-anchor="middle" font-size="12" font-weight="800" fill="#04060d">${escapeHtml(tag)}</text></g>` : '', top);
 
-  const svg = `<svg viewBox="0 0 390 590" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Le village de ton entreprise : chaque bâtiment ouvre une rubrique">${o.join('')}${top.join('')}
+  const svg = `<svg viewBox="0 0 390 ${H}" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Le village de ton entreprise : chaque bâtiment ouvre une rubrique">${o.join('')}${top.join('')}
     <g class="v-me" style="transform:translate(${at[0]}px,${at[1]}px)" aria-hidden="true">${person(0, 0, '#f43f5e')}<path class="v-mark" d="M-5 -22 h10 l-5 6 z" fill="#fbbf24"/></g></svg>`;
   return { svg, parts };
 }
@@ -1600,7 +1606,7 @@ function homeModel(h) {
   const nDone = Math.max(Number(r?.counts?.delivered) || 0, done.length);
   return { today, me, manager, r, todos, materials, tools, msgs, members, passages, plan, day, bad, active, sites, open, late, dueToday, toOrder, ordered, stock, broken, fresh, board, placed, crowd, mine, own, done, nDone,
     people: members.filter(m => m.status === 'active'), nextStep: V_STEPS.find(x => x.n > nDone), lit: Math.min(5, Number(r?.counts?.journal_days) || 0),
-    T: vTrade(state.company?.trade), van: manager && planCan('contractors') };
+    T: vTrade(state.company?.trade), van: manager && planCan('contractors'), books: isOwner() };
 }
 
 // Ce que disent les etiquettes et les lecteurs d'ecran
@@ -1620,6 +1626,7 @@ function villageLabels(m) {
     rewards: { label: `Trophées · ${r ? r.trophies.length : 0} sur ${TROPHIES.length}`, aria: `Trophées : ${r ? r.trophies.length : 0} sur ${TROPHIES.length}` },
     team: manager ? { label: 'Équipe', n: m.members.length, tone: 'green', aria: `Équipe : ${plural(m.members.length, 'personne')}` } : null,
     contractors: m.van ? { label: 'Intervenants', aria: 'Intervenants et sous-traitants' } : null,
+    accounting: m.books ? { label: 'Comptabilité', sub: 'tickets et factures', aria: 'Comptabilité : tes tickets et factures en photo' } : null,
     delivered: { label: 'Chantiers livrés', n: nDone || null, tone: 'green', sub: nDone ? '' : 'Ton premier chantier livré aura sa maison ici',
       aria: nDone ? `Chantiers livrés : ${nDone}, ${T.rue}${done[0] ? `. Dernier livré : ${done[0].name}` : ''}` : 'Chantiers livrés : aucun pour l\'instant. Ton premier chantier livré aura sa maison ici' },
     plate: nDone ? { label: T.rue, plate: true, to: 'delivered' } : null,
@@ -1673,9 +1680,9 @@ function paintVillage(box, h, onTap) {
       liv: { count: m.nDone, names: m.done.map(p => p.name), from } });
   };
   const spot = (m, key) => key.startsWith('site:') ? (h.siteIds.indexOf(key.slice(5)) === 1 ? [353, 236] : [276, 232])
-    : { todos: [195, 154], planning: [81, 238], projects: [276, 232], messages: [372, 52], materials: [46, 440], tools: [210, 440], rewards: [124, 84], team: [345, 440], contractors: [92, 312],
-        delivered: [V_HX(Math.max(0, Math.min(m.nDone, V_CAP) - 1)) + 13.5, 551] }[key];
-  const build = m => { const d = draw(m); parts = d.parts; box.innerHTML = `<div class="village -mx-5 md:mx-auto">${d.svg}</div>`; svg = $('svg', box); requestAnimationFrame(() => svg.isConnected && fitVillagePills(svg)); };
+    : { todos: [195, 154], planning: [81, 238], projects: [276, 232], messages: [372, 52], materials: [46, 440], tools: [210, 440], rewards: [124, 84], team: [345, 440], contractors: [92, 312], accounting: [226, 553],
+        delivered: [V_HX(Math.max(0, Math.min(m.nDone, V_CAP) - 1)) + 13.5, 551 + (m.books ? V_DY : 0)] }[key];
+  const build = m => { const d = draw(m); parts = d.parts; box.innerHTML = `<div class="village${m.books ? " tall" : ""} -mx-5 md:mx-auto">${d.svg}</div>`; svg = $('svg', box); requestAnimationFrame(() => svg.isConnected && fitVillagePills(svg)); };
   const group = key => $$('[data-b][role]', svg).find(g => g.dataset.b === key) || (key?.startsWith('site:') ? $$('[data-b][role]', svg).find(g => g.dataset.b === 'projects') : null);
   box.hidden = false;
   build(first);
@@ -2504,7 +2511,7 @@ function openBench(host, h, village, app, start = null) {
         ...m.active.map(p => [`site:${p.id}`, p.name, floorWords(p)]),
         ...(m.active.length ? [] : [['projects', 'Chantiers', 'aucun en cours']]),
         ['messages', 'Messages', m.fresh.length ? `${m.fresh.length} ${m.fresh.length > 1 ? 'nouveaux' : 'nouveau'}` : m.board ? vShort(m.board.title, 26) : 'rien au panneau'], ['rewards', 'Trophées', m.r ? `${m.r.trophies.length} sur ${TROPHIES.length}` : ''],
-        ...(manager ? [['team', 'Équipe', plural(m.members.length, 'personne')]] : []), ...(m.van ? [['contractors', 'Intervenants', 'sous-traitants et prix']] : []), ['delivered', 'Chantiers livrés', String(m.nDone || 'aucun')],
+        ...(manager ? [['team', 'Équipe', plural(m.members.length, 'personne')]] : []), ...(m.van ? [['contractors', 'Intervenants', 'sous-traitants et prix']] : []), ...(m.books ? [['accounting', 'Comptabilité', 'tickets et factures']] : []), ['delivered', 'Chantiers livrés', String(m.nDone || 'aucun')],
       ].map(([key, name, sub]) => `<button type="button" class="et-door" data-et="${on(() => go(sheetOf(key)))}" data-k="door:${esc(key)}"><b>${esc(name)}</b><span>${esc(sub)}</span></button>`).join('') }),
     todos: m => ({ title: 'Bureau · Les tâches', page: 'todos', body: m.bad('todos') ? oops('todos')
         : para(m.open.length ? `${plural(m.open.length, 'tâche')} à faire${m.late.length ? `, dont <b class="text-rose-300">${m.late.length} en retard</b>` : ''}${m.dueToday.length ? `, ${m.dueToday.length} pour aujourd'hui` : ''}.` : 'Aucune tâche en attente.') + todoLines('todos', m.open, m, 25) + addBtn(m.sites[0]?.id) }),
@@ -2582,6 +2589,7 @@ function openBench(host, h, village, app, start = null) {
         + line('Lampadaires du village', "Un par jour de journal, jusqu'à cinq. Ils restent allumés.", vTag(`${m.lit} sur 5`, m.lit ? 'amber' : 'slate')) : para("Les trophées de l'équipe.") }),
     team: m => ({ title: 'Équipe', page: 'team', cta: "Voir l'équipe", body: para(`${plural(m.members.length, 'personne')} dans l'équipe.`) + m.members.slice(0, 8).map(x => line(esc(memberName(x.id)), esc(ROLE_LABELS[x.role] || ''))).join('') + rest(m.members.length - 8, 'autre') }),
     contractors: () => ({ title: 'Intervenants', page: 'contractors', cta: 'Voir les intervenants', body: para("Ton carnet de sous-traitants et d'intervenants, avec leur rôle et leur prix par chantier.") }),
+    accounting: () => ({ title: 'Comptabilité', page: 'accounting', cta: 'Ouvrir la comptabilité', body: para("Tes tickets et factures en photo, rangés par type et par mois, prêts à envoyer en PDF au comptable. Toi seul les vois.") + para("Pour en ajouter un : le bouton photo, en bas de l'écran, puis «\u00a0Comptabilité\u00a0».") }),
     delivered: m => { const { nDone, done, nextStep: next, T } = m, left = next ? next.n - nDone : 0, more = nDone - Math.min(done.length, 5), rue = esc(T.rue.replace(/^R/, 'r'));
       return { title: 'Chantiers livrés', page: 'projects', cta: 'Voir les chantiers', body: para(nDone ? `<b>${plural(nDone, 'chantier')} livré${nDone > 1 ? 's' : ''}</b>, ${nDone > 1 ? 'chacun ' : ''}avec sa maison ${esc(T.maison)}, ${rue}. ${next ? `Encore ${left} et ${esc(next.quoi)}.` : 'La rue a passé tous ses paliers, et elle continue de grandir.'}`
             : `Aucun chantier livré pour l'instant. Passe un chantier en « Terminé » : sa maison se posera ici, ${rue}.`)
@@ -2728,14 +2736,14 @@ function openBench(host, h, village, app, start = null) {
 // NAVIGATION
 // ============================================================
 const PAGE_TITLES = { dashboard:'Accueil', projects:'Chantiers', planning:'Planning', todos:'Toutes les tâches', materials:'Matériel', tools:'Outillage',
-                      messages:'Messages', contractors:'Intervenants', team:'Équipe', rewards:'Trophées', companies:'Entreprises', users:'Utilisateurs', offers:'Offres', notices:'Annonces', log:'Journal' };
+                      messages:'Messages', contractors:'Intervenants', accounting:'Comptabilité', team:'Équipe', rewards:'Trophées', companies:'Entreprises', users:'Utilisateurs', offers:'Offres', notices:'Annonces', log:'Journal' };
 // Pages rangees dans « Plus » sur telephone
-const MORE_PAGES = ['team', 'contractors', 'tools', 'rewards', 'todos', 'materials', 'messages'], LIST_PAGES = ['todos', 'materials', 'messages'];   // les listes completes : le quotidien se fait depuis l'accueil et le chantier
+const MORE_PAGES = ['team', 'contractors', 'accounting', 'tools', 'rewards', 'todos', 'materials', 'messages'], LIST_PAGES = ['todos', 'materials', 'messages'];   // les listes completes : le quotidien se fait depuis l'accueil et le chantier
 const ADMIN_PAGES = ['dashboard', 'companies', 'users', 'offers', 'notices', 'log'];
 // Chaque role a son propre menu : le super-admin ne voit pas les ecrans d'artisan, et inversement
 function pagesFor(role) {
   if (role === 'super_admin') return ADMIN_PAGES;
-  return ['dashboard', 'projects', 'planning', 'todos', 'materials', 'tools', 'messages', ...(role === 'ouvrier' ? [] : ['contractors', 'team']), 'rewards'];
+  return ['dashboard', 'projects', 'planning', 'todos', 'materials', 'tools', 'messages', ...(role === 'ouvrier' ? [] : ['contractors', 'team']), ...(role === 'admin' ? ['accounting'] : []), 'rewards'];   // la comptabilité : le patron seul
 }
 
 let siteFilter = '';   // le materiel ouvert depuis un chantier est filtre ; la fois d'apres, par le menu, on revoit tout
@@ -2776,6 +2784,7 @@ async function renderPage(force=false) {
       "Carnet d'intervenants et de sous-traitants, avec leur rôle, leur prix et le reste à payer sur chaque chantier. Ce que tu as déjà saisi est gardé.");
   else if (MODULES[state.page])        await renderModule(host, MODULES[state.page], force);
   else if (state.page === 'team')      await renderTeam(host, force);
+  else if (state.page === 'accounting') await renderAccounting(host);
   else if (state.page === 'rewards')   await renderRewards(host);
   if (force) refreshBell();
   if (force && state.profile.role !== 'super_admin') loadPlan().catch(() => {});   // l'offre a pu changer entre-temps
@@ -4415,14 +4424,15 @@ async function openQuickPhoto(file, { projectId = null, stay = null } = {}) {
   // Les chantiers ouverts d'abord ; celui ou je suis place aujourd'hui est propose d'office
   const open = state.projects.filter(p => !['termine', 'archive'].includes(p.status));
   const list = [...(open.length ? open : state.projects)];
-  if (!list.length) { notify("Aucun chantier pour l'instant : crée-en un pour y ranger tes photos.", 'info'); return; }
+  const books = isOwner() && !projectId && !stay;   // le patron, depuis le bouton du bas : chantier ou comptabilité
+  if (!list.length) { if (books) return openReceipt({ file }); notify("Aucun chantier pour l'instant : crée-en un pour y ranger tes photos.", 'info'); return; }
   // deux chantiers dans la journee : celui du matin avant 13 h, celui de l'apres-midi ensuite
   const { data: plan } = await askPlanning(todayISO(), todayISO()), mine = E.onDay((plan || []).filter(x => x.user_id === state.user.id), todayISO()), noon = new Date().getHours() < 13 ? 'aprem' : 'matin';
   const todayId = (mine.find(x => x.s !== noon) || mine[0])?.p.project_id, chosen = projectId || todayId;
   if (projectId && !list.some(p => p.id === projectId)) list.unshift(state.projects.find(p => p.id === projectId));
   const input = 'w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2.5 focus:outline-none focus:border-brand-500';
   const url = URL.createObjectURL(file);
-  const el = openSheet('Nouvelle photo', `
+  const el = openSheet('Nouvelle photo', `${books ? `<div role="group" aria-label="Où ranger cette photo" class="grid grid-cols-2 gap-2 px-2 mb-3"><button type="button" class="rc-kind" data-dest="site" aria-pressed="true">Chantier</button><button type="button" class="rc-kind" data-dest="compta" aria-pressed="false">Comptabilité</button></div>` : ''}
     <form data-form="quick-photo" class="space-y-3 px-2">
       <img alt="Photo à ajouter" class="w-full max-h-56 object-cover rounded-xl bg-ink-900">
       <label class="block text-sm font-medium">Chantier
@@ -4435,9 +4445,14 @@ async function openQuickPhoto(file, { projectId = null, stay = null } = {}) {
       </div>
       <p data-bind="photo-error" class="text-sm text-rose-300" role="alert" hidden></p>
       <button type="submit" class="w-full bg-brand-500 hover:bg-brand-400 text-onbrand font-bold py-3 rounded-lg transition">Ajouter au journal</button>
-    </form>`);
-  $('img', el).src = url;
-  const form = $('form', el);
+    </form>
+    ${books ? `<form data-form="receipt" class="space-y-3 px-2 pb-2" novalidate hidden><img alt="Photo du justificatif" class="w-full max-h-40 object-contain rounded-xl bg-ink-900">${receiptFields({ kind: '', day: todayISO(), note: '', amount: null }, true)}</form>` : ''}`);
+  $$('img', el).forEach(i => { i.src = url; });
+  const form = $('form[data-form="quick-photo"]', el);
+  let drop = () => {};   // ce qu'il reste à vérifier côté comptabilité quand la fiche se ferme
+  if (books) { const rf = $('form[data-form="receipt"]', el); drop = wireReceipt(rf, { file, done: r => { URL.revokeObjectURL(url); el.remove(); receiptDone(r); } });
+    $$('[data-dest]', el).forEach(b => b.addEventListener('click', () => { const c = b.dataset.dest === 'compta'; $$('[data-dest]', el).forEach(x => x.setAttribute('aria-pressed', String(x === b))); rf.hidden = !c; form.hidden = c; }));
+    el.addEventListener('click', () => { if (!el.isConnected) drop(); }); }
   const mic = micButton(form.elements.content);
   if (mic) $('[data-bind="mic"]', el).appendChild(mic);
   form.addEventListener('submit', async e => {
@@ -4448,11 +4463,276 @@ async function openQuickPhoto(file, { projectId = null, stay = null } = {}) {
     const error = await addJournalEntry(project, form.elements.content.value.trim(), file);
     if (error) { const box = $('[data-bind="photo-error"]', el);   // la photo et le texte restent a l'ecran
       btn.disabled = false; btn.textContent = 'Réessayer'; box.hidden = false; box.textContent = `La photo n'est pas partie. ${friendly(error.message)}`; return; }
-    URL.revokeObjectURL(url); el.remove();
+    URL.revokeObjectURL(url); el.remove(); drop();
     if (stay) return stay(project);
     notify(`Photo ajoutée au journal de ${project.name}`, 'success');
     openNotesModal(project);
   });
+}
+
+// ============================================================
+// COMPTABILITÉ (les justificatifs du patron : tickets et factures en photo)
+// ============================================================
+// ---------- Comptabilité ----------
+// Le patron seul : la base le garantit (028), l'appli ne demande rien pour les autres rôles.
+const RECEIPT_BUCKET = 'justificatifs', RECEIPT_COLS = 'id, kind, day, note, amount, photo_path, created_at', PDF_MAX = 120;
+const isOwner = () => state.profile?.role === 'admin';
+const compta = { month: '', kind: '' };   // le mois et le type regardés : on y revient
+const receiptOrder = (a, b) => String(b.day).localeCompare(String(a.day)) || String(b.created_at || '').localeCompare(String(a.created_at || ''));
+const amountText = n => n == null || n === '' ? '' : E.euros(n).replace(/\s€$/, '').replace(/\s/g, '');   // « 84,30 » dans la case à remplir
+const INPUT = 'w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2.5 focus:outline-none focus:border-brand-500';
+// Tous les justificatifs entre deux dates, par paquets de 1000 (la base n'en rend pas plus à la fois)
+async function readReceipts(from, to) {
+  const out = [];
+  for (let i = 0; i < 6; i++) {
+    const { data, error } = await supa.from('receipts').select(RECEIPT_COLS).gte('day', from).lte('day', to).order('day', { ascending: false }).order('id').range(i * 1000, i * 1000 + 999);
+    if (error) return { error };
+    out.push(...(data || []));
+    if ((data || []).length < 1000) break;
+  }
+  return { data: out.sort(receiptOrder) };
+}
+
+async function renderAccounting(host) {
+  if (!isOwner()) return;
+  const turn = ++renderTurn, now = todayISO().slice(0, 7);
+  if (!E.period(compta.month) || compta.month > now) compta.month = now;
+  const per = E.period(compta.month), title = E.cap(per.label);
+  const box = document.createElement('div');   // les gestes vivent sur cette boîte : en changeant de page, ils partent avec elle
+  box.innerHTML = '<div class="spinner mx-auto my-10"></div>'; host.replaceChildren(box);
+  const { data, error } = await readReceipts(per.from, per.to);
+  if (turn !== renderTurn) return;
+  const all = data || [], urls = {};
+  if (all.length) {
+    const { data: signed } = await supa.storage.from(RECEIPT_BUCKET).createSignedUrls(all.map(r => r.photo_path), 3600).catch(() => ({}));
+    if (turn !== renderTurn) return;
+    (signed || []).forEach(s => { if (s.signedUrl) urls[s.path] = s.signedUrl; });
+  }
+  const arrow = d => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+  const nav = 'rc-nav', chip = (k, label, n) => `<button type="button" class="rc-chip" data-filter="${k}" aria-pressed="${compta.kind === k}">${escapeHtml(label)}${n != null ? ` <span>${n}</span>` : ''}</button>`;
+  const paint = () => {
+    const kinds = E.receiptTotals(all).byKind;
+    if (compta.kind && !kinds.some(k => k.kind === compta.kind)) compta.kind = '';
+    const rows = compta.kind ? all.filter(r => r.kind === compta.kind) : all, tot = E.receiptTotals(rows);
+    box.innerHTML = `<div data-bind="compta" class="max-w-2xl mx-auto">
+      <div class="flex items-center justify-between gap-2 mb-1">
+        <button type="button" class="${nav}" data-do="prev" aria-label="Mois précédent">${arrow('M15 18l-6-6 6-6')}</button>
+        <h2 class="text-lg font-bold text-center min-w-0" data-bind="month">${escapeHtml(title)}</h2>
+        <button type="button" class="${nav}" data-do="next" aria-label="Mois suivant" ${compta.month >= now ? 'disabled' : ''}>${arrow('M9 18l6-6-6-6')}</button>
+      </div>
+      <p class="text-sm text-slate-400 text-center mb-4" data-bind="compta-total">${error ? '' : tot.n ? `${plural(tot.n, 'justificatif')}${tot.n > tot.missing ? ` · <b class="text-slate-200">${E.euros(tot.sum)}</b>` : ''}${tot.missing ? ` · ${tot.missing} sans montant` : ''}` : ''}</p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-4">
+        <label class="rc-add bg-brand-500 hover:bg-brand-400 text-onbrand">Ajouter un justificatif<input type="file" accept="image/*" data-bind="receipt-file" class="sr-only"></label>
+        <button type="button" data-do="send" class="rc-add bg-ink-700 hover:bg-ink-600">Envoyer au comptable</button>
+      </div>
+      ${error ? `<div class="glass rounded-xl p-4 text-center" role="alert"><p class="mb-3">Je n'ai pas pu lire tes justificatifs. ${escapeHtml(friendly(error.message))}</p><button type="button" data-do="reload" class="bg-ink-700 hover:bg-ink-600 font-bold px-4 py-2.5 rounded-lg">Réessayer</button></div>`
+        : !all.length ? `<div class="glass rounded-xl p-5 text-center"><p class="font-semibold mb-1">Aucun justificatif en ${escapeHtml(per.label)}.</p><p class="text-sm text-slate-400">Prends en photo un ticket ou une facture : il est rangé ici, daté, avec son type.</p></div>`
+        : `${kinds.length > 1 ? `<div class="flex flex-wrap gap-2 mb-3" role="group" aria-label="Filtrer par type">${chip('', 'Tous', all.length)}${kinds.map(k => chip(k.kind, k.label, k.n)).join('')}</div>` : ''}
+           <div data-bind="receipts">${rows.map(r => `<button type="button" class="rc-line glass" data-id="${escapeHtml(r.id)}">
+             ${urls[r.photo_path] ? `<img src="${escapeHtml(urls[r.photo_path])}" alt="" loading="lazy" decoding="async">` : '<span class="rc-nophoto" aria-hidden="true"></span>'}
+             <span class="min-w-0 flex-1"><b class="block truncate">${escapeHtml(E.receiptKind(r.kind))}</b><span class="block text-sm text-slate-400 truncate">${escapeHtml(fmtDate(r.day))}${r.note ? ` · ${escapeHtml(r.note)}` : ''}</span></span>
+             ${r.amount != null ? `<b class="shrink-0 text-sm">${E.euros(r.amount)}</b>` : ''}</button>`).join('')}</div>`}
+      <p class="text-xs text-slate-500 text-center mt-5">Toi seul vois cette page. Garde aussi les originaux papier.</p>
+    </div>`;
+  };
+  paint();
+  const move = n => { compta.month = E.monthShift(compta.month, n); compta.kind = ''; renderAccounting(host); };
+  box.onclick = e => {
+    const b = e.target.closest('[data-do], [data-filter], [data-id]'); if (!b) return;
+    if (b.dataset.do === 'prev') return move(-1);
+    if (b.dataset.do === 'next') return move(1);
+    if (b.dataset.do === 'reload') return renderAccounting(host);
+    if (b.dataset.do === 'send') return openSendReceipts();
+    if (b.dataset.filter != null) { compta.kind = b.dataset.filter; return paint(); }
+    const row = all.find(r => r.id === b.dataset.id);
+    if (row) openReceipt({ row, url: urls[row.photo_path] || '' });
+  };
+  box.onchange = e => { const i = e.target.closest('[data-bind="receipt-file"]'); if (!i) return; const f = i.files[0]; i.value = ''; if (f) openReceipt({ file: f }); };
+}
+
+// Ce qui suit un justificatif rangé, corrigé ou supprimé : le dire, et montrer son mois si la page est ouverte
+function receiptDone(r, what = 'rangé') {
+  if (r) { compta.month = String(r.day).slice(0, 7); compta.kind = ''; }
+  if (state.page === 'accounting') { notify(`Justificatif ${what}.`, 'success'); renderPage(); }
+  else notify('Justificatif rangé dans la comptabilité.', 'success', { label: 'Voir', run: () => navigate('accounting') });
+}
+
+// Les cases d'un justificatif : type, date, montant, description (écrite ou dictée)
+const receiptFields = (v, isNew) => `
+  <div role="group" aria-label="Type de justificatif" class="grid grid-cols-2 gap-2">${E.RECEIPT_KINDS.map(([k, l]) => `<button type="button" class="rc-kind" data-kind="${k}" aria-pressed="${v.kind === k}">${escapeHtml(l)}</button>`).join('')}</div>
+  <div class="grid grid-cols-2 gap-2">
+    <label class="block text-sm font-medium min-w-0">Date<input type="date" name="day" required value="${escapeHtml(v.day)}" max="${todayISO()}" class="${INPUT} mt-1 min-w-0"></label>
+    <label class="block text-sm font-medium min-w-0">Montant TTC<input name="amount" inputmode="decimal" autocomplete="off" maxlength="12" placeholder="Facultatif" value="${escapeHtml(amountText(v.amount))}" class="${INPUT} mt-1 min-w-0"></label>
+  </div>
+  <div class="flex gap-2">
+    <textarea name="note" rows="2" maxlength="500" placeholder="Description (facultatif)" aria-label="Description" class="${INPUT} flex-1 text-sm min-w-0">${escapeHtml(v.note || '')}</textarea>
+    <div data-bind="mic" class="self-start"></div>
+  </div>
+  <p data-bind="receipt-error" class="text-sm text-rose-300" role="alert" hidden></p>
+  <button type="submit" class="w-full bg-brand-500 hover:bg-brand-400 text-onbrand font-bold py-3 rounded-lg transition">${isNew ? 'Ranger dans la comptabilité' : 'Enregistrer'}</button>`;
+
+// Branche une fiche de justificatif. file : une nouvelle photo ; row : un justificatif à corriger.
+// Réessayer n'écrit jamais deux fois : le même numéro et le même nom de photo servent à chaque essai.
+// Rend `left`, à appeler quand la fiche se ferme : il attend l'envoi en cours, puis regarde ce qu'il y a vraiment dans la base.
+function wireReceipt(form, { file = null, row = null, done }) {
+  const id = row?.id || E.newId(), path = row?.photo_path || `${state.company.id}/${id}.jpg`, sent = { file: !file, row: !!row, blob: null, busy: null, last: null };
+  let kind = row?.kind || '', gone = false;
+  const err = $('[data-bind="receipt-error"]', form), say = t => { err.hidden = !t; err.textContent = t || ''; };
+  $$('[data-kind]', form).forEach(b => b.addEventListener('click', () => { kind = b.dataset.kind; $$('[data-kind]', form).forEach(x => x.setAttribute('aria-pressed', String(x === b))); say(''); }));
+  const mic = micButton(form.elements.note); if (mic) $('[data-bind="mic"]', form).appendChild(mic);
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const btn = form.querySelector('button[type=submit]'), day = form.elements.day.value, amount = E.parseAmount(form.elements.amount.value), note = form.elements.note.value.trim();
+    if (sent.busy) return;
+    if (!kind) return say('Choisis le type de justificatif.');
+    if (!/^\d{4}-\d\d-\d\d$/.test(day) || day < '2000-01-01') return say('Vérifie la date.');
+    if (day > todayISO()) return say('Cette date est dans le futur. Vérifie-la.');
+    if (Number.isNaN(amount)) return say('Écris le montant en chiffres, par exemple 84,30. Ou laisse la case vide.');
+    if (note.length > 500) return say('La description est trop longue (500 caractères au plus). Raccourcis-la.');   // la dictée n'a pas de limite
+    const label = row ? 'Enregistrer' : 'Ranger dans la comptabilité', values = { kind, day, note, amount };
+    btn.disabled = true; btn.textContent = sent.file ? 'Enregistrement…' : 'Envoi de la photo…'; say('');
+    sent.last = { id, ...values, photo_path: path };
+    sent.busy = saveReceipt({ id, path, file, sent, isNew: !row, values });
+    const error = await sent.busy; sent.busy = null;
+    btn.disabled = false;
+    if (error) { btn.textContent = 'Réessayer'; return say(`${row ? "Ce n'est pas enregistré" : "Le justificatif n'est pas rangé"}. ${friendly(error.message)}`); }
+    btn.textContent = label; sent.row = true;
+    done(sent.last);
+  });
+  return async () => {
+    if (gone || row || !file || !sent.last) return;   // rien n'a été envoyé : rien à vérifier
+    gone = true;
+    const late = !!sent.busy; if (late) await sent.busy;
+    if (sent.row) return;                              // l'envoi a abouti : c'est déjà dit
+    const { data, error } = await supa.from('receipts').select('id').eq('id', id).maybeSingle();
+    if (error) return notify("Je n'ai pas pu vérifier si ce justificatif est rangé. Regarde dans la Comptabilité avant de le reprendre en photo.", 'info');
+    if (data) { sent.row = true; return receiptDone(sent.last); }   // il était rangé : la réponse s'était perdue
+    if (sent.file) await supa.storage.from(RECEIPT_BUCKET).remove([path]).catch(() => {});
+    if (late) notify("Le justificatif n'a pas été rangé : l'envoi n'est pas passé. Reprends-le en photo.", 'error');
+  };
+}
+// Corriger : si la ligne n'existe plus (supprimée ailleurs), on le dit au lieu de faire croire que c'est corrigé
+async function updateReceipt(id, values) {
+  const { data, error } = await supa.from('receipts').update(values).eq('id', id).select('id');
+  return error || ((data || []).length ? null : { message: "Ce justificatif n'existe plus : il a été supprimé entre-temps." });
+}
+async function saveReceipt({ id, path, file, sent, isNew, values }) {
+  if (!isNew) return updateReceipt(id, values);
+  if (!sent.file) {
+    try { sent.blob ||= await E.shrinkPhoto(file); } catch (e) { return { message: "Cette image n'a pas pu être lue. Essaie avec une autre photo." }; }
+    const { error } = await supa.storage.from(RECEIPT_BUCKET).upload(path, sent.blob, { contentType: 'image/jpeg' });
+    if (error && !/already exists|duplicate/i.test(error.message) && String(error.statusCode) !== '409') return error;   // « existe déjà » : l'envoi d'avant était passé
+    sent.file = true;
+  }
+  const { error } = await supa.from('receipts').insert({ id, company_id: state.company.id, ...values, photo_path: path });
+  if (!error) return null;
+  if (error.code !== '23505') return error;
+  return updateReceipt(id, values);   // déjà écrit à l'essai d'avant : on y met ce qui est à l'écran
+}
+
+// La fiche d'un justificatif, seule (depuis la page Comptabilité)
+function openReceipt({ file = null, row = null, url = '' } = {}) {
+  const src = file ? URL.createObjectURL(file) : url;
+  const el = openSheet(row ? 'Justificatif' : 'Nouveau justificatif', `
+    <form data-form="receipt" class="space-y-3 px-2 pb-2" novalidate>
+      ${src ? (row ? `<a href="${escapeHtml(src)}" target="_blank" rel="noopener" aria-label="Voir la photo en grand">` : '') + '<img alt="Photo du justificatif" class="w-full max-h-40 object-contain rounded-xl bg-ink-900">' + (row ? '</a>' : '') : ''}
+      ${receiptFields(row || { kind: '', day: todayISO(), note: '', amount: null }, !row)}
+      ${row ? '<div data-bind="receipt-del"></div>' : ''}
+    </form>`);
+  const form = $('form', el), img = $('img', el); if (img) img.src = src;
+  const close = () => { if (file) URL.revokeObjectURL(src); el.remove(); };
+  const left = wireReceipt(form, { file, row, done: r => { close(); receiptDone(r, row ? 'corrigé' : 'rangé'); } });
+  // supprimer : une confirmation dans la fiche, puis la ligne, puis sa photo
+  const cut = { busy: null, tried: false, done: false };
+  const wipe = async () => {   // la photo suit la ligne ; si elle reste, on le dit et on peut réessayer
+    const { error } = await supa.storage.from(RECEIPT_BUCKET).remove([row.photo_path]).catch(e => ({ error: e }));
+    if (error) return notify("Justificatif supprimé, mais sa photo n'est pas encore effacée.", 'error', { label: 'Réessayer', run: wipe });
+    notify('Justificatif supprimé.', 'success'); };
+  const removed = () => { cut.done = true; if (state.page === 'accounting') renderPage(); return wipe(); };
+  el.addEventListener('click', async () => {
+    if (el.isConnected) return;
+    if (file) URL.revokeObjectURL(src);
+    left();
+    if (!cut.tried || cut.done) return;               // fermée sans savoir si la suppression est passée : on regarde
+    if (cut.busy) { await cut.busy; if (cut.done) return; }
+    const { data, error } = await supa.from('receipts').select('id').eq('id', row.id).maybeSingle();
+    if (!error && !data) removed();
+  });
+  if (!row) return;
+  const del = $('[data-bind="receipt-del"]', el), ask = () => { del.innerHTML = '<button type="button" data-do="delete" class="w-full text-rose-300 font-semibold py-2.5 text-sm">Supprimer ce justificatif</button>'; };
+  ask();
+  del.addEventListener('click', async e => {
+    const b = e.target.closest('[data-do]'); if (!b || cut.busy) return;
+    if (b.dataset.do === 'keep') return ask();
+    if (b.dataset.do === 'delete') { del.innerHTML = `<p class="text-sm text-center mb-2" role="alert">Supprimer ce justificatif\u00a0? Sa photo sera effacée.</p><div class="grid grid-cols-2 gap-2"><button type="button" data-do="keep" class="bg-ink-700 hover:bg-ink-600 font-bold py-2.5 rounded-lg">Garder</button><button type="button" data-do="delete-yes" class="bg-rose-600 hover:bg-rose-500 text-white font-bold py-2.5 rounded-lg">Oui, supprimer</button></div>`; return; }
+    b.disabled = true; b.textContent = 'Suppression…'; cut.tried = true;
+    cut.busy = supa.from('receipts').delete().eq('id', row.id).then(x => x, e => ({ error: e }));
+    const { error } = await cut.busy; cut.busy = null;
+    if (cut.done) return;
+    if (error) { b.disabled = false; b.textContent = 'Réessayer'; $('p', del).textContent = `Ce n'est pas supprimé. ${friendly(error.message)}`; return; }
+    close(); removed();
+  });
+}
+
+// « Envoyer au comptable » : on choisit la période, l'appli fabrique le PDF (résumé par type, puis une page par justificatif).
+// Plus de PDF_MAX justificatifs : plusieurs PDF de taille égale, numérotés à la suite, pour qu'ils restent envoyables.
+async function openSendReceipts() {
+  const today = todayISO(), choices = E.periodChoices(today), from = choices.map(p => p.from).sort()[0];
+  const el = openSheet('Envoyer au comptable', '<div data-bind="send" class="px-2 pb-3"></div>'), box = $('[data-bind="send"]', el);
+  let all = null, made = null, per = null, parts = [], cur = 0;
+  const free = () => { if (made) URL.revokeObjectURL(made.url); made = null; };
+  const inPer = p => all.filter(r => r.day >= p.from && r.day <= p.to);
+  const other = '<button type="button" data-do="again" class="w-full text-slate-400 font-semibold py-2.5 text-sm">Autre période</button>';
+  const pick = () => { free();
+    box.innerHTML = `<p class="text-sm text-slate-400 mb-3">Choisis la période. Je prépare un PDF : le résumé par type, puis une page par justificatif avec sa photo.</p>`
+      + choices.map(p => { const n = inPer(p).length; return `<button type="button" class="rc-period" data-period="${p.key}" ${n ? '' : 'disabled'}><b>${escapeHtml(E.cap(p.label.replace(/ \(.*/, '')))}</b><span>${n ? plural(n, 'justificatif') : 'aucun'}</span></button>`; }).join(''); };
+  const split = () => {   // du plus ancien au plus récent, en parts égales
+    const rows = inPer(per).sort((a, b) => receiptOrder(b, a)), n = Math.max(1, Math.ceil(rows.length / PDF_MAX)), size = Math.ceil(rows.length / n);
+    parts = Array.from({ length: n }, (_, i) => rows.slice(i * size, (i + 1) * size));
+    return n > 1 ? menu() : build(0); };
+  const menu = () => { free();
+    box.innerHTML = `<p class="mb-3">${parts.reduce((s, p) => s + p.length, 0)} justificatifs sur cette période : je les range en ${parts.length} PDF, pour qu'ils restent faciles à envoyer.</p>`
+      + parts.map((p, i) => `<button type="button" class="rc-period" data-part="${i}"><b>PDF ${i + 1} sur ${parts.length}</b><span>${escapeHtml(fmtDate(p[0].day))} au ${escapeHtml(fmtDate(p[p.length - 1].day))}</span></button>`).join('') + other; };
+  const build = async i => {
+    const rows = parts[i], n = parts.length, first = parts.slice(0, i).reduce((s, p) => s + p.length, 0); cur = i; free();
+    box.innerHTML = `<div class="text-center py-6" role="status"><div class="spinner mx-auto mb-3"></div><p>Je prépare le PDF… <span data-bind="pdf-n">0</span> sur ${rows.length}</p></div>`;
+    const out = new Array(rows.length); let next = 0, doneN = 0;
+    const one = async () => { for (let k = next++; k < rows.length; k = next++) {
+      try { const { data, error } = await supa.storage.from(RECEIPT_BUCKET).download(rows[k].photo_path); if (error || !data) throw new Error('photo');
+        out[k] = new Uint8Array(await (await E.shrinkPhoto(data, 1200, .62)).arrayBuffer()); } catch (e) { out[k] = null; }
+      const c = $('[data-bind="pdf-n"]', box); if (c) c.textContent = ++doneN; } };
+    await Promise.all([one(), one(), one()]);
+    if (!el.isConnected || cur !== i) return;
+    const label = n > 1 ? `${per.label}, partie ${i + 1} sur ${n}` : per.label;
+    const pdf = E.receiptsPdf({ company: state.company?.name || '', label, made: today, first, rows: rows.map((r, k) => ({ ...r, jpeg: out[k] })) });
+    const name = `justificatifs-${per.key}${n > 1 ? `-${i + 1}sur${n}` : ''}.pdf`, file = new File([pdf], name, { type: 'application/pdf' }), lost = out.filter(x => !x).length;
+    made = { file, url: URL.createObjectURL(file), title: `Justificatifs ${label}` };
+    const size = pdf.length < 1e6 ? `${Math.max(1, Math.round(pdf.length / 1024))} Ko` : `${(pdf.length / 1048576).toFixed(1).replace('.', ',')} Mo`;
+    let can = false; try { can = !!navigator.canShare?.({ files: [file] }) && !!navigator.share; } catch (e) {}
+    box.innerHTML = `<p class="mb-1"><b>PDF prêt</b> : ${escapeHtml(label)}, ${plural(rows.length, 'justificatif')}, ${size}.</p>`
+      + (lost ? `<p class="text-sm text-amber-300 mb-2" role="alert">${lost > 1 ? `${lost} photos n'ont pas pu être jointes` : "Une photo n'a pas pu être jointe"}. Vérifie ta connexion.</p><button type="button" data-do="retry" class="rc-add bg-ink-700 hover:bg-ink-600 w-full mb-2">Réessayer</button>` : '<p class="text-sm text-slate-400 mb-3">Le résumé par type, puis une page par justificatif.</p>')
+      + (can ? '<button type="button" data-do="share" class="rc-add bg-brand-500 hover:bg-brand-400 text-onbrand w-full mb-2">Envoyer (e-mail, message…)</button>' : '')
+      + `<a download="${escapeHtml(name)}" href="${made.url}" class="rc-add ${can ? 'bg-ink-700 hover:bg-ink-600' : 'bg-brand-500 hover:bg-brand-400 text-onbrand'} w-full mb-2">Télécharger le PDF</a>`
+      + (n > 1 ? '<button type="button" data-do="parts" class="rc-add bg-ink-700 hover:bg-ink-600 w-full mb-2">Les autres PDF</button>' : '') + other;
+  };
+  el.addEventListener('click', async e => {
+    if (!el.isConnected) return free();
+    const b = e.target.closest('[data-period], [data-part], [data-do]'); if (!b || !all) return;
+    if (b.dataset.period) { per = E.period(b.dataset.period); return split(); }
+    if (b.dataset.part) return build(Number(b.dataset.part));
+    if (b.dataset.do === 'again') return pick();
+    if (b.dataset.do === 'parts') return menu();
+    if (b.dataset.do === 'retry') return build(cur);
+    if (b.dataset.do === 'share' && made) { try { await navigator.share({ files: [made.file], title: made.title }); } catch (x) { if (x?.name !== 'AbortError') notify("Le partage n'a pas marché. Télécharge le PDF, puis envoie-le.", 'error'); } }
+  });
+  const load = async () => {
+    box.innerHTML = '<div class="spinner mx-auto my-8"></div>';
+    const { data, error } = await readReceipts(from, today);
+    if (!el.isConnected) return;
+    if (error) { box.innerHTML = `<p class="mb-3" role="alert">Je n'ai pas pu lire tes justificatifs. ${escapeHtml(friendly(error.message))}</p><button type="button" data-do="load" class="rc-add bg-ink-700 hover:bg-ink-600 w-full">Réessayer</button>`; $('[data-do="load"]', box).addEventListener('click', load); return; }
+    all = data; pick();
+  };
+  load();
 }
 
 // ============================================================
