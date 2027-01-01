@@ -1,5 +1,7 @@
 # GestChantier SaaS
 
+> Pour travailler sur le code : [`CLAUDE.md`](CLAUDE.md) (règles et commandes) · [`docs/suivi.md`](docs/suivi.md) (où on en est) · [`docs/carte.md`](docs/carte.md) (qui utilise quoi) · [`docs/cloner.md`](docs/cloner.md) (en faire une autre appli)
+
 Application SaaS de gestion de chantier pour artisans BTP (plaquistes, plombiers, électriciens, maçons, etc.).
 
 ## 🔗 Liens
@@ -12,11 +14,9 @@ Application SaaS de gestion de chantier pour artisans BTP (plaquistes, plombiers
 - **Mentions légales et confidentialité** : page publiée [`public/mentions-legales.html`](public/mentions-legales.html) ; CGU/CGV encore en brouillon dans [`docs/legal/`](docs/legal/LISEZ-MOI.md)
 - **Analyse avant commercialisation** (sécurité, obligations légales, améliorations) : [`docs/audit-avant-commercialisation.md`](docs/audit-avant-commercialisation.md)
 
-Le site est publié à la main depuis la branche de travail : il n'est pas encore relié à GitHub.
-
 ## 🏗️ Stack
 
-- **Frontend** : React + Tailwind CSS (en HTML monofichier au démarrage)
+- **Frontend** : JavaScript simple, sans framework, + Tailwind CSS
 - **Backend** : Supabase (Auth + PostgreSQL + Storage + Edge Functions)
 - **Emails** : Resend
 - **Hosting** : Netlify
@@ -36,32 +36,9 @@ Le site est publié à la main depuis la branche de travail : il n'est pas encor
 - Cloisonnement strict entre entreprises
 - Confidentialité financière : ouvriers ne voient ni budgets ni taux horaires
 
-## 📁 Structure du projet
+## ✅ Vérifier
 
-\`\`\`
-GestChantier-SaaS/
-├── docs/      → Documentation (architecture, décisions, roadmap)
-├── sql/       → Scripts SQL (migrations Supabase)
-├── public/    → Fichiers HTML/CSS/JS du frontend
-├── .env.example → Template des variables d'environnement
-└── README.md
-\`\`\`
-
-## 🚀 Roadmap
-
-- [x] Phase 0 — Setup comptes Supabase + Resend
-- [x] Phase 1 — Schéma de la base (companies, profiles, projects)
-- [x] Phase 2 — Sécurité RLS multi-tenant (companies, profiles, projects)
-- [x] Phase 3 — Auth + page inscription (app.html)
-- [x] Phase 4 — Page de login (app.html)
-- [x] Phase 5 — Dashboard super-admin (validation des entreprises)
-- [x] Phase 6 — Système d'invitations (token UUID + page Équipe + RPCs)
-- [x] Phase 6.5 — PWA installable (manifest + service worker + mode offline shell)
-- [x] Phase 6.6 — Déploiement Netlify (`netlify.toml` + headers + SPA fallback)
-- [ ] Phase 6.7 — Edge Function Resend pour envoi auto des invitations par email
-- [x] Phase 7 — Modules métier : À prévoir (tâches), Matériel, Outillage, Messages, Journal de chantier + dictée vocale
-- [x] Phase 7.1 — Correctif sécurité : budgets réellement invisibles pour les ouvriers (migration 013)
-- [ ] Phase 8 — Polish + paiement Stripe
+`npm install`, puis `npm run verifier` (quelques secondes) ou `npm run verifier:tout` (avec les écrans dans un vrai navigateur). Il faut PostgreSQL et, pour les écrans, Playwright.
 
 ## ▶️ Démarrer en local
 
@@ -89,12 +66,9 @@ brew install supabase/tap/supabase   # si pas déjà fait
 ./setup.sh                           # link projet + applique toutes les migrations
 ```
 
-## 🚀 Déploiement Netlify
+## 🚀 Mettre en ligne
 
-1. Sur [netlify.com](https://netlify.com), "Add new site → Import from Git" → sélectionne ce repo.
-2. Build settings : Netlify détecte `netlify.toml` automatiquement (publish dir = `public`).
-3. Deploy → Netlify te donne une URL `https://xxx.netlify.app`.
-4. Chaque `git push origin main` déclenche un redéploiement automatique.
+Le site est publié **à la main** sur Netlify (dossier `public/`, réglages dans `netlify.toml`) : envoyer le code sur GitHub ne met rien en ligne. Ordre : la base, les fonctions serveur, puis le site. Détail dans [`CLAUDE.md`](CLAUDE.md).
 
 ## 📱 Installation PWA (mobile chantier)
 

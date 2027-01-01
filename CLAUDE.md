@@ -1,0 +1,52 @@
+# GestChantier — à lire avant de travailler
+
+Appli de suivi de chantier pour artisans, vendue par BabTech. JavaScript simple sans framework, base Supabase, site Netlify.
+**Où on en est et ce qui suit : [`docs/suivi.md`](docs/suivi.md). Qui utilise quoi dans le code : [`docs/carte.md`](docs/carte.md).**
+
+## Avec le propriétaire du projet
+
+- Français simple, tutoiement, souvent lu sur téléphone. Ni jargon, ni nom de fichier, ni code dans les réponses.
+- L'essentiel et le concret : pas de maquette ni d'illustration sans demande, une chose à la fois, finie.
+- Construire et essayer librement ; **demander avant toute mise en ligne** (base, fonction serveur, site).
+- Ne jamais demander un mot de passe ou une clé dans la conversation.
+
+## Commandes
+
+| | |
+|---|---|
+| `npm run impact -- <table, fonction ou mot>` | **Avant de modifier** : tout ce qui s'en sert, et les essais concernés |
+| `npm run verifier` | Après chaque changement (5 s) : code, calculs, style, carte, secrets, base |
+| `npm run verifier:tout` | Avant d'enregistrer un lot ou de mettre en ligne : ajoute les écrans dans un vrai navigateur (1 min 30). `-- menu lien` = seulement ces suites |
+| `npm run build:css` | Après toute classe CSS ajoutée ou changée |
+| `npm run carte` | Refait `docs/carte.md` |
+
+Une suite seule : lancer `python3 -m http.server 8766 -d public`, puis `MENU=1 V=1 node tests/ecrans/menu-1.js 0/4`. Une base neuve : `bash tests/base/charger.sh gc_essai`.
+
+## Où vit quoi
+
+- `public/app.js` : toute l'appli, découpée par titres `// ---------- Nom ----------`. `public/etabli.js` : les calculs, sans écran ni base (essais dans `tests/etabli.test.mjs`).
+- `public/intervention.*` : la page sans compte de l'intervenant ; elle ne parle qu'à `supabase/functions/intervention`.
+- `sql/` : les migrations, dans l'ordre. `tests/*.sql` : leurs essais. `tests/ecrans/` : les écrans, avec la fausse base `promo/fake-supabase.js`. `tests/lien/` : l'intervenant de bout en bout, avec la vraie fonction et la vraie base.
+
+## Règles du code
+
+- **Une information = un seul endroit.** Un passage, une tâche ou un avancement changé quelque part se voit partout : la base calcule (fonctions et déclencheurs), les écrans relisent.
+- **Une migration déjà en ligne ne se modifie jamais** : en écrire une nouvelle. Pour réécrire une fonction, partir de sa dernière version (`npm run impact` la donne) ; une fonction recopiée d'une ancienne migration efface des corrections.
+- Toute table : accès réglé par entreprise (RLS). Toute fonction `security definer` : vérifier l'appelant, `set search_path`, retirer les droits à `public` et `anon`.
+- **Les prix, budgets et taux ne sortent jamais vers un compagnon ou un intervenant**, y compris dans une réponse du serveur que l'écran n'affiche pas.
+- Ce que l'intervenant déclare ne compte qu'après validation par le patron ou un chef.
+- Tout geste qui écrit : dire si ça n'est pas passé, pouvoir réessayer sans doublon, offrir « Annuler » quand c'est possible.
+- Texte saisi toujours affiché avec `escapeHtml`. Aucun script extérieur : la règle de sécurité (`netlify.toml`) les bloque.
+- Un fichier de `public/` a changé : augmenter `CACHE` dans `public/sw.js` **à la mise en ligne**, sinon les téléphones gardent l'ancien.
+- La fausse base doit imiter la vraie : une fonction SQL changée se change aussi dans `promo/fake-supabase.js`.
+
+## Méthode
+
+1. Lire `docs/suivi.md`, puis `npm run impact` sur ce qu'on va toucher.
+2. Écrire l'essai qui échoue, puis le code. Un essai n'est utile que s'il échoue sur l'ancienne version.
+3. `npm run verifier` ; relire ses propres changements avec un œil critique ; `npm run verifier:tout`.
+4. Mettre à jour `docs/suivi.md` dans le même enregistrement. Une règle apprise à ses dépens s'ajoute ici, en une ligne.
+
+**Mise en ligne**, après accord : base d'abord (la migration exacte du dépôt, compter les données avant et après, relancer les conseils de sécurité de Supabase), puis les fonctions serveur sans contrôle automatique du jeton (elles le font elles-mêmes), puis le site. Netlify n'est pas relié à GitHub : envoyer le code ne met rien en ligne. Comparer enfin les fichiers en ligne avec ceux du dépôt.
+
+**Graphify** ne lit que la branche principale. N'utiliser sa carte que si son `commitSha` est celui du dépôt (`git rev-parse HEAD`) ; sinon `npm run impact`, qui lit toujours le code présent.

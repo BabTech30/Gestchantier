@@ -1,0 +1,15 @@
+# À chaque envoi sur GitHub : la vérification rapide (code, calculs, base de données). Les écrans se vérifient avec « npm run verifier:tout ».
+name: Vérifier
+on: [push]
+permissions:
+  contents: read
+jobs:
+  verifier:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: sudo git config --global --add safe.directory "$PWD" && sudo env "PATH=$PATH" npm run verifier

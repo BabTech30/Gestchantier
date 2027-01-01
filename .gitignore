@@ -39,3 +39,6 @@ build/
 
 # Vidéo promo : fichiers intermédiaires (régénérables)
 promo/out/
+
+# Essais : captures et fichiers de passage
+tests/sortie/

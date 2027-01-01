@@ -3,6 +3,10 @@
   "private": true,
   "description": "Outils de construction : feuille de style et bibliothèque Supabase servies depuis notre propre site",
   "scripts": {
+    "verifier": "node outils/verifier.mjs",
+    "verifier:tout": "node outils/verifier.mjs --tout",
+    "carte": "node outils/carte.mjs",
+    "impact": "node outils/carte.mjs",
     "test": "node --test tests/*.test.mjs",
     "build:css": "tailwindcss -c tailwind.config.js -i src/app.css -o public/app.css --minify",
     "build:vendor": "esbuild node_modules/@supabase/supabase-js/dist/module/index.js --bundle --format=esm --minify --outfile=public/vendor/supabase.js",
