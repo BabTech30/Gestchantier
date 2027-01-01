@@ -5,6 +5,15 @@
 > La partie légale est un guide pratique, pas un avis juridique. Fais relire les CGV et la
 > politique de confidentialité par un juriste ou ton expert-comptable avant de vendre.
 
+## Fait depuis cette analyse
+
+- Mot de passe oublié (lien par email), changement de mot de passe dans « Mon compte », mot de passe provisoire créé par le super-admin.
+- Pilotage super-admin : demandes, visites, comptes, fiche complète de chaque entreprise, suspension, journal des actions.
+- Export des données par le patron (« Mon compte »).
+- Widgets : ma journée avec itinéraire, livraisons et commandes, dernières notes du journal, devis à relancer.
+- Thème clair ou sombre.
+- Brouillons des documents légaux dans `docs/legal/`.
+
 ## En résumé
 
 | Étape | Verdict | Ce qui manque |

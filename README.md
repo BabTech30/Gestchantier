@@ -9,6 +9,7 @@ Application SaaS de gestion de chantier pour artisans BTP (plaquistes, plombiers
 - **Supabase** : https://supabase.com/dashboard/project/btxottwdtqfqtievrwwd (Paris)
 - **Fiche à envoyer à un testeur** : [`docs/mode-emploi-testeur.md`](docs/mode-emploi-testeur.md)
 - **Vidéo de présentation** : [`docs/video/gestchantier-promo.mp4`](docs/video/gestchantier-promo.mp4) — texte de la voix off dans [`docs/video-promo.md`](docs/video-promo.md)
+- **Documents légaux (brouillons à compléter)** : [`docs/legal/`](docs/legal/LISEZ-MOI.md)
 - **Analyse avant commercialisation** (sécurité, obligations légales, améliorations) : [`docs/audit-avant-commercialisation.md`](docs/audit-avant-commercialisation.md)
 
 Le site est publié à la main depuis la branche de travail : il n'est pas encore relié à GitHub.
@@ -65,7 +66,7 @@ GestChantier-SaaS/
 ## ▶️ Démarrer en local
 
 **Option 1 — Manuel (5 min) :**
-1. Applique les migrations SQL dans Supabase (SQL Editor) **dans l'ordre** : `001`, `002`, puis `004` → `015`.
+1. Applique les migrations SQL dans Supabase (SQL Editor) **dans l'ordre** : `001`, `002`, puis `004` → `016`.
 2. Crée ton compte super-admin dans Supabase Auth, puis exécute `sql/003_seed_super_admin.sql` (en dernier).
 3. Ouvre `public/app.html` dans un navigateur (double-clic ou `python3 -m http.server` dans `/public`).
 4. Pour utiliser un autre projet Supabase, change `DEFAULT_CFG` (URL + clé publishable) dans `public/app.html`.

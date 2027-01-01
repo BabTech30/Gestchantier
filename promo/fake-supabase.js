@@ -18,7 +18,7 @@ const db = {
     { id:'p-1', company_id:C, name:'Rénovation Villa Martin', reference:'DEV-2031', status:'en_cours', priority:'haute', client_name:'M. et Mme Martin', address:'12 rue des Oliviers', zip_code:'30000', city:'Nîmes', budget_ht:42000, start_date:day(-12), end_date:day(20), created_at:ts(-20), updated_at:ts(0) },
     { id:'p-2', company_id:C, name:'Bureaux Agence Sud', reference:'DEV-2034', status:'en_cours', priority:'normale', client_name:'Agence Sud Immobilier', address:'4 avenue Carnot', zip_code:'30100', city:'Alès', budget_ht:18500, start_date:day(-3), end_date:day(12), created_at:ts(-15), updated_at:ts(-1) },
     { id:'p-3', company_id:C, name:'Extension maison Leroy', reference:'DEV-2040', status:'planifie', priority:'normale', client_name:'Mme Leroy', address:'8 chemin du Mas', zip_code:'30900', city:'Nîmes', budget_ht:27300, start_date:day(18), end_date:day(45), created_at:ts(-8), updated_at:ts(-2) },
-    { id:'p-4', company_id:C, name:'Cabinet médical Pasteur', reference:'DEV-2042', status:'devis', priority:'urgente', client_name:'Dr Fabre', address:'21 bd Pasteur', zip_code:'34000', city:'Montpellier', budget_ht:35800, created_at:ts(-4), updated_at:ts(-3) },
+    { id:'p-4', company_id:C, name:'Cabinet médical Pasteur', reference:'DEV-2042', status:'devis', priority:'urgente', client_name:'Dr Fabre', client_phone:'04 67 00 00 00', address:'21 bd Pasteur', zip_code:'34000', city:'Montpellier', budget_ht:35800, created_at:ts(-22), updated_at:ts(-3) },
     { id:'p-5', company_id:C, name:'Appartement Perrin', reference:'DEV-2019', status:'termine', priority:'basse', client_name:'M. Perrin', address:'3 place du Marché', zip_code:'30000', city:'Nîmes', budget_ht:9600, start_date:day(-50), end_date:day(-30), created_at:ts(-60), updated_at:ts(-30) },
   ],
   tools: [
@@ -64,7 +64,7 @@ db.projects_safe = db.projects;
 let n = 100;
 class Q {
   constructor(t){ this.t=t; this.op='select'; this.filters=[]; this.payload=null; this.one=false; }
-  select(){ return this; } order(){ return this; } single(){ this.one=true; return this; }
+  select(){ return this; } order(){ return this; } limit(n){ this.max=n; return this; } single(){ this.one=true; return this; }
   eq(k,v){ this.filters.push(r => r[k]===v); return this; }
   is(k,v){ this.filters.push(r => (r[k]??null)===v); return this; }
   not(k,op,v){ this.filters.push(r => (r[k]??null)!==v); return this; }
@@ -81,6 +81,8 @@ class Q {
     if (this.op==='delete') { for (let i=tbl.length-1;i>=0;i--) if (match(tbl[i])) tbl.splice(i,1); return { data:null, error:null }; }
     let rows = tbl.filter(match).map(r => ({...r}));
     if (this.t==='projects_safe') rows.forEach(r => { delete r.budget_ht; delete r.budget_ttc; });
+    if (this.t==='project_notes') rows.sort((a,b) => b.created_at.localeCompare(a.created_at));
+    if (this.max) rows = rows.slice(0, this.max);
     return { data: this.one ? (rows[0]||null) : rows, error:null };
   }
 }
@@ -100,10 +102,15 @@ function adminOverview() {
 }
 export function createClient(){
   return {
-    auth: { getSession: async () => ({ data:{ session:{ user:{ id:uid } } }, error:null }), onAuthStateChange(){}, signOut: async () => ({}) },
+    auth: { getSession: async () => ({ data:{ session:{ user:{ id:uid } } }, error:null }), onAuthStateChange(){}, signOut: async () => ({}), updateUser: async () => ({ data:{}, error:null }), resetPasswordForEmail: async () => ({ data:{}, error:null }) },
     from: t => new Q(t),
     rpc: async (fn, a) => {
       if (fn === 'log_visit') return { data:null, error:null };
+      if (fn === 'admin_recent_log') return { data:[{ at:ts(0, 9), action:'Entreprise approuvée', target:'Toitures Roux', actor_email:'contact@gestchantier.example' }, { at:ts(-2, 14), action:'Mot de passe réinitialisé', target:'m.roux@toitures-roux.example', actor_email:'contact@gestchantier.example' }], error:null };
+      if (fn === 'admin_reset_password') return { data:'Xk7mPq2wRt9Z', error:null };
+      if (fn === 'admin_company_detail') return { data:{ company: db.companies[0],
+        members: db.profiles.filter(p => p.company_id === C).map(p => ({ ...p, phone: p.id === 'u-admin' ? '06 12 34 56 78' : null, last_seen_at: ts(0, 8), last_sign_in_at: ts(0, 7) })),
+        projects: db.projects, counts:{ todos_open:7, todos_done:1, materials:7, tools:6, messages:3, notes:3, invitations:0 } }, error:null };
       if (fn === 'admin_overview') return { data: adminOverview(), error:null };
       if (fn === 'approve_company') { extraCompanies.find(c => c.id === a.p_company_id).status = 'active'; return { data:null, error:null }; } if (fn==='set_todo_done') { const t=db.todos.find(x=>x.id===a.p_todo_id); t.done=a.p_done; t.done_by=a.p_done?uid:null; t.done_at=a.p_done?new Date().toISOString():null; } return { data:null, error:null }; },
   };
