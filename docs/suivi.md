@@ -27,7 +27,10 @@ Mis à jour à chaque lot de travail. C'est la mémoire commune : ce qui n'est p
 ## Idées du propriétaire (à construire une par une, après accord sur le fonctionnement)
 
 - **Une photo, trois destinations** : en prenant une photo, choisir où elle va : un chantier (existe), le **portfolio** de l'entreprise (ses plus belles réalisations, à montrer), ou la **comptabilité**.
-- **Bâtiment Comptabilité** dans le village : tickets et factures pris en photo, rangés par type de justificatif : carburant, repas (note de frais), perso, achat ponctuel, entretien locaux/véhicules, administratif. Les documents sont gardés et **ressortent pour faire les bilans** (par période, par type). À décider avant de coder : qui voit (patron seul ?), les champs à saisir (montant, TVA, date), la forme de la sortie pour le comptable, la durée de conservation. Ne rien promettre sur la valeur légale d'une photo de ticket avant vérification.
+- **Bâtiment Comptabilité** dans le village : tickets et factures pris en photo, rangés par type de justificatif : carburant, repas (note de frais), perso, achat ponctuel, entretien locaux/véhicules, administratif. Les documents sont gardés et **ressortent pour faire les bilans**.
+  - Décidé par le propriétaire : **le patron seul** voit les justificatifs (ni chef, ni compagnon, ni intervenant) ; chaque photo est **datée**, avec une **description écrite ou dictée** ; le comptable reçoit un **PDF**.
+  - Proposé, à confirmer : montant facultatif (pour les totaux par type dans le PDF) ; PDF fabriqué dans l'appli, sans service extérieur (résumé par type, puis une page par justificatif) ; rangement à part des photos de chantier.
+  - À vérifier avant de le dire aux clients : la valeur d'une photo de ticket sans l'original papier, et la durée de conservation.
 - **Améliorations de style** de l'appli : à préciser écran par écran.
 - **L'IA du client branchée sur l'appli** (évolution, à la vente) : le client connecte sa propre IA pour analyser ses documents ou modifier ses données lui-même. Demandera un accès réservé à son entreprise, limité et révocable, jamais les données d'un autre.
 
