@@ -376,7 +376,7 @@ function openSheet(title, html) {
       <div class="w-10 h-1 rounded-full bg-ink-600 mx-auto mb-3"></div>
       <div class="sheet-top flex items-center justify-between gap-3 mb-2 px-2">
         <h2 class="text-lg font-bold min-w-0 truncate">${escapeHtml(title)}</h2>
-        <button type="button" data-action="close" class="text-slate-400 hover:text-white p-2 -mr-2" aria-label="Fermer">
+        <button type="button" data-action="close" class="text-slate-400 hover:text-white min-w-[44px] min-h-[44px] flex items-center justify-center -mr-2 shrink-0" aria-label="Fermer">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>
       </div>
@@ -472,7 +472,7 @@ function openAccount() {
     <button type="button" data-action="signout-others" class="w-full bg-ink-700 hover:bg-ink-600 font-bold py-2.5 rounded-lg transition">Déconnecter mes autres appareils</button>
     ${isAdmin ? `
       <h3 class="font-semibold mt-7 mb-1">Mes données</h3>
-      <p class="text-sm text-slate-400 mb-3">Télécharge une copie de toutes les données de ton entreprise : chantiers, tâches, matériel, outillage, messages, journal.</p>
+      <p class="text-sm text-slate-400 mb-3">Télécharge une copie de toutes les données de ton entreprise : chantiers, tâches, planning, intervenants et prix, matériel, outillage, messages, journal.</p>
       <button type="button" data-action="export" class="w-full bg-ink-700 hover:bg-ink-600 font-bold py-2.5 rounded-lg transition">Exporter mes données</button>` : ''}
     <p class="text-xs text-slate-500 text-center mt-7"><a href="mentions-legales.html" data-legal class="underline hover:text-slate-300">Mentions légales et confidentialité</a></p>`);
   wirePasswordForm($('form[data-form="password"]', el), () => el.remove());
@@ -588,14 +588,16 @@ async function refreshBell() {
     q('platform_notices', x => x.gt('expires_at', new Date().toISOString())),
     q('todos', x => x.eq('assigned_to', me).eq('done', false)),
     q('announcements'),
-    q('assignments', x => x.eq('user_id', me).gte('day', todayISO())),
+    supa.from('assignments').select('*').eq('user_id', me).gt('created_at', since).gte('day', todayISO()).order('created_at', { ascending: false }).limit(100).then(r => r.data || []),
     canManage() ? q('project_notes') : [],
   ]);
   notifs = [
     ...notices.map(n => ({ at: n.created_at, page: 'dashboard', title: 'Message de GestChantier', text: n.title })),
     ...todos.filter(t => t.created_by !== me).map(t => ({ at: t.created_at, page: 'todos', title: 'Nouvelle tâche pour toi', text: t.title, project: t.project_id })),
     ...msgs.filter(m => m.author_id !== me).map(m => ({ at: m.created_at, page: 'messages', title: 'Nouveau message', text: m.title })),
-    ...assigns.filter(a => a.created_by !== me).map(a => ({ at: a.created_at, page: 'planning', title: `Planning du ${fmtDay(a.day)}`, text: '', project: a.project_id })),
+    // une ligne par passage, pas une par jour
+    ...Object.values(Object.groupBy ? Object.groupBy(assigns.filter(a => a.created_by !== me), a => a.passage_id || a.id) : assigns.filter(a => a.created_by !== me).reduce((o, a) => { (o[a.passage_id || a.id] ||= []).push(a); return o; }, {}))
+      .map(l => ({ at: l[0].created_at, page: 'planning', title: 'Tu es placé', text: E.cap(E.daysWords(l.map(a => ({ d: a.day, s: a.slot })), todayISO())), project: l[0].project_id })),
     ...notes.filter(n => n.author_id !== me).map(n => ({ at: n.created_at, page: 'projects', title: n.photo_path ? 'Nouvelle photo de chantier' : 'Nouvelle note de chantier', text: n.content, project: n.project_id })),
   ].sort((a, b) => b.at.localeCompare(a.at));
   badge.textContent = notifs.length > 9 ? '9+' : notifs.length;
@@ -635,9 +637,12 @@ async function exportCompanyData() {
     supa.from('project_notes').select('*').order('created_at', { ascending: false }).then(r => r.data || []),
   ]);
   await loadProjects();
+  // par tranches de 1000 : la base n'en rend jamais plus d'un coup
+  const all = async (table, col) => { const out = []; for (;;) { const { data, error } = await supa.from(table).select('*').order(col).order('id').range(out.length, out.length + 999); if (error) throw error; out.push(...data); if (data.length < 1000) return out; } };
+  let passages, planning, lines; try { [passages, planning, lines] = await Promise.all([all('passages', 'created_at'), all('assignments', 'day'), all('project_contractors', 'created_at')]); } catch (e) { notify(`L'export n'est pas complet, je ne l'ai pas téléchargé. ${friendly(e.message)}`, 'error'); return; }
   const data = { export_du: new Date().toISOString(), entreprise: state.company, equipe: members, chantiers: state.projects,
                  journal: notes, taches: todos, travaux: await loadTable('project_steps', true), avancement: await loadTable('project_progress', true), materiel: materials, outillage: tools, messages,
-                 planning: await supa.from('assignments').select('*').order('day', { ascending: false }).then(r => r.data || []) };
+                 intervenants: await loadTable('contractors', true), intervenants_par_chantier: lines, passages, planning };
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
   a.download = `gestchantier-export-${todayISO()}.json`;
@@ -1524,10 +1529,23 @@ const msgKey = () => `gc.v.lus.${state.user.id}`;
 const readMsgs = () => { try { const x = JSON.parse(lsGet(msgKey()) || '[]'); return Array.isArray(x) ? x : []; } catch (e) { return []; } };
 const markRead = (id, on) => lsSet(msgKey(), JSON.stringify([...readMsgs().filter(x => x !== id && (cache.announcements || []).some(m => m.id === x)), ...(on ? [id] : [])].slice(-200)));
 
+// ---- Le planning : des passages (qui vient, ou, quels jours, pour quelles taches), equipe et intervenants confondus ----
+const askPlanning = (from, to, project = null, who = null) => supa.rpc('planning', { p_from: from, p_to: to, p_project: project, p_who: who });
+const seenPassages = new Map();   // pour dire de qui est une tache, dans les listes
+const keepPassages = rows => { rows.forEach(p => seenPassages.set(p.id, p)); return rows; };
+const loadPlanning = async (from, to, held) => keepPassages(await readTable('assignments', () => askPlanning(from, to), held));
+const whoKey = x => x.user_id ? `u:${x.user_id}` : `c:${x.contractor_id}`;
+const whoOf = key => key.startsWith('u:') ? { user_id: key.slice(2) } : { contractor_id: key.slice(2) };
+const whoName = (p, short = false) => p.user_id ? ((cache.members || []).some(m => m.id === p.user_id) ? (short ? firstName(p.user_id) : memberName(p.user_id)) : "Quelqu'un qui n'est plus dans l'équipe")
+  : p.name || (cache.contractors || []).find(c => c.id === p.contractor_id)?.name || 'Intervenant';
+const ofContractor = t => !!t.passage_id && !t.assigned_to;   // la tache d'un passage de l'equipe est toujours confiee a la personne
+const slotWord = s => E.SLOTS[s] ? ` ${E.SLOTS[s]}` : '';
+const isShut = p => ['termine', 'archive'].includes(p?.status);
+
 // Tout ce que l'accueil montre, calcule a partir des donnees en memoire. `day` : le jour montre par les pions (aujourd'hui, ou demain depuis le planning)
 function homeModel(h) {
   const today = todayISO(), me = state.profile.id, manager = canManage(), r = rewards;
-  const todos = cache.todos || [], materials = cache.materials || [], tools = cache.tools || [], msgs = cache.announcements || [], members = cache.members || [], plan = h.plan, day = h.day || today;
+  const todos = cache.todos || [], materials = cache.materials || [], tools = cache.tools || [], msgs = cache.announcements || [], members = cache.members || [], passages = h.passages || [], plan = h.plan, day = h.day || today;
   const bad = t => loadFailed.has(t);
   const active = state.projects.filter(p => ['en_cours', 'planifie'].includes(p.status))
     .map(p => ({ ...p, ...progressOf((r?.projects || []).find(x => x.id === p.id) || { id: p.id }), steps: projectSteps(p.id) }))
@@ -1536,22 +1554,24 @@ function homeModel(h) {
   h.siteIds = (h.siteIds || []).filter(id => active.some(p => p.id === id));
   active.forEach(p => { if (h.siteIds.length < 2 && !h.siteIds.includes(p.id)) h.siteIds.push(p.id); });
   const sites = h.siteIds.map(id => active.find(p => p.id === id));
-  const open = sortTodos(todos.filter(t => !t.done)), late = open.filter(t => t.due_date && t.due_date < today), dueToday = open.filter(t => t.due_date === today);
+  const open = sortTodos(todos.filter(t => !t.done)), late = open.filter(t => t.due_date && t.due_date < today), dueToday = open.filter(t => E.todayTask(t, passages, today));
   const byNeed = (a, b) => (a.needed_by || '9').localeCompare(b.needed_by || '9');
   const toOrder = materials.filter(m => m.status === 'a_commander').sort(byNeed), ordered = materials.filter(m => m.status === 'commande').sort(byNeed), stock = materials.filter(m => m.status === 'en_stock');
   const broken = tools.filter(t => t.status !== 'ok');
   // nouveau = ni vu dans la cloche, ni marque « J'ai lu » ici
   const bell = Date.parse(lsGet(seenKey()) || ''), since = bell || Date.now() - 7 * 86400e3, seenMsgs = readMsgs();
   const fresh = msgs.filter(m => new Date(m.created_at).getTime() > since && m.author_id !== me && !seenMsgs.includes(m.id));
-  const placed = d => plan.filter(a => a.day === d && members.some(m => m.id === a.user_id));
-  const mine = d => state.projects.find(p => p.id === plan.find(a => a.user_id === me && a.day === d)?.project_id);
-  // ce qui est a faire pour moi : mes taches, et celles de mon chantier du jour confiees a personne
-  const here = mine(today), own = open.filter(t => t.assigned_to === me || (here && t.project_id === here.id && !t.assigned_to));
+  // une ligne par personne et par chantier : quelqu'un sur deux chantiers dans la journee en a deux
+  const placed = d => E.onDay(passages, d).filter(({ p }) => p.contractor_id || members.some(m => m.id === p.user_id)).map(({ p, s }) => ({ p, s, key: whoKey(p), user_id: p.user_id, project_id: p.project_id }));
+  const crowd = d => new Set(placed(d).map(a => a.key)).size;
+  const mine = d => E.onDay(passages, d).filter(({ p }) => p.user_id === me).map(({ p, s }) => ({ p, s, site: state.projects.find(x => x.id === p.project_id) })).filter(x => x.site);
+  // ce qui est a faire pour moi : mes taches, et celles de mes chantiers du jour confiees a personne (pas celles d'un intervenant)
+  const here = mine(today), own = open.filter(t => t.assigned_to === me || (!t.assigned_to && !t.passage_id && here.some(x => x.site.id === t.project_id)));
   // Chantiers livres : termines ET archives (meme regle que le compteur de la base), pour que la rue ne retrecisse jamais
   const stamp = p => String(p.updated_at || p.end_date || p.created_at || '');
   const done = state.projects.filter(p => ['termine', 'archive'].includes(p.status)).sort((x, y) => stamp(y).localeCompare(stamp(x)));
   const nDone = Math.max(Number(r?.counts?.delivered) || 0, done.length);
-  return { today, me, manager, r, todos, materials, tools, msgs, members, plan, day, bad, active, sites, open, late, dueToday, toOrder, ordered, stock, broken, fresh, placed, mine, own, done, nDone,
+  return { today, me, manager, r, todos, materials, tools, msgs, members, passages, plan, day, bad, active, sites, open, late, dueToday, toOrder, ordered, stock, broken, fresh, placed, crowd, mine, own, done, nDone,
     people: members.filter(m => m.status === 'active'), nextStep: V_STEPS.find(x => x.n > nDone), lit: Math.min(5, Number(r?.counts?.journal_days) || 0),
     T: vTrade(state.company?.trade), van: manager && planCan('contractors') };
 }
@@ -1559,12 +1579,12 @@ function homeModel(h) {
 // Ce que disent les etiquettes et les lecteurs d'ecran
 function villageLabels(m) {
   const { manager, today, open, late, toOrder, broken, fresh, active, tools, r, nDone, done, T, bad } = m, lost = 'pas lu';
-  const team = m.placed(today), site = m.mine(today);
+  const team = m.crowd(today), sites = m.mine(today).map(x => x.site), site = sites[0];
   const b = {
     todos: { label: 'Bureau', sub: bad('todos') ? lost : open.length ? `${plural(open.length, 'tâche')} à faire` : 'rien en attente', n: late.length || null, tone: 'rose',
       aria: `Bureau, à prévoir : ${bad('todos') ? lost : `${plural(open.length, 'tâche')} à faire${late.length ? `, dont ${late.length} en retard` : ''}`}` },
-    planning: { label: 'Planning', sub: bad('assignments') ? lost : manager ? (team.length ? `${team.length} placé${team.length > 1 ? 's' : ''} aujourd’hui` : 'personne aujourd’hui') : (site ? `toi : ${vShort(site.name, 14)}` : 'rien pour toi ce jour'),
-      aria: `Planning : ${bad('assignments') ? lost : manager ? `${plural(team.length, 'personne')} prévue${team.length > 1 ? 's' : ''} sur les chantiers aujourd'hui` : site ? `aujourd'hui tu es sur ${site.name}` : "tu n'es placé sur aucun chantier aujourd'hui"}` },
+    planning: { label: 'Planning', sub: bad('assignments') ? lost : manager ? (team ? `${team} placé${team > 1 ? 's' : ''} aujourd’hui` : 'personne aujourd’hui') : (site ? sites.length > 1 ? 'toi : 2 chantiers' : `toi : ${vShort(site.name, 14)}` : 'rien pour toi ce jour'),
+      aria: `Planning : ${bad('assignments') ? lost : manager ? `${plural(team, 'personne')} prévue${team > 1 ? 's' : ''} sur les chantiers aujourd'hui` : site ? `aujourd'hui tu es sur ${E.list(sites.map(x => x.name))}` : "tu n'es placé sur aucun chantier aujourd'hui"}` },
     projects: { label: 'Chantiers', n: active.length || null, sub: active.length ? '' : 'aucun en cours', aria: `Chantiers : ${active.length} en cours ou planifiés` },
     messages: { label: 'Messages', n: fresh.length || null, sub: bad('announcements') ? lost : '', aria: `Messages : ${bad('announcements') ? lost : fresh.length ? `${fresh.length} ${fresh.length > 1 ? 'nouveaux messages' : 'nouveau message'}` : 'rien de nouveau'}` },
     materials: { label: 'Dépôt', n: toOrder.length || null, tone: 'rose', sub: bad('materials') ? lost : toOrder.length ? 'à commander' : 'rien à commander', aria: `Dépôt, matériel : ${bad('materials') ? lost : toOrder.length ? `${toOrder.length} à commander` : 'rien à commander'}${m.ordered.length ? `, ${m.ordered.length} en commande` : ''}` },
@@ -1581,13 +1601,24 @@ function villageLabels(m) {
   return b;
 }
 
+// Les passages de la periode montree ; h.site : tous ceux d'un chantier, h.who : tous ceux d'une personne, en plus
+const spanOf = h => { const t = todayISO(); return [h.from && h.from < addDays(t, -14) ? h.from : addDays(t, -14), h.to && h.to > addDays(t, 45) ? h.to : addDays(t, 45)]; };
+const putPassages = (h, rows) => { h.passages = keepPassages(rows); h.plan = E.planRows(rows); };
+const uniq = rows => [...new Map(rows.map(x => [x.id, x])).values()];
+async function readPassages(h) {
+  const [from, to] = spanOf(h);
+  const [rows, ...more] = await Promise.all([loadPlanning(from, to, () => h.at ? h.passages : null), ...[h.site && [h.site, null], h.who && [null, h.who]].filter(Boolean).map(([site, who]) => askPlanning(from, to, site, who).then(x => x.data || [], () => []))]);
+  putPassages(h, uniq([...rows, ...more.flat()]));
+}
+
 // Les recompenses ne sont pas relues ici apres un geste : une fete ne coupe jamais une serie (voir settle)
 async function readHome(h, force, withRewards = true) {
   const today = todayISO();
   await Promise.all([
     withRewards ? loadRewards(force && !!rewards).catch(() => null) : null, force || loadFailed.has('projects') ? loadProjects() : null,
     loadTable('todos', force), loadTable('materials', force), loadTable('tools', force), loadTable('announcements', force), loadTable('project_steps', force), loadTable('project_progress', force), loadMembers(force),
-    readTable('assignments', () => supa.from('assignments').select('*').gte('day', addDays(today, -14)).lte('day', addDays(today, 8)), () => h.at ? h.plan : null).then(rows => { h.plan = rows; }),
+    canManage() && planCan('contractors') ? loadTable('contractors', force) : null, canManage() && planCan('contractors') ? loadTable('project_contractors', force) : null,
+    readPassages(h),
   ]);
   if (!force && h.plan.some(a => !state.projects.some(p => p.id === a.project_id))) await loadProjects();   // un chantier cree entre-temps
   h.at = Date.now();
@@ -1601,9 +1632,9 @@ function paintVillage(box, h, onTap) {
   lsSet(livKey, String(first.nDone));
   const color = (m, id) => V_PAWN[Math.max(0, m.members.findIndex(x => x.id === id)) % V_PAWN.length];
   const draw = m => {
-    const mySite = m.mine(m.today), at = mySite && h.siteIds.includes(mySite.id) ? spot(m, `site:${mySite.id}`) : [196, 310];
+    const mySite = m.mine(m.today)[0]?.site, at = mySite && h.siteIds.includes(mySite.id) ? spot(m, `site:${mySite.id}`) : [196, 310];
     return villageSvg(villageLabels(m), { sites: m.sites, team: m.manager, van: m.van, lit: m.lit, at, trade: m.T, crates: { ordered: m.ordered.length, stock: m.stock.length },
-      pawns: m.sites.map(p => m.placed(m.day).filter(a => a.project_id === p.id && a.user_id !== m.me).map(a => color(m, a.user_id))), tag: m.day === m.today ? '' : E.cap(E.dayShort(m.day, m.today)),
+      pawns: m.sites.map(p => m.placed(m.day).filter(a => a.project_id === p.id && a.user_id !== m.me).map(a => a.user_id ? color(m, a.user_id) : '#94a3b8')), tag: m.day === m.today ? '' : E.cap(E.dayShort(m.day, m.today)),
       liv: { count: m.nDone, names: m.done.map(p => p.name), from } });
   };
   const spot = (m, key) => key.startsWith('site:') ? (h.siteIds.indexOf(key.slice(5)) === 1 ? [353, 236] : [276, 232])
@@ -1652,7 +1683,7 @@ function paintVillage(box, h, onTap) {
 
 // Ouvre l'accueil : lit les donnees, pose le village (ou non) et l'établi
 async function openHome(node, { village, force }) {
-  const h = { plan: [], day: null, siteIds: null, at: 0, changed: null };
+  const h = { passages: [], plan: [], day: null, siteIds: null, at: 0, changed: null };
   await readHome(h, force);
   const host = $('[data-bind="etabli"]', node), hintBox = $('[data-bind="home-hint"]', node), manager = canManage();
   const hint = () => { if (!village) return;
@@ -1662,7 +1693,7 @@ async function openHome(node, { village, force }) {
   const api = {
     get at() { return h.at; }, busy: () => bench.busy(),
     patch() { v?.refresh(); hint(); h.changed?.(); },
-    get plan() { return h.plan; },
+    get plan() { return h.plan; }, get passages() { return h.passages; },
     async refresh() { await readHome(h, true, false); if (home !== api) return; api.patch(); bench.repaint(); settle(); },
     onChange(fn) { h.changed = fn; },
     close() { bench.close(); },
@@ -1672,9 +1703,25 @@ async function openHome(node, { village, force }) {
   hint();
   return api;
 }
-// De retour dans l'appli : si ce qui est affiche a plus d'une minute et que rien n'est en cours, on relit sans rien bousculer
+// Le pouls : un chiffre que la base augmente a chaque changement de l'entreprise. S'il a bouge, un collegue (ou nous) a change quelque chose : on relit.
+// Le chiffre est lu AVANT les donnees, et retenu seulement si tout a pu etre lu : un changement n'est jamais manque.
+let pulse = null, behind = false, beating = false;
+async function beat() {
+  if (beating || document.visibilityState !== 'visible' || !state.company || !state.profile || state.profile.role === 'super_admin' || !allCalm()) return;
+  const who = state.user?.id; beating = true;
+  try {
+    const { data, error } = await withTimeout(supa.from('company_pulse').select('n').eq('company_id', state.company.id).maybeSingle(), 8000);
+    if (error || who !== state.user?.id) return;
+    const n = Number(data?.n || 0); if (n === pulse || !allCalm()) return;
+    if (!home) { if (pulse !== null) behind = true; pulse = n; return; }     // les autres pages relisent a la prochaine ouverture
+    await home.refresh(); behind = true;
+    if (who === state.user?.id && !loadFailed.size) pulse = n;
+  } catch (e) { /* pas de reseau : au prochain battement */ } finally { beating = false; }
+}
+setInterval(beat, 20000);
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && state.profile && home && Date.now() - home.at > 60000 && allCalm()) home.refresh().catch(() => {});
+  if (document.visibilityState !== 'visible' || !state.profile) return;
+  if (home && Date.now() - home.at > 60000 && allCalm()) home.refresh().catch(() => {}); else beat();
 });
 
 // ============================================================
@@ -1721,7 +1768,7 @@ function openBench(host, h, village, app, start = null) {
   const proj = id => state.projects.find(p => p.id === id);
   const where = id => projectName(id) || 'Général';
   const model = () => homeModel(h);
-  const facts = m => [{ todos: m.todos, materials: m.materials, messages: m.fresh, members: m.members, projects: state.projects, assignments: h.plan, failed: loadFailed, later: laterCards(), split: ui.split }, { today: m.today, hour: clock() }, state.profile.role];
+  const facts = m => [{ todos: m.todos, materials: m.materials, messages: m.fresh, members: m.members, projects: state.projects, passages: m.passages, assignments: m.plan, failed: loadFailed, later: laterCards(), split: ui.split }, { today: m.today, hour: clock() }, state.profile.role];
   const queue = (m = model()) => E.buildQueue(...facts(m));
   // une relecture lancee par un geste : l'écran suit quand elle arrive
   const reread = () => { app.refresh().then(() => repaint()).catch(() => {}); };
@@ -1734,7 +1781,7 @@ function openBench(host, h, village, app, start = null) {
   const pick = document.createElement('input');
   Object.assign(pick, { type: 'file', accept: 'image/*', className: 'sr-only', tabIndex: -1 }); pick.setAttribute('capture', 'environment'); pick.setAttribute('aria-hidden', 'true'); pick.dataset.photo = '';
   host.after(pick);
-  const photoBtn = p => btn('Photo', () => { pick.dataset.photo = p.id; pick.value = ''; pick.click(); }, { k: 'photo' });
+  const photoBtn = (p, many = false) => btn('Photo', () => { pick.dataset.photo = p.id; pick.value = ''; pick.click(); }, { k: many ? 'photo:' + p.id : 'photo', aria: many ? `Photo : ${p.name}` : '' });
   const line = (main, sub = '', right = '', key = '') => `<div class="et-line"${key ? ` data-line="${esc(key)}"` : ''}><div class="et-line-t"><b>${main}</b>${sub ? `<span>${sub}</span>` : ''}</div>${right ? `<div class="et-line-r">${right}</div>` : ''}</div>`;
   const para = t => `<p class="et-p">${t}</p>`;
   const none = t => `<p class="et-none">${t}</p>`;
@@ -1744,13 +1791,16 @@ function openBench(host, h, village, app, start = null) {
   const undoLine = key => { const u = ui.rows[key]; return u ? btn('Annuler', b => undo(u, b), { cls: 'et-btn sm', k: 'undo:' + key, aria: `Annuler. ${u.text}` }) : ''; };
 
   // ---------- naviguer dans l'établi ----------
-  const go = (view, push = true) => { flush(); ui.anchor = ''; if (push) ui.back.push(ui.view); ui.view = view; ui.rows = {}; ui.ids = {}; ui.open = null; ui.sure = null; ui.still = false; ui.nav = true; paint(true); };
-  const back = () => { flush(); ui.anchor = ''; const from = ui.view; ui.view = ui.back.pop() || calm; ui.rows = {}; ui.ids = {}; ui.open = null; ui.sure = null; paint(true); if (ui.view === calm && from.key) village?.focus(from.key); };
+  const go = (view, push = true) => { flush(); ui.anchor = ''; if (push) ui.back.push(ui.view); ui.view = view; ui.rows = {}; ui.ids = {}; ui.open = null; ui.still = false; ui.nav = true; paint(true); };
+  const back = () => { flush(); ui.anchor = ''; const v = ui.view;
+    if (v.ask && !v.fresh) { v.ask = null; return paint(true); }   // « Changer », puis finalement non
+    const step = v.name === 'plan' && v.trail.pop(); if (step) { if (step === 'site') v.site = null; else { v.who = []; v.many = false; } v.fresh = step === 'who'; ui.note = null; return paint(true); }
+    const from = ui.view; ui.view = ui.back.pop() || calm; ui.rows = {}; ui.ids = {}; ui.open = null; paint(true); if (ui.view === calm && from.key) village?.focus(from.key); };
   const setFold = v => { ui.fold = v; lsSet('gc.v.fold', v ? '1' : null); };
   const sheetOf = key => key.startsWith('site:') ? { name: 'site', id: key.slice(5), key } : { name: key, key };
   // le batiment dont parle l'ecran en cours
-  const target = () => { const v = ui.view; if (v.name === 'queue') return ui.card?.b || null; if (v.name === 'day') { const p = model().mine(todayISO()); return p ? `site:${p.id}` : null; }
-    return v.key || (['works', 'where', 'steps', 'drop', 'sort'].includes(v.name) ? `site:${v.id}` : v.name === 'add' ? (v.project ? `site:${v.project}` : 'todos') : ['place'].includes(v.name) ? 'planning' : v.name === 'give' ? 'todos' : null); };
+  const target = () => { const v = ui.view; if (v.name === 'queue') return ui.card?.b || null; if (v.name === 'day') { const p = model().mine(todayISO())[0]?.site; return p ? `site:${p.id}` : null; }
+    return v.key || (['works', 'where', 'steps', 'drop', 'sort'].includes(v.name) ? `site:${v.id}` : v.name === 'add' ? (v.project ? `site:${v.project}` : 'todos') : v.name === 'plan' && v.site ? `site:${v.site}` : ['visits', 'shift', 'close'].includes(v.name) ? `site:${v.id}` : PLANS.includes(v.name) ? 'planning' : v.name === 'give' ? 'todos' : null); };
 
   // ---------- un geste : ecrire, verifier, montrer ----------
   // `soft` : un curseur part tout seul, la saisie en cours n'est pas bloquee
@@ -1772,7 +1822,8 @@ function openBench(host, h, village, app, start = null) {
       if (!isNetError(e)) { note = { text: g.says?.(e) || friendly(e.message) }; stale = !!g.site; }   // refuse : l'ecran montrait peut-etre un avancement depasse
       else {
         let through; try { through = await g.probe(); } catch (x) { through = undefined; }   // la reponse s'est peut-etre perdue, pas l'ecriture
-        if (through) { res = through; blind = !!g.blind; }
+        if (through === 'moved') { note = { text: "Ça vient de changer. Voici où ça en est." }; stale = true; }
+        else if (through) { res = through; blind = !!g.blind; }
         else note = { text: through === undefined ? 'Pas de réseau. Réessaie quand ça capte.' : /délai/i.test(e.message) ? "Le réseau est lent. Je ne sais pas si c'est enregistré." : "Pas de réseau. Ce n'est pas enregistré.", retry: x => gesture(x, g) };
       }
     }
@@ -1837,10 +1888,10 @@ function openBench(host, h, village, app, start = null) {
     todo: t => { const old = { done: t.done, done_at: t.done_at, done_by: t.done_by }, site = hasSteps(t.project_id) ? t.project_id : null; let after = null; return { row: `todo:${t.id}`, name: t.title,
       run: async () => { const r = await readRow('todos', t.id); if (!r) return 'moved'; if (r.done) return 'same'; await ask(supa.rpc('set_todo_done', { p_todo_id: t.id, p_done: true })); return { got: await reading(site) }; },
       probe: async () => { const r = await readRow('todos', t.id); return !!r?.done && r.done_by === me && { got: await reading(site) }; },
-      apply: ({ got }) => floorAfter(t.project_id, () => { putLocal(cache.todos, t.id, todoState(true)); landed(site, got); }) || `Fait : ${t.title}`,
+      apply: ({ got }) => floorAfter(t.project_id, () => { putLocal(cache.todos, t.id, todoState(true)); landed(site, got); if (ofContractor(t)) reread(); }) || `Fait : ${t.title}`,
       also: () => { const x = manager && t.step_id && projectSteps(t.project_id).find(y => y.id === t.step_id); return x?.ready && !laterCards()[`fin:${x.id}`] ? ` Tout est coché en ${x.name}. C'est fini ?` : ''; },
       undo: async () => { const r = await readRow('todos', t.id); if (!r || (r.done && r.done_by !== me)) return 'moved'; if (r.done) await ask(supa.rpc('set_todo_done', { p_todo_id: t.id, p_done: false })); after = await reading(site); return 'ok'; },
-      revert: () => { putLocal(cache.todos, t.id, { ...old, done: false, done_at: null, done_by: null }); landed(site, after); } }; },
+      revert: () => { putLocal(cache.todos, t.id, { ...old, done: false, done_at: null, done_by: null }); landed(site, after); if (ofContractor(t)) reread(); } }; },
     // un curseur : la valeur qu'on avait sous les yeux (`seen`) part avec la nouvelle, donc rien n'est ecrase si quelqu'un est passe entre-temps
     step: (site, id, name, value, seen) => { let keep = 0, at = null, after = null;
       const row = () => (cache.project_steps || []).find(x => x.project_id === site && (id ? x.id === id : x.whole));
@@ -1877,9 +1928,14 @@ function openBench(host, h, village, app, start = null) {
       run: async () => { const got = (await set(null, x.id, ids)).map(r => r.id); return got.length ? got : 'moved'; }, probe: async () => { const got = (await ask(supa.from('todos').select('*').in('id', ids))).filter(r => r.step_id === x.id).map(r => r.id); return got.length ? got : null; },
       apply: got => { got.forEach(id => putLocal(cache.todos, id, { step_id: x.id })); if (got.length < ids.length) reread(); return `${plural(got.length, 'tâche')} rangée${got.length > 1 ? 's' : ''} : ${x.name}`; },
       undo: async got => (await set(x.id, null, got)).length ? 'ok' : 'moved', revert: got => got.forEach(id => putLocal(cache.todos, id, { step_id: null })) }; },
-    finish: p => ({ name: p.name, run: () => swapRow('projects', p.id, { status: p.status }, { status: 'termine' }), probe: async () => holds(await readRow('projects', p.id), { status: 'termine' }),
-      apply: () => { putLocal(state.projects, p.id, { status: 'termine', updated_at: new Date().toISOString() }); return `${p.name} est terminé.`; }, undo: () => swapRow('projects', p.id, { status: 'termine' }, { status: p.status }), revert: () => putLocal(state.projects, p.id, { status: p.status }),
-      after: () => { ui.back = []; ui.view = { name: 'delivered', key: 'delivered' }; paint(true); } }),
+    // r : les jours encore prevus partent d'abord, et reviennent si on annule
+    finish: (p, r = null) => { const was = p.status, key = crypto.randomUUID(), undoKey = crypto.randomUUID(), plan = (k, items) => ask(supa.rpc('write_passages', { p_key: k, p_items: items })); let fresh = null;
+      const run = async () => { let res = null; if (r) { res = await plan(key, r.items); if (!res.ok) return 'moved'; } const got = await swapRow('projects', p.id, { status: was }, { status: 'termine' }); if (got === 'moved') return got; fresh = r ? await freshPlan([]) : null; return { res }; };
+      return { name: p.name, run, probe: run,
+        apply: () => { if (r) { if (fresh) landPlan(fresh); else reread(); } putLocal(state.projects, p.id, { status: 'termine', updated_at: new Date().toISOString() }); return `${p.name} est terminé.${r ? ` ${r.count > 1 ? `${r.count} jours retirés` : 'Un jour retiré'} du planning.` : ''}`; },
+        undo: async ({ res }) => { const got = await swapRow('projects', p.id, { status: 'termine' }, { status: was }); if (got === 'moved' || !r) return got; const back = await plan(undoKey, r.undo(res)); fresh = await freshPlan([]); return back.ok ? 'ok' : `${p.name} est rouvert, mais le planning a changé entre-temps : remets ses jours.`; },
+        revert: () => { putLocal(state.projects, p.id, { status: was }); if (r) { if (fresh) landPlan(fresh); else reread(); } },
+        after: () => { ui.back = []; ui.view = { name: 'delivered', key: 'delivered' }; paint(true); } }; },
     // echeance ou personne : une seule colonne change, et seulement si elle est encore comme affichee
     todoSet: (t, col, value, text) => { const from = { [col]: t[col] ?? null }, to = { [col]: value }; return { row: `set:${t.id}`, name: t.title, blind: true,
       run: () => swapRow('todos', t.id, { ...from, done: false }, to), probe: async () => holds(await readRow('todos', t.id), to), apply: () => { putLocal(cache.todos, t.id, to); return text; },
@@ -1899,32 +1955,27 @@ function openBench(host, h, village, app, start = null) {
     tool: t => { const old = t.status; return { row: `tool:${t.id}`, name: t.name, blind: true,
       run: () => swapRow('tools', t.id, { status: old }, { status: 'ok' }), probe: async () => holds(await readRow('tools', t.id), { status: 'ok' }), apply: () => { putLocal(cache.tools, t.id, { status: 'ok' }); return `${old === 'hs' ? 'Remis en service' : 'Réparé'} : ${t.name}`; },
       undo: () => swapRow('tools', t.id, { status: 'ok' }, { status: old }), revert: () => putLocal(cache.tools, t.id, { status: old }) }; },
-    // placer des personnes qui n'ont rien ce jour-la ; si un collegue a place quelqu'un entre-temps, son choix reste
-    place: (rows, day, text, row) => { const add = rows.map(r => ({ id: crypto.randomUUID(), company_id: state.company.id, project_id: r.project_id, user_id: r.user_id, day })), ids = add.map(a => a.id);
-      const drop = got => { h.plan = h.plan.filter(a => !got.includes(a.id)); };
-      return { row, name: 'le planning',
-        run: async () => { const got = (await ask(supa.from('assignments').upsert(add, { onConflict: 'user_id,day', ignoreDuplicates: true }).select('id'))).map(x => x.id); if (got.length) return got;
-          const mine = (await ask(supa.from('assignments').select('*').in('id', ids))).map(x => x.id); return mine.length ? mine : 'moved'; },
-        probe: async () => { const got = (await ask(supa.from('assignments').select('*').in('id', ids))).map(x => x.id); return got.length ? got : null; },
-        apply: got => { drop(got); add.filter(a => got.includes(a.id)).forEach(a => h.plan.push({ ...a, created_by: me, created_at: new Date().toISOString() })); if (got.length < ids.length) reread(); return text(got.length); },
-        undo: async got => { let n = 0;
-          for (const p of new Set(add.map(a => a.project_id))) { const mine = add.filter(a => a.project_id === p && got.includes(a.id)).map(a => a.id); if (mine.length) n += (await ask(supa.from('assignments').delete().in('id', mine).eq('project_id', p).select('id'))).length; }
-          if (n === got.length) return 'ok';
-          const left = (await ask(supa.from('assignments').select('*').in('id', got))).length; if (left) reread();
-          return !left ? 'ok' : n ? "Annulé, sauf ce qui a changé entre-temps." : 'moved'; },
-        revert: drop }; },
-    move: (a, to, text, row) => { const mark = { created_at: new Date().toISOString(), created_by: me }, old = { project_id: a.project_id, created_at: a.created_at, created_by: a.created_by ?? null }; return { row, name: 'le planning',
-      // la date est renouvelee : c'est elle que regarde la cloche de la personne deplacee
-      run: () => swapRow('assignments', a.id, { project_id: a.project_id }, { project_id: to }, mark), probe: async () => { const r = await readRow('assignments', a.id); return r?.project_id === to && Date.parse(r.created_at) === Date.parse(mark.created_at); },
-      apply: () => { putLocal(h.plan, a.id, { project_id: to, ...mark }); return text; },
-      undo: () => swapRow('assignments', a.id, { project_id: to }, { project_id: old.project_id }, { created_at: old.created_at, created_by: old.created_by }), revert: () => putLocal(h.plan, a.id, old) }; },
-    unplace: (a, text, row) => { const copy = { ...a }; return { row, name: 'le planning',
-      run: async () => { if ((await ask(supa.from('assignments').delete().eq('id', a.id).eq('project_id', a.project_id).select('id'))).length) return 'ok'; const r = await readRow('assignments', a.id); if (r && r.project_id === a.project_id) throw new Error('permission denied'); return r ? 'moved' : 'same'; },
-      probe: async () => !(await readRow('assignments', a.id)), apply: () => { h.plan = h.plan.filter(x => x.id !== copy.id); return text; },
-      undo: async () => { const { id, company_id, project_id, user_id, day, created_at, created_by } = copy;
-        if ((await ask(supa.from('assignments').upsert([{ id, company_id, project_id, user_id, day, created_at, created_by: created_by ?? null }], { onConflict: 'user_id,day', ignoreDuplicates: true }).select('id'))).length) return 'ok';
-        return holds(await readRow('assignments', id), { project_id }) ? 'ok' : 'moved'; },
-      revert: () => { if (!h.plan.some(x => x.id === copy.id)) h.plan.push(copy); } }; },
+    // tout changement du planning : un seul envoi, tout ou rien, numerote. Renvoye apres une coupure, il ne compte qu'une fois.
+    // r : ce que rend un calcul d'etabli.js ({ items, undo, after }) ; text : ce qu'on a fait
+    passages: (r, text, more = {}) => { const key = crypto.randomUUID(), undoKey = crypto.randomUUID(), sites = [...new Set(r.items.map(x => x.project_id || m0(x.id)?.project_id).filter(Boolean))]; let left = null;
+      const send = async (k, items) => { const res = await ask(supa.rpc('write_passages', { p_key: k, p_items: items }));
+        if (res.busy) { const days = res.busy.map(x => x.day).sort(); reach(days[0], days[days.length - 1]); return 'moved'; }   // pris un jour qu'on ne voyait pas : on le relit
+        return res.moved ? 'moved' : { res, fresh: await freshPlan(res.steps?.length || items.some(x => x.unstep?.length) ? sites : []) }; };
+      return { name: 'le planning', ...more, run: () => send(key, r.items), probe: () => send(key, r.items),
+        apply: ({ res, fresh }) => { if (fresh) landPlan(fresh); else { putPassages(h, r.after.map(p => ({ ...p, rev: res.items.find(x => x.id === p.id)?.rev ?? p.rev }))); reread(); } return typeof text === 'function' ? text() : text; },
+        undo: async ({ res }) => { const got = await send(undoKey, r.undo(res)); if (got === 'moved') return got; left = got.fresh; return 'ok'; },
+        revert: () => { if (left) landPlan(left); else reread(); } }; },
+    // « C'est fini ? » : la reponse du patron ou d'un chef
+    review: (p, action, { open = null, last = false, rev = p.rev } = {}, text = '', more = {}) => { const key = crypto.randomUUID(), undoKey = crypto.randomUUID(), sites = hasSteps(p.project_id) ? [p.project_id] : []; let left = null;
+      const send = async (k, seen, act) => { const res = await ask(supa.rpc('review_passage', { p_key: k, p_id: p.id, p_seen: seen, p_action: act, p_open: act === 'reprendre' ? open : null, p_last: act === 'ok' && last })); return res.moved || !res.ok ? 'moved' : { res, fresh: await freshPlan(sites) }; };
+      return { name: whoName(p), ...more, run: () => send(key, rev, action), probe: () => send(key, rev, action),
+        apply: got => { const up = floorAfter(p.project_id, () => { if (got.fresh) landPlan(got.fresh); else reread(); }); ui.review = got.res; return [text, up].filter(Boolean).join(' '); },
+        undo: async ({ res }) => { const got = await send(undoKey, res.rev, 'annuler'); if (got === 'moved') return got; left = got.fresh; return 'ok'; },
+        revert: () => { if (left) landPlan(left); else reread(); } }; },
+    // un nouveau nom dans le carnet
+    contractor: (row, then) => ({ name: row.name, run: async () => { await ask(supa.from('contractors').upsert([row], { onConflict: 'id', ignoreDuplicates: true }).select('id')); return 'ok'; }, probe: async () => !!(await readRow('contractors', row.id)),
+      apply: () => { cache.contractors = [...(cache.contractors || []), row].sort((a, b) => a.name.localeCompare(b.name)); return `${row.name} est dans ton carnet.`; },
+      undo: async () => { if (h.passages.some(p => p.contractor_id === row.id)) return 'moved'; await ask(supa.from('contractors').delete().eq('id', row.id)); return 'ok'; }, revert: () => { cache.contractors = (cache.contractors || []).filter(x => x.id !== row.id); }, after: then }),
     add: (titles, projectId, rest = [], step = '') => { const at = new Date().toISOString(), nth = {}, keep = draftKeep.ids;
       const idOf = title => { const k = `${projectId || ''}|${title}|${nth[title] = (nth[title] || 0) + 1}`; if (!keep.has(k)) keep.set(k, crypto.randomUUID()); return keep.get(k); };
       const rows = titles.map(title => ({ id: idOf(title), company_id: state.company.id, project_id: projectId || null, title, category: projectId ? 'Chantier' : null, priority: 'normale', ...(step ? { step_id: step } : {}) })), ids = rows.map(r => r.id);
@@ -1940,6 +1991,15 @@ function openBench(host, h, village, app, start = null) {
           const left = await ask(supa.from('todos').select('*').in('id', got)); if (left.length) reread(); return !left.length ? 'ok' : n ? 'Annulé, sauf ce qui a changé entre-temps.' : 'moved'; },
         revert: got => { cache.todos = (cache.todos || []).filter(t => !got.includes(t.id)); }, after: () => rest.length ? paint(true) : back() }; },
   };
+  // relire ce qu'un changement du planning a pu toucher : les passages, les taches, les lignes de prix, l'avancement
+  const m0 = id => h.passages.find(p => p.id === id);
+  async function freshPlan(sites) { try {
+    const [from, to] = spanOf(h), van = manager && planCan('contractors'), [rows, todos, lines, got, ...more] = await Promise.all([ask(askPlanning(from, to)), ask(supa.from('todos').select('*').order('created_at', { ascending: false })), van ? ask(supa.from('project_contractors').select('*').order('created_at', { ascending: true })) : null,
+      Promise.all(sites.map(id => readProgress(id).then(x => [id, x]))), ...[h.site && [h.site, null], h.who && [null, h.who]].filter(Boolean).map(([a, b]) => ask(askPlanning(from, to, a, b)))]);
+    return { rows: uniq([...rows, ...more.flat()]), todos, lines, got }; } catch (e) { return null; } }
+  function landPlan(f) { putPassages(h, f.rows); cache.todos = f.todos; if (f.lines) cache.project_contractors = f.lines; f.got.forEach(([id, x]) => putProgress(id, x)); }
+  // montrer des jours qu'on n'a pas encore lus
+  function reach(from, to = from) { const [a, b] = spanOf(h); if (from >= a && to <= b) return false; if (from < a) h.from = addDays(from, -7); if (to > b) h.to = addDays(to, 21); return true; }
   const submitAdd = (b, v) => { const all = E.splitTasks(ui.draft); if (all.length) gesture(b, G.add(all.slice(0, E.BATCH), v.project, all.slice(E.BATCH), stepFor(v))); };
 
   // ---------- les curseurs ----------
@@ -2006,7 +2066,7 @@ function openBench(host, h, village, app, start = null) {
     if (m.bad('project_steps') || m.bad('project_progress')) return oops(m.bad('project_steps') ? 'project_steps' : 'project_progress') + (m.bad('todos') ? oops('todos') : todoLines('site', own, m, 15, false)) + addBtn(p.id);
     if (ui.stepOf !== p.id) { ui.stepOf = p.id; ui.step = (p.steps.find(x => x.ready) || p.steps.find(x => x.percent > 0 && x.percent < 100) || {}).id; }
     const loose = own.filter(t => !p.steps.some(x => x.id === t.step_id)), all = p.percent >= 100, tasks = m.bad('todos') ? oops('todos') : todoLines('site', loose, m, 15, false);
-    const finish = all && manager ? btn('Passer le chantier en Terminé', b => gesture(b, G.finish(p)), { cls: 'et-btn go wide', k: 'finish' }) : '';
+    const finish = all && manager ? btn('Passer le chantier en Terminé', b => finishSite(b, p), { cls: 'et-btn go wide', k: 'finish' }) : '';
     if (p.steps.length) return finish + p.steps.map(x => stepLine(p, x, m, own)).join('')
       + (loose.length || ui.ids.site?.length ? `<h3 class="et-h3">Sans nature</h3>${loose.length ? none('Ces tâches ne font pas monter la maison.') : ''}${tasks}` + (manager && loose.length ? btn(loose.length > 1 ? 'Les ranger' : 'La ranger', () => go({ name: 'sort', id: p.id, n: 0, pick: new Set() }), { k: 'sort' }) : '') : '')
       + (manager ? `<div class="et-tools">${addBtn(p.id)}${btn('Modifier les travaux', () => go({ name: 'steps', id: p.id }), { k: 'steps' })}</div>` : '') + para("<small>Estimation à l'œil. Ne sert pas pour une facture.</small>");
@@ -2029,7 +2089,7 @@ function openBench(host, h, village, app, start = null) {
   const qty = x => Number(x.quantity) > 0 ? `\u00a0· ${Number(x.quantity).toLocaleString('fr-FR')}\u00a0${unitFor(Number(x.quantity), x.unit)}`.trimEnd() : '';
   const nextDay = t => E.nextWorkday(t), dayLabel = (d, t) => E.cap(E.dayShort(d, t));
   const whenDue = (t, today) => !t.due_date ? '' : t.due_date < today ? `en retard depuis le ${E.dayMonth(t.due_date, today)}` : t.due_date === today ? "pour aujourd'hui" : `pour ${E.dayWord(t.due_date, today)}`;
-  const given = t => t.assigned_to && !(t.assigned_to === me && !manager) ? (t.assigned_to === me ? 'confiée à toi' : `confiée à ${firstName(t.assigned_to)}`) : '';
+  const given = t => ofContractor(t) ? whoName(seenPassages.get(t.passage_id) || {}) : t.assigned_to && !(t.assigned_to === me && !manager) ? (t.assigned_to === me ? 'confiée à toi' : `confiée à ${firstName(t.assigned_to)}`) : '';
   const shiftTodo = t => { const d = nextDay(todayISO()); return G.todoSet(t, 'due_date', d, `Décalé à ${E.dayShort(d, todayISO())} : ${t.title}`); };
   const gotAt = (m, site) => G.stock([m], 'commande', site ? 'livre' : 'en_stock', site ? `Livré sur ${where(m.project_id)} : ${m.name}` : `Reçu au dépôt : ${m.name}`);
   // un fait, jamais un compliment
@@ -2050,10 +2110,11 @@ function openBench(host, h, village, app, start = null) {
       const p = c.plan, names = p.missing.map(firstName), word = E.dayWord(p.target, t), solo = p.missing.length === 1 && p.missing[0] === me, src = p.source && E.dayShort(p.source, t), one = new Set(p.rows.map(r => r.project_id)).size === 1;
       const why = x => ({ over: 'son chantier est fini', late: `son chantier devait finir le ${E.dayMonth(x.end || t, t)}`, early: "son chantier n'a pas commencé", nothing: 'rien à recopier' })[x.why], left = p.skipped.filter(x => p.rows.length || x.why !== 'nothing').map(x => `${firstName(x.id)} : ${why(x)}.`).join(' ');
       const choose = { label: 'Choisir', run: () => go({ name: 'planning', key: 'planning', day: p.target }) };
-      const copy = b => gesture(b, { ...G.place(p.rows, p.target, n => `${solo ? `Tu es sur ${where(p.rows[0].project_id)}` : `${plural(n, 'personne')} placée${n > 1 ? 's' : ''}`} ${word}.${left ? ' ' + left : ''}`), show: p.target });
+      const copied = new Set(p.rows.map(x => x.user_id)).size, copy = b => gesture(b, G.passages(E.place({ passages: m.passages, todos: m.todos, rows: p.rows.map(x => ({ ...x, d: p.target })), mode: 'keep' }), `${solo ? `Tu es sur ${E.list([...new Set(p.rows.map(x => where(x.project_id)))])}` : `${plural(copied, 'personne')} placée${copied > 1 ? 's' : ''}`} ${word}.${left ? ' ' + left : ''}`, { show: p.target }));
       return { title: solo ? `${E.cap(word)}, tu es où ?` : `${plural(names.length, 'personne')} sans chantier ${word}`, detail: solo ? (p.rows.length ? '' : 'Choisis ton chantier.') : `${E.list(names)}.${left ? ' ' + left : ''}`,
         main: p.rows.length ? [`Comme ${src}${solo || one ? ` : ${where(p.rows[0].project_id)}` : ''}`, copy] : ['Choisir', choose.run], more: p.rows.length ? [choose, put] : [put] };
     }
+    if (c.kind === 'passage') return { ...askDone(m.passages.find(x => x.id === c.id), m), link: put };
     if (c.kind === 'order') {
       const items = c.items.map(id => m.materials.find(x => x.id === id)), a = items[0], see = { label: 'Voir le dépôt', run: () => go(sheetOf('materials')) };
       if (items.length > 1) return { title: `${items.length} articles à commander chez ${a.supplier.trim()}`, detail: `${E.list(items.map(x => x.name))}. ${needs(a.needed_by, t).replace('Il le', 'Le premier')}`.replace('Le premier faut', 'Il faut le premier').replace('Le premier fallait', 'Il fallait le premier'),
@@ -2067,8 +2128,8 @@ function openBench(host, h, village, app, start = null) {
         more: [...(a.project_id ? [{ label: 'Sur le chantier', run: b => gesture(b, gotAt(a, true)) }] : []), { ...put, label: 'Pas encore' }] };
     }
     if (c.kind === 'todo') {
-      const x = m.todos.find(y => y.id === c.id), d = nextDay(t), old = x.due_date <= addDays(t, -7), move = { label: dayLabel(d, t), run: b => gesture(b, shiftTodo(x)), aria: `Décaler à ${E.dayShort(d, t)}` }, give = { label: 'Donner à…', run: () => go({ name: 'give', id: x.id }) };
-      return { title: x.title, detail: [where(x.project_id), whenDue(x, t), given(x)].filter(Boolean).join(' · '), main: ["C'est fait", b => gesture(b, G.todo(x))], more: old ? [give, move] : [move, give], link: put };
+      const x = m.todos.find(y => y.id === c.id), d = nextDay(t), old = x.due_date <= addDays(t, -7), move = { label: dayLabel(d, t), run: b => gesture(b, shiftTodo(x)), aria: `Décaler à ${E.dayShort(d, t)}` }, give = { label: "Qui s'en occupe\u00a0?", run: () => go({ name: 'give', id: x.id }) };
+      return { title: x.title, detail: [where(x.project_id), whenDue(x, t), given(x)].filter(Boolean).join(' · '), main: ["C'est fait", b => gesture(b, G.todo(x))], more: x.passage_id ? [seeBtn(x)] : old ? [give, move] : [move, give], link: put };
     }
     const x = m.msgs.find(y => y.id === c.id), long = x.content.length > 130 || x.content.split('\n').length > 3;
     return { title: x.title, detail: x.content, lines: ui.full === x.id ? 0 : 3, main: ["J'ai lu", () => local(`Lu : ${x.title}`, () => markRead(x.id, true), () => markRead(x.id, false))],
@@ -2083,7 +2144,7 @@ function openBench(host, h, village, app, start = null) {
     const text = `<b>${esc(x.title)}</b>${sub ? `<span${x.due_date && x.due_date < today && !x.done ? ' class="late"' : ''}>${esc(sub)}</span>` : ''}`;
     return `<div class="et-line${x.done ? ' off' : ''}" data-line="${esc(key)}">${manager && !x.done ? `<button type="button" class="et-line-t" data-et="${on(() => { ui.open = opened ? null : x.id; paint(); })}" data-k="open:${esc(x.id)}" aria-expanded="${opened}">${text}</button>` : `<div class="et-line-t">${text}</div>`}
       <div class="et-line-r">${x.done ? undoLine(key) || vTag('Fait', 'green') : btn("C'est fait", b => gesture(b, G.todo(x)), { cls: 'et-btn sm go', k: key, aria: `C'est fait : ${x.title}` })}</div>
-      ${opened ? `<div class="et-line-x">${btn(dayLabel(d, today), b => gesture(b, shiftTodo(x)), { k: 'shift:' + x.id, aria: `Décaler à ${E.dayShort(d, today)}` })}${btn('Donner à…', () => go({ name: 'give', id: x.id }), { k: 'give:' + x.id })}${undoLine(set)}</div>` : ''}</div>`;
+      ${opened ? `<div class="et-line-x">${ui.view.name === 'passage' && x.passage_id === ui.view.id ? btn('Retirer du passage', b => gesture(b, { ...G.passages(E.change({ ...world(), p: m0(x.passage_id), want: { free: [x.id] } }), `Retirée du passage : ${x.title}`), row: null }), { k: 'free:' + x.id }) : x.passage_id ? btn('Voir le passage', () => see(x.passage_id, x.project_id), { k: 'see:' + x.id }) : btn(dayLabel(d, today), b => gesture(b, shiftTodo(x)), { k: 'shift:' + x.id, aria: `Décaler à ${E.dayShort(d, today)}` }) + btn("Qui s'en occupe\u00a0?", () => go({ name: 'give', id: x.id }), { k: 'give:' + x.id })}${undoLine(set)}</div>` : ''}</div>`;
   }
   // une ligne reste tant qu'elle est a faire ici, ou qu'on vient d'y toucher ; la limite compte ce qui reste a faire
   const todoLines = (name, rows, m, max, place) => { let n = 0;
@@ -2100,12 +2161,244 @@ function openBench(host, h, village, app, start = null) {
   const siteTitle = p => `${p.name} · ${floorWords(p).replace(/ /g, '\u00a0')}`;
   const addBtn = (project = '') => manager ? btn('+ Ajouter des tâches', () => go({ name: 'add', project }), { k: 'add' }) : '';
 
-  const SHEETS = {
+  // ---------- le planning : qui vient, ou, quels jours, pour quoi ----------
+  const PLANS = ['board', 'visits', 'crew', 'plan', 'passage', 'again', 'last', 'swap', 'slide', 'shift', 'close'];
+  const names = new Map();   // un compagnon ne lit pas le carnet : le nom vient du passage
+  const world = () => ({ passages: h.passages, todos: cache.todos || [] });
+  const tasksOf = p => (cache.todos || []).filter(t => t.passage_id === p.id);
+  const isMe = key => key === `u:${me}`, called = key => isMe(key) ? 'Toi' : names.get(key) || whoName(whoOf(key), true), fullName = p => esc(whoName(p)) + (p.user_id === me ? ' <small>(toi)</small>' : '');
+  const span = days => E.daysWords(days, todayISO()), asDays = o => Object.entries(o).filter(x => x[1]).map(([d, s]) => ({ d, s })).sort((a, b) => a.d < b.d ? -1 : 1), asMap = days => Object.fromEntries(days.map(x => [x.d, x.s || 'jour']));
+  const same = days => JSON.stringify(asDays(asMap(days)));
+  const upTo = (p, t = todayISO()) => p.days.filter(x => x.d >= t);
+  const firstDay = p => (upTo(p)[0] || p.days[0] || { d: '9' }).d;
+  const live = (p, t = todayISO()) => E.lastDay(p) >= t || (p.state !== 'verifie' && (!p.days.length || (!!p.contractor_id && !isShut(proj(p.project_id)))));
+  const visitsOf = test => h.passages.filter(p => test(p) && live(p)).sort((a, b) => firstDay(a) < firstDay(b) ? -1 : 1);
+  const phoneOf = p => (cache.contractors || []).find(c => c.id === p.contractor_id)?.phone || '';
+  const callBtn = p => phoneOf(p) ? link('Appeler', `tel:${encodeURIComponent(phoneOf(p).replace(/[^0-9+]/g, ''))}`) : '';
+  const wdShort = d => dateOf(d).toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', '');
+  // ouvrir un passage ; s'il est plus vieux que ce qu'on a lu, on va le chercher
+  const see = async (id, site, day = null) => { if (!m0(id)) { if (locked()) return; h.site = site || h.site; wait(null); await app.refresh().catch(() => {}); free(); ui.until = 0; if (!host.isConnected) return; } go({ name: 'passage', id, day }); };
+  const seeBtn = x => ({ label: 'Voir le passage', run: () => see(x.passage_id, x.project_id) });
+  // un geste prepare une seule fois : toucher deux fois le meme bouton apres une coupure renvoie le meme envoi, jamais un deuxieme
+  const once = (v, parts, make) => { const sig = JSON.stringify([parts, h.passages.map(p => p.rev)]); return (v.sent?.sig === sig ? v.sent : v.sent = { sig, g: make() }).g; };
+  const leave = (n = 1) => () => { while (n-- > 0) ui.view = ui.back.pop() || calm; ui.rows = {}; ui.ids = {}; ui.open = null; paint(true); };
+  const openPlan = (who = [], site = null, { days = [], take = [], only = '' } = {}) => go({ name: 'plan', who, site, days: asMap(days), slot: 'jour', week: mondayOf(days[0]?.d || todayISO()), nodate: false, take: new Set(take), add: [], only, trail: [], fresh: !who.length });
+  const soon = d => d && d >= todayISO() && !E.isOff(d) ? [{ d, s: 'jour' }] : [];
+  const turn = (v, k, n) => { v[k] = addDays(v[k], n); if (reach(v[k], addDays(v[k], 6))) reread(); paint(); };
+  const arrows = (v, k) => `<span class="flex gap-1">${btn('‹', () => turn(v, k, -7), { cls: 'et-btn sm pl-arrow', k: k + '<', aria: "Semaine d'avant" })}${btn('›', () => turn(v, k, 7), { cls: 'et-btn sm pl-arrow', k: k + '>', aria: "Semaine d'après" })}</span>`;
+
+  // choisir des jours : toucher un jour le prend ou l'enleve
+  function dayStrip(v, { who = null, except = null, tap = null, on: lit = d => !!v.days[d] } = {}) {
+    const t = todayISO();
+    return `<div class="pl-strip">${[0, 1, 2, 3, 4, 5, 6].map(i => { const d = addDays(v.week, i), s = v.days?.[d], busy = who ? E.onDay(h.passages, d).filter(x => whoKey(x.p) === who && x.p.id !== except) : [];
+      const note = s && s !== 'jour' ? (s === 'matin' ? 'matin' : 'apr.-m.') : !s && busy.length ? 'pris' : '';
+      return `<button type="button" class="pl-day box${d === t ? ' today' : ''}${E.isOff(d) ? ' rest' : ''}" aria-pressed="${!!lit(d)}" data-et="${on(() => tap ? tap(d) : tapDay(v, d))}" data-k="d:${d}" aria-label="${esc(E.fullDay(d, t) + (s ? slotWord(s) : '') + (busy.length ? `, déjà à ${E.list(busy.map(x => where(x.p.project_id)))}` : ''))}"${d < t ? ' disabled' : ''}>${esc(wdShort(d))}<b>${dateOf(d).getDate()}</b>${note ? `<small>${note}</small>` : ''}</button>`; }).join('')}</div>`;
+  }
+  function tapDay(v, d) { v.nodate = false; ui.note = null; if (v.days[d] && v.days[d] === v.slot) delete v.days[d]; else v.days[d] = v.slot; paint(); }
+  function daysPick(v, { who = null, except = null, unsure = false, title = 'Quels jours\u00a0?' } = {}) {
+    const t = todayISO(), next = () => asDays(v.days).filter(x => x.d >= t), month = E.cap(dateOf(addDays(v.week, 3)).toLocaleDateString('fr-FR', { month: 'long' }));
+    return `<div class="et-row"><h3 class="et-h3">${title} <small>${month}</small></h3>${arrows(v, 'week')}</div>${dayStrip(v, { who, except })}
+      ${seg('À quel moment', [['jour', 'Journée'], ['matin', 'Matin'], ['aprem', 'Après-midi']], v.slot, (b, s) => { v.slot = s; const list = next(); if (v.name === 'plan' || list.length === 1) list.forEach(x => { v.days[x.d] = s; }); paint(); }, 'slot')}
+      ${v.name !== 'plan' && v.slot !== 'jour' && next().length > 1 ? none('Touche les jours concernés.') : ''}
+      <div class="et-tools">${btn('Lundi à vendredi', () => { v.nodate = false; for (let i = 0; i < 5; i++) { const d = addDays(v.week, i); if (d >= t && !E.isOff(d)) v.days[d] = v.slot; } paint(); }, { cls: 'et-btn sm', k: 'mon-fri' })}${unsure ? btn('Date à fixer', () => { v.nodate = !v.nodate; if (v.nodate) next().forEach(x => { delete v.days[x.d]; }); paint(); }, { cls: 'et-btn sm' + (v.nodate ? ' go' : ''), k: 'nodate', more: ` aria-pressed="${!!v.nodate}"` }) : ''}</div>`;
+  }
+  // choisir des taches du chantier, ou en ecrire
+  function taskPick(v, site, p = null) {
+    const list = (cache.todos || []).filter(t => t.project_id === site && !t.done && !(p && t.passage_id === p.id)), whose = t => { const q = t.passage_id && m0(t.passage_id); return q ? whoName(q, true) : t.assigned_to ? called(`u:${t.assigned_to}`) : ''; };
+    const write = () => { const names = E.splitTasks(v.text || ''); if (!names.length) return $('[data-f="text"]', host)?.focus(); names.forEach(title => v.add.push({ id: crypto.randomUUID(), title })); v.text = ''; paint(); };
+    return `<h3 class="et-h3">Quelles tâches\u00a0?</h3><div class="et-pills col">${list.slice(0, 40).map(t => `<button type="button" class="et-pill" aria-pressed="${v.take.has(t.id)}" data-et="${on(() => { if (!v.take.delete(t.id)) v.take.add(t.id); paint(); })}" data-k="t:${esc(t.id)}">${esc(t.title)}${whose(t) ? ` <small>· ${esc(whose(t))}</small>` : ''}</button>`).join('')}${v.add.map((t, i) => `<button type="button" class="et-pill" aria-pressed="true" data-et="${on(() => { v.add.splice(i, 1); paint(); })}" data-k="n:${t.id}">${esc(t.title)} <small>· nouvelle</small></button>`).join('')}</div>${rest(list.length - 40, 'autre')}
+      <div class="et-dict"><input type="text" maxlength="200" class="et-field" data-f="text" data-ok="task-ok" data-k="task-text" value="${esc(v.text || '')}" placeholder="Écris une tâche" aria-label="Écris une tâche" autocomplete="off">${btn('Ajouter', write, { k: 'task-ok' })}</div>`;
+  }
+  // les taches ecrites ici se rangent dans la partie du chantier qui va avec son metier
+  const addRows = (v, site, p) => v.add.map(t => ({ ...t, ...(p.contractor_id ? { step_name: E.tradeWork(p.trade ?? (cache.contractors || []).find(c => c.id === p.contractor_id)?.trade) || undefined } : { step_id: stepFor({ project: site }) || null }) }));
+  // ce que ca change ailleurs, ecrit avant de le faire
+  const sideNotes = (r, site, days) => r.after ? E.effects({ before: h.passages, after: r.after, projects: state.projects, today: todayISO(), dest: site, days: days.map(x => x.d) }) : [];
+
+  // « C'est fini ? » : la meme question sur l'accueil et dans le passage
+  const stillHere = p => h.passages.some(q => q.id !== p.id && q.contractor_id === p.contractor_id && q.project_id === p.project_id && q.state !== 'verifie');
+  const lineOf = p => (cache.project_contractors || []).find(l => l.contractor_id === p.contractor_id && l.project_id === p.project_id);
+  const unpaid = p => { const l = lineOf(p); return !!l && !['termine', 'paye'].includes(l.status); };
+  const sayOk = (b, p, v = ui.card || ui.view) => { const fromQueue = ui.view.name === 'queue'; gesture(b, { ...once(v, ['ok', p.id], () => G.review(p, 'ok', {}, `C'est noté : ${whoName(p)} a fini à ${where(p.project_id)}.`)), after: () => { const now = m0(p.id) || p; if (!stillHere(now) && unpaid(now)) return go({ name: 'last', id: p.id }); if (fromQueue) paint(true); else leave()(); } }); };
+  const openAgain = (p, kind) => { const past = p.days.filter(x => x.d <= todayISO()), done = kind === 'reste' && tasksOf(p).some(t => t.done);
+    go({ name: 'again', id: p.id, kind, step: done ? 'tasks' : 'days', left: new Set(), came: new Set((kind === 'absent' ? past.slice(0, -1) : past).map(x => x.d)), days: {}, slot: 'jour', week: mondayOf(todayISO()) }); };
+  function askDone(p, m) {
+    const open = tasksOf(p).filter(t => !t.done), last = E.lastDay(p);
+    return { title: `${whoName(p)} à ${where(p.project_id)} : c'est fini\u00a0?`, detail: [p.state === 'fini' ? 'Tout est coché.' : `Prévu ${span(p.days)}.`, open.length ? `« C'est bon » coche ${open.length > 1 ? `ses ${open.length} tâches` : 'sa tâche'} : ${E.list(open.slice(0, 3).map(t => t.title))}${open.length > 3 ? '…' : ''}.` : ''].filter(Boolean).join(' '),
+      main: ["C'est bon", b => sayOk(b, p)], more: [{ label: 'Il en reste', run: () => openAgain(p, 'reste') }, ...(last ? [{ label: 'Pas venu', run: () => openAgain(p, 'absent') }] : [])] };
+  }
+
+  // une ligne par passage
+  function passLine(p, m, { day = null, site = false, name = true } = {}) {
+    const t = m.today, all = tasksOf(p), open = all.filter(x => !x.done), slot = day && p.days.find(x => x.d === day)?.s, check = manager && E.toCheck(p, t, clock());
+    const sub = [name ? p.trade : '', site ? where(p.project_id) : '', day ? E.SLOTS[slot] || '' : E.cap(span(live(p) && upTo(p).length ? upTo(p) : p.days)), p.state === 'verifie' ? 'fini' : all.length && !open.length ? 'tout est coché' : open.slice(0, 2).map(x => x.title).join(', ') + (open.length > 2 ? ` +${open.length - 2}` : '')].filter(Boolean).join(' · ');
+    const act = check ? 'Répondre' : manager && !p.days.length && p.state !== 'verifie' ? 'Fixer' : '';
+    return `<div class="et-line" data-line="pass:${esc(p.id)}"><button type="button" class="et-line-t" data-et="${on(() => see(p.id, p.project_id, day))}" data-k="pass:${esc(p.id)}"><b>${name ? fullName(p) : esc(where(p.project_id))}</b><span>${esc(sub || 'pas de tâche notée')}</span></button>${act ? `<div class="et-line-r">${btn(act, () => see(p.id, p.project_id, day), { cls: 'et-btn sm go', k: 'act:' + p.id, aria: `${act} : ${whoName(p)}` })}</div>` : ''}</div>`;
+  }
+  const block = (title, body, right = '') => `<section class="pl-card glass"><header><h3>${title}</h3>${right}</header>${body}</section>`;
+  const placeBtn = (label, fn, k, aria = '') => btn(label, fn, { cls: 'et-btn sm go', k, aria });
+
+  // une journee : qui est ou, qui n'est nulle part, qui il faut rappeler
+  function dayBody(m, d) {
+    const t = m.today, off = E.isOff(d), there = m.placed(d), ids = [...new Set(there.map(a => a.project_id))], open = d >= t, todayMe = m.mine(d);
+    const own = !manager ? (todayMe.length ? todayMe.map(({ p, s, site }) => block('Toi', `<div class="et-line-t"><b>${esc(site.name)}</b><span>${esc([E.SLOTS[s] ? E.cap(E.SLOTS[s]) : '', projectAddress(site)].filter(Boolean).join(' · '))}</span></div>${tasksOf(p).some(x => !x.done) ? todoLines('mine:' + p.id, tasksOf(p).filter(x => !x.done), m, 10, false) : ''}`, projectAddress(site) ? `<a class="et-btn sm" href="${esc(mapUrl(site))}" target="_blank" rel="noopener">Y aller</a>` : '')).join('') : block('Toi', none(off ? `C'est ${E.offName(d)}.` : 'Rien de prévu pour toi ce jour-là.'))) : '';
+    const sites = ids.map(id => block(manager ? `<button type="button" data-et="${on(() => go({ name: 'visits', id }))}" data-k="site:${esc(id)}">${esc(where(id))}</button>` : esc(where(id)), there.filter(a => a.project_id === id && (manager || a.user_id !== me)).map(a => passLine(a.p, m, { day: d })).join('') || none('Toi'),
+      manager && open && !isShut(proj(id)) ? placeBtn('+ Placer', () => openPlan([], id, { days: soon(d) }), 'add:' + id, `Placer quelqu'un sur ${where(id)}`) : '')).join('') || (manager || !todayMe.length ? para(off ? `C'est ${esc(E.offName(d))}.` : "Personne n'est placé ce jour-là.") : '');
+    if (!manager) return `<div class="pl-two"><div>${own}${sites}</div></div>`;
+    const empty = off || !open ? [] : m.active.filter(p => p.status === 'en_cours' && inDates(p, d) && !ids.includes(p.id));
+    const free = off || !open ? [] : m.people.map(x => { const a = there.filter(y => y.user_id === x.id); return !a.length ? { x, s: 'jour', sub: laterCards()[`off:${x.id}:${d}`] ? 'noté absent' : 'pas encore placé' } : a.length === 1 && a[0].s !== 'jour' ? { x, s: a[0].s === 'matin' ? 'aprem' : 'matin', sub: `libre ${a[0].s === 'matin' ? "l'après-midi" : 'le matin'}` } : null; }).filter(Boolean);
+    const check = h.passages.filter(p => E.toCheck(p, t, clock()) && !isShut(proj(p.project_id))), dateless = h.passages.filter(p => !p.days.length && p.state !== 'verifie' && !isShut(proj(p.project_id)));
+    const right = (check.length ? block('À vérifier', check.map(p => passLine(p, m, { site: true })).join('')) : '') + (m.bad('members') ? oops('members') : free.length ? block('Pas placés', free.map(({ x, s, sub }) => line(`${esc(memberName(x.id))}${x.id === me ? ' <small>(toi)</small>' : ''}`, esc(sub), placeBtn('Placer', () => openPlan([`u:${x.id}`], null, { days: soon(d).map(y => ({ ...y, s })) }), 'who:' + x.id, `Placer ${memberName(x.id)}`))).join('')) : '')
+      + (empty.length ? block('Chantiers sans personne', empty.map(p => line(esc(p.name), p.end_date ? `doit finir le ${esc(E.dayMonth(p.end_date, t))}` : '', placeBtn('Placer', () => openPlan([], p.id, { days: soon(d) }), 'gap:' + p.id, `Placer quelqu'un sur ${p.name}`))).join('')) : '') + (dateless.length ? block('Date à fixer', dateless.map(p => passLine(p, m, { site: true })).join('')) : '');
+    return right ? `<div class="pl-two"><div>${sites}</div><div>${right}</div></div>` : `<div class="pl-two one"><div>${sites}</div></div>`;
+  }
+  // une semaine : une ligne par personne
+  function weekBody(m, monday) {
+    const t = m.today, all = [0, 1, 2, 3, 4, 5, 6].map(i => addDays(monday, i)), cols = all.filter((d, i) => i < 5 || E.onDay(h.passages, d).length), at = (key, d) => E.onDay(h.passages, d).filter(x => whoKey(x.p) === key);
+    const cell = (key, d) => { const a = at(key, d), can = manager && d >= t, plus = s => can && (key[0] === 'c' || m.people.some(x => `u:${x.id}` === key)) ? `<button type="button" class="pl-hole" data-et="${on(() => openPlan([key], null, { days: [{ d, s }] }))}" data-k="+:${esc(key)}:${d}" aria-label="Placer ${esc(called(key))}, ${esc(E.fullDay(d, t) + slotWord(s))}">+</button>` : '<span class="pl-hole" aria-hidden="true"></span>';
+      const bar = ({ p, s }) => `<button type="button" class="pl-bar${p.contractor_id ? ' ext' : ''}" data-et="${on(() => see(p.id, p.project_id, d))}" data-k="b:${esc(p.id)}:${d}" aria-label="${esc(`${called(key)}, ${E.fullDay(d, t)}${slotWord(s)} : ${where(p.project_id)}`)}"><span>${s === 'jour' ? '' : `<small>${s === 'matin' ? 'matin' : 'apr.-m.'}</small>`}${esc(where(p.project_id))}</span></button>`;
+      return a.length ? `<div class="pl-cell">${a.map(bar).join('')}${a.length === 1 && a[0].s !== 'jour' && can ? plus(a[0].s === 'matin' ? 'aprem' : 'matin') : ''}</div>` : `<div class="pl-cell">${plus('jour')}</div>`; };
+    const row = key => `<div class="pl-wk" role="row"><div class="pl-name" role="rowheader">${esc(called(key))}</div>${cols.map(d => cell(key, d)).join('')}</div>`;
+    const inWeek = h.passages.filter(p => p.days.some(x => cols.includes(x.d))), team = [...new Set([...(manager ? [] : [`u:${me}`]), ...m.people.map(x => `u:${x.id}`), ...inWeek.filter(p => p.user_id).map(whoKey)])], ext = [...new Set(inWeek.filter(p => p.contractor_id).map(whoKey))];
+    ext.forEach(k => { const p = inWeek.find(x => whoKey(x) === k); names.set(k, whoName(p)); });
+    const gaps = manager ? m.active.filter(p => p.status === 'en_cours').map(p => ({ p, l: cols.filter(d => d >= t && !E.isOff(d) && inDates(p, d) && !m.placed(d).some(a => a.project_id === p.id)) })).filter(x => x.l.length) : [];
+    return `<section class="glass pl-weekbox" style="--n:${cols.length}"><div class="pl-wk"><span></span>${cols.map(d => `<button type="button" class="pl-head${d === t ? ' today' : ''}" data-et="${on(() => { const v = ui.view; v.mode = 'jour'; v.day = d; paint(true); })}" data-k="h:${d}" aria-label="Voir ${esc(E.fullDay(d, t))}">${esc(wdShort(d))} <b>${dateOf(d).getDate()}</b></button>`).join('')}</div>
+      ${none('Équipe')}${team.map(row).join('')}${ext.length ? none('Intervenants') + ext.map(row).join('') : ''}</section>
+      ${gaps.length ? block('Jours sans personne', gaps.map(({ p, l }) => line(esc(p.name), esc(E.cap(span(l.map(d => ({ d }))))), placeBtn('Placer', () => openPlan([], p.id, { days: l.map(d => ({ d, s: 'jour' })) }), 'gap:' + p.id, `Placer quelqu'un sur ${p.name}`))).join('')) : ''}
+      ${manager ? btn("Reprendre la semaine d'avant", b => copyLast(b, monday), { cls: 'et-btn wide', k: 'copy' }) : ''}`;
+  }
+  async function copyLast(b, monday) {
+    if (locked()) return;
+    if (reach(addDays(monday, -7), addDays(monday, 6))) { wait(b, 'Je relis…'); await app.refresh().catch(() => {}); free(); ui.until = 0; if (!host.isConnected) return; }
+    const m = model(); if (m.bad('assignments') || m.bad('members')) return paint();
+    const r = E.copyWeek({ ...world(), members: m.members, projects: state.projects, monday, today: m.today });
+    if (!r.items.length) { ui.note = { text: "Rien à reprendre : la semaine d'avant est vide, ou celle-ci est déjà remplie." }; tell(ui.note.text); return paint(); }
+    gesture(b, once(ui.view, ['copy', monday], () => G.passages(r, `${plural(r.people, 'personne')} replacée${r.people > 1 ? 's' : ''}. Les intervenants ne sont pas recopiés.`)));
+  }
+
+  const PLAN_SHEETS = {
+    board: (m, v) => { const t = m.today, monday = mondayOf(v.day), strip = [0, 1, 2, 3, 4, 5, 6].map(i => addDays(monday, i)), lost = ['projects', 'assignments'].find(m.bad), set = d => { v.day = d; if (reach(mondayOf(d), addDays(mondayOf(d), 6))) reread(); ui.rows = {}; ui.ids = {}; paint(); };
+      const top = `<div class="et-row">${seg('Affichage', [['jour', 'Jour'], ['semaine', 'Semaine']], v.mode, (b, x) => { v.mode = x; lsSet('gc.plan.mode', x === 'jour' ? null : x); paint(true); }, 'mode')}<span class="flex gap-1">${btn('‹', () => set(addDays(v.day, -7)), { cls: 'et-btn sm pl-arrow', k: 'w<', aria: "Semaine d'avant" })}${btn('›', () => set(addDays(v.day, 7)), { cls: 'et-btn sm pl-arrow', k: 'w>', aria: "Semaine d'après" })}</span></div>`;
+      const acts = `<div class="et-tools">${manager ? btn("Placer quelqu'un", () => openPlan([], null, { days: v.mode === 'jour' ? soon(v.day) : [] }), { cls: 'et-btn go', k: 'place' }) : ''}${v.day === t || v.mode === 'semaine' && monday === mondayOf(t) ? '' : btn("Revenir à aujourd'hui", () => set(t), { k: 'today' })}</div>`;
+      const week = `<div class="pl-strip">${strip.map(d => `<button type="button" class="pl-day${d === t ? ' today' : ''}${E.isOff(d) ? ' rest' : ''}" aria-pressed="${d === v.day}" data-et="${on(() => set(d))}" data-k="day:${d}" aria-label="${esc(E.fullDay(d, t))}">${esc(wdShort(d))}<b>${dateOf(d).getDate()}</b></button>`).join('')}</div>`;
+      return { title: v.mode === 'jour' ? [0, 1, -1].some(n => addDays(t, n) === v.day) ? `${E.cap(E.dayWord(v.day, t))}, ${E.fullDay(v.day, t)}` : E.cap(E.fullDay(v.day, t)) : `Semaine du ${E.dayMonth(monday, t)}`, body: top + (v.mode === 'jour' ? week : '') + acts + (lost ? oops(lost) : v.mode === 'jour' ? dayBody(m, v.day) : weekBody(m, monday)) }; },
+    // tous les passages d'un chantier
+    visits: (m, v) => { const p = proj(v.id); if (!p) return { title: "Ce chantier n'existe plus.", body: '' }; const list = visitsOf(x => x.project_id === v.id), old = h.passages.filter(x => x.project_id === v.id && !live(x));
+      return { title: `Qui vient sur ${p.name}\u00a0?`, body: m.bad('assignments') ? oops('assignments') : (list.length ? list.map(x => passLine(x, m)).join('') : none('Personne de prévu.')) + (manager && !isShut(p) ? `<div class="et-tools">${btn("Placer quelqu'un", () => openPlan([], v.id), { cls: 'et-btn go', k: 'place' })}${list.some(x => upTo(x).length) ? btn('Tout décaler', () => openShift(v.id), { k: 'shift' }) : ''}</div>` : '')
+        + (old.length ? `<h3 class="et-h3">Déjà passés</h3>` + old.slice(-10).reverse().map(x => passLine(x, m)).join('') : '') }; },
+    // tous les passages d'un intervenant
+    crew: (m, v) => { const c = (cache.contractors || []).find(x => x.id === v.id); if (!c) return { title: "Cet intervenant n'est plus dans ton carnet.", body: '' }; const list = visitsOf(x => x.contractor_id === v.id), old = h.passages.filter(x => x.contractor_id === v.id && !live(x));
+      return { title: c.name, body: para(esc([c.trade, c.contact_name].filter(Boolean).join(' · ') || 'Métier à préciser')) + `<div class="et-tools">${callBtn({ contractor_id: c.id })}${btn('Modifier sa fiche', () => { host.closest('[data-modal]')?.remove(); MODULES.contractors.edit(c); }, { k: 'edit' })}</div><h3 class="et-h3">Ses passages</h3>` + (m.bad('assignments') ? oops('assignments') : (list.length ? list.map(x => passLine(x, m, { name: false })).join('') : none('Rien de prévu.')))
+        + btn('Placer sur un chantier', () => openPlan([`c:${c.id}`]), { cls: 'et-btn go wide', k: 'place' }) + (old.length ? `<h3 class="et-h3">Déjà passés</h3>` + old.slice(-10).reverse().map(x => passLine(x, m, { name: false })).join('') : '') }; },
+    // placer quelqu'un : qui, ou, quels jours, pour quoi
+    plan: (m, v) => {
+      const t = m.today, days = asDays(v.days), first = days[0]?.d || t, team = v.only === 'c' ? [] : m.people, ext = m.van ? cache.contractors || [] : [];
+      v.who = v.who.filter(k => k[0] === 'u' ? m.people.some(x => `u:${x.id}` === k) : ext.some(c => `c:${c.id}` === k));
+      const done = () => { if (v.fresh) v.trail.push('who'); v.fresh = false; v.ask = null; paint(true); };
+      if (!v.who.length || v.ask === 'who') {
+        const at = k => m.placed(first).filter(a => a.key === k), sub = (k, other) => at(k).length ? E.list(at(k).map(a => where(a.project_id) + (a.s === 'jour' ? '' : slotWord(a.s)))) : other;
+        const pill = (k, name, other) => `<button type="button" class="et-pill pl-pill" aria-pressed="${v.who.includes(k)}" data-et="${on(() => { if (v.many) { v.who = v.who.includes(k) ? v.who.filter(x => x !== k) : [...v.who, k]; if (v.who.length > 1) { v.take.clear(); v.add = []; } return paint(); } v.who = [k]; done(); })}" data-k="p:${esc(k)}">${esc(name)}<span>${esc(sub(k, other))}</span></button>`;
+        const busy = k => at(k).length ? 1 : 0, sorted = [...team].sort((a, b) => busy(`u:${a.id}`) - busy(`u:${b.id}`));
+        const add = b => { const name = (v.neuName || '').trim(); if (!name) { $('[data-f="neuName"]', host)?.focus(); return; } const row = v.neuRow?.name === name ? v.neuRow : v.neuRow = { id: crypto.randomUUID(), company_id: state.company.id, name, trade: (v.neuTrade || '').trim() || null, kind: 'sous_traitant' };
+          gesture(b, G.contractor(row, () => { v.who = v.many ? [...v.who, `c:${row.id}`] : [`c:${row.id}`]; v.neu = false; v.neuName = v.neuTrade = ''; if (v.many) { v.ask = 'who'; paint(true); } else done(); })); };
+        return { title: v.site ? `Qui vient sur ${where(v.site)}\u00a0?` : 'Qui veux-tu placer\u00a0?', body: (team.length ? `<h3 class="et-h3">Équipe</h3><div class="et-pills">${sorted.map(x => pill(`u:${x.id}`, memberName(x.id) + (x.id === me ? ' (toi)' : ''), E.isOff(first) ? '' : 'pas placé')).join('')}</div>` : m.bad('members') ? oops('members') : '')
+          + (m.van ? `<h3 class="et-h3">Intervenants</h3>${m.bad('contractors') ? oops('contractors') : ext.length ? `<div class="et-pills">${ext.map(c => pill(`c:${c.id}`, c.name, c.trade || 'métier à préciser')).join('')}</div>` : none("Ton carnet est vide : ajoute ton premier intervenant.")}
+            ${v.neu ? `<div class="et-ask"><label class="et-lab">Nom ou société<input type="text" maxlength="120" class="et-field pl-in" data-f="neuName" data-ok="neu-ok" data-k="neu-name" value="${esc(v.neuName || '')}" autocomplete="off"></label><label class="et-lab">Métier (si tu veux)<input type="text" maxlength="120" class="et-field pl-in" data-f="neuTrade" data-ok="neu-ok" data-k="neu-trade" value="${esc(v.neuTrade || '')}" placeholder="Ex : électricien" autocomplete="off"></label>${btn('Ajouter', add, { cls: 'et-btn go', k: 'neu-ok' })}</div>` : btn('+ Nouvel intervenant', () => { v.neu = true; paint(); $('[data-f="neuName"]', host)?.focus(); }, { k: 'neu' })}` : '')
+          + (v.many || v.only ? '' : btn('Plusieurs personnes à la fois', () => { v.many = true; v.ask = 'who'; paint(); }, { cls: 'et-link mid', k: 'many' })), ...(v.many ? { main: [v.who.length ? `Continuer (${v.who.length})` : 'Touche les personnes', done, !v.who.length] } : {}) };
+      }
+      const one = v.who.length === 1 ? v.who[0] : null, out = v.who.every(k => k[0] === 'c'), who = one ? called(one) : plural(v.who.length, 'personne'), known = (label, value, ask) => `<button type="button" class="et-door" data-et="${on(() => { v.ask = ask; if (ask === 'who') v.many = v.who.length > 1; paint(true); })}" data-k="ask:${ask}"><b><small>${label}</small> ${esc(value)}</b><span class="pl-change">Changer</span></button>`;
+      if (!v.site || !m.active.some(p => p.id === v.site) || v.ask === 'site') {
+        const near = p => p.status === 'en_cours' && inDates(p, first) ? 0 : inDates(p, first) ? 1 : 2, sites = [...m.active].sort((x, y) => near(x) - near(y));
+        return { title: `${who} : sur quel chantier\u00a0?`, body: (sites.length ? '' : none('Aucun chantier en cours ou planifié.')) + sites.map(p => { const n = new Set(m.placed(first).filter(x => x.project_id === p.id).map(x => x.key)).size; return `<button type="button" class="et-door${v.site === p.id ? ' here' : ''}" data-et="${on(() => pickSite(v, p.id))}" data-k="to:${esc(p.id)}"><b>${esc(p.name)}</b><span>${n ? `${n} prévu${n > 1 ? 's' : ''} ${E.dayShort(first, t)}` : ''}</span></button>`; }).join('') };
+      }
+      if (!out) v.nodate = false;
+      const people = v.who.map(k => ({ ...whoOf(k), ...(k[0] === 'c' ? (({ name, trade }) => ({ name, trade }))(ext.find(c => `c:${c.id}` === k) || {}) : {}) })), rows = days.length || v.nodate ? people.flatMap(x => (days.length ? days : [{}]).map(y => ({ ...x, project_id: v.site, d: y.d, s: y.s || 'jour' }))) : [];
+      const args = { ...world(), rows, take: one ? [...v.take] : [], add: one ? addRows(v, v.site, people[0]) : [] }, text = `${E.list(v.who.map(called))} : ${where(v.site)}, ${span(days)}.`;
+      // le calcul est garde tant que rien ne bouge : meme passage, meme numero, si on retouche apres une coupure
+      const plan = mode => once(v[`r${mode}`] ||= {}, [rows, args.take, args.add, mode], () => { const r = E.place({ ...args, mode }); return { r, ...(r.items?.length ? { g: G.passages(r, mode === 'keep' && r.busy?.length ? one ? `${called(one)} : ${where(v.site)}, ${span(days.filter(x => !r.busy.some(y => y.d === x.d)))}.` : `${E.list(v.who.map(called))} : ${where(v.site)}, seulement là où c'était libre.` : text, { show: days[0]?.d || null, after: () => { const u = ui.back[ui.back.length - 1]; if (u?.name === 'board' && days[0] && u.mode === 'jour' && !days.some(x => x.d === u.day)) u.day = days[0].d; leave()(); } }) } : {}) }; });
+      const go2 = mode => b => { const x = plan(mode); if (x.g) gesture(b, x.g); }, free = rows.length ? plan('') : null, busy = free?.r.busy || [], here = one && h.passages.filter(p => whoKey(p) === one && p.project_id === v.site && upTo(p).length);
+      const s = { title: `${who} sur ${where(v.site)}`, body: known('Qui', E.list(v.who.map(called)), 'who') + known('Où', where(v.site), 'site') + (here?.length ? none(`Déjà prévu : ${esc(E.list(here.map(p => span(upTo(p)))))}. Les nouveaux jours s'ajoutent.`) : '') + daysPick(v, { who: one, unsure: out })
+        + (one ? (v.tasks ? taskPick(v, v.site) : `<button type="button" class="et-door" data-et="${on(() => { v.tasks = true; paint(); })}" data-k="tasks"><b>Quelles tâches\u00a0?</b><span class="pl-change">${v.take.size + v.add.length ? plural(v.take.size + v.add.length, 'choisie') : 'Choisir'}</span></button>`) + (out && !v.take.size && !v.add.length ? none(`Sans tâche choisie, on note : ${esc(E.tradeWork(people[0].trade) || 'Intervention')}.`) : '') : '') };
+      if (!rows.length) return { ...s, main: ['Choisis un jour', () => {}, true] };
+      if (!busy.length) { const two = out && one ? days.flatMap(x => E.onDay(h.passages, x.d).filter(y => whoKey(y.p) === one && y.p.project_id !== v.site).map(y => `${where(y.p.project_id)} ${E.dayWord(x.d, t)}`)) : [], notes = [...sideNotes(free.r, v.site, days), ...(two.length ? [`${who} est aussi à ${two[0]}.`] : [])];
+        return { ...s, note: notes.join(' '), main: [v.nodate ? `Noter ${who}, date à fixer` : days.length === 1 ? `Placer ${who} ${E.dayWord(days[0].d, t)}` : `Placer ${who}, ${days.length} jours`, go2('')] }; }
+      // deja pris ailleurs : on dit ou, et on propose ce qui est possible
+      const b0 = busy[0], nb = new Set(busy.map(x => x.user_id + x.d)).size, cancel = { label: 'Annuler', run: back }, keep = plan('keep'), move = plan('move'), side = x => (x.r.items?.length ? sideNotes(x.r, v.site, days).join(' ') : ''), am = one && isMe(one), is = am ? 'Tu es' : `${called(`u:${b0.user_id}`)} est`;
+      if (rows.length === 1) { const all = b0.s === 'jour', moveTo = [`${am ? 'Me déplacer' : `Déplacer ${who}`} ici`, go2('move')], other = { matin: 'aprem', aprem: 'matin' }, half = x => E.cap(E.SLOTS[x]).replace(/^(Le |L')/, c => '').replace(/^./, c => c.toUpperCase());
+        const share = all ? (b0.want === 'jour' ? ['Matin là-bas, après-midi ici', go2('share')] : [`${half(b0.want)} ici, ${half(other[b0.want]).toLowerCase()} là-bas`, go2('share')]) : b0.want === 'jour' && keep.r.items.length ? [`${half(other[b0.s])} ici, ${half(b0.s).toLowerCase()} là-bas`, go2('keep')] : null;
+        const main = all && b0.want === 'jour' || !share ? moveTo : share, second = main === moveTo ? share : all ? null : moveTo;
+        return { ...s, strong: `${is} déjà à ${where(b0.project_id)} ${E.dayWord(b0.d, t)}${slotWord(b0.s) ? `,${slotWord(b0.s)}` : ''}.`, note: main === moveTo || second === moveTo ? side(move).replace(/^(.)/, (c) => `Si ${am ? 'tu te déplaces' : 'tu déplaces'} : ${c}`) : '', main, more: [...(second ? [{ label: second[0], run: second[1] }] : []), cancel] }; }
+      const n = keep.r.done || 0, left = one ? nb : 0;
+      return { ...s, strong: one ? `${is} déjà pris ${E.list([...new Set(busy.map(x => x.d))].slice(0, 4).map(d => E.dayShort(d, t) + (d > addDays(t, 6) ? ` ${dateOf(d).getDate()}` : '')))}${nb > 4 ? '…' : ''}${nb === 1 || new Set(busy.map(x => x.project_id)).size === 1 ? ` : ${where(b0.project_id)}` : ''}.` : `${E.list([...new Set(busy.map(x => called(`u:${x.user_id}`)))])} : déjà pris ailleurs.`, note: side(move).replace(/^(.)/, c => `Si tu déplaces : ${c}`),
+        main: n ? [one ? n > 1 ? `Placer les ${n} jours libres` : 'Placer le jour libre' : 'Placer seulement là où c\'est libre', go2('keep')] : [`Déplacer ${one ? who : 'tout le monde'} ici`, go2('move')], more: [...(n ? [{ label: one ? left > 1 ? `Déplacer aussi les ${left} autres` : "Déplacer aussi l'autre" : 'Déplacer aussi les autres', run: go2('move') }] : []), cancel] };
+    },
+    // un passage : ses jours, ses taches, et les imprevus
+    passage: (m, v) => {
+      const p = m0(v.id), t = m.today; if (!p) return { title: m.bad('assignments') ? "Je n'ai pas pu lire le planning." : "Ce passage n'existe plus.", body: m.bad('assignments') ? oops('assignments') : '' };
+      const site = proj(p.project_id), mine = tasksOf(p), out = !!p.contractor_id, key = whoKey(p), who = called(key), title = `${p.user_id === me ? 'Toi' : whoName(p)} · ${where(p.project_id)}`, all = p.days, been = all.filter(x => x.d < t).length, facts = para(`${esc([p.trade, E.cap(span(p.state !== 'verifie' && upTo(p).length ? upTo(p) : all)), p.state !== 'verifie' && been && upTo(p).length ? `déjà venu ${plural(been, 'jour')}` : ''].filter(Boolean).join(' · '))}${p.state === 'verifie' ? ' · <b>fini</b>' : ''}`);
+      const list = mine.length ? todoLines('pass', mine.filter(x => !x.done), m, 30, false) + mine.filter(x => x.done && !ui.ids.pass?.includes(x.id)).map(x => line(esc(x.title), '', vTag('Fait', 'green'))).join('') : none('Aucune tâche notée.');
+      if (!manager) return { title, body: facts + (site && projectAddress(site) ? para(esc(projectAddress(site))) + `<div class="et-tools">${photoBtn(site)}${link('Y aller', mapUrl(site), true)}</div>` : '') + `<h3 class="et-h3">À faire</h3>` + list };
+      const snap = same(all); if (v.base !== snap) { if (!v.days || v.base === same(asDays(v.days))) v.days = asMap(all); v.base = snap; } v.slot ||= 'jour'; v.week ||= mondayOf(v.day && v.day >= t ? v.day : firstDay(p) === '9' ? t : firstDay(p) < t ? t : firstDay(p)); v.take ||= new Set(); v.add ||= [];
+      const want = [...all.filter(x => x.d < t), ...asDays(v.days).filter(x => x.d >= t)], moved = same(want) !== snap, changed = moved || v.take.size || v.add.length, coming = upTo(p), busyMode = v.move ? 'move' : '';
+      const make = mode => once(v[`r${mode}`] ||= {}, [want, [...v.take], v.add, mode, v.nodate], () => { const r = E.change({ ...world(), p, want: { ...(moved ? { days: want } : {}), take: [...v.take], add: addRows(v, p.project_id, p), ...(out && p.state !== 'prevu' && (moved || v.take.size || v.add.length) ? { state: 'prevu' } : {}) }, mode }); return { r, g: r.busy ? null : G.passages(r, `${who} : ${where(p.project_id)}, ${span(want)}.`, { after: leave() }) }; });
+      const edit = (r, text, more = {}) => gesture(null, G.passages(r, text, { after: leave(), ...more }));
+      const check = E.toCheck(p, t, clock()) ? askDone(p, m) : null, over = out && p.state === 'verifie' && !stillHere(p) && unpaid(p), day = v.day && v.day >= t && E.isHere(p, v.day) ? v.day : coming[0]?.d === t ? t : null;
+      const absent = () => { const word = E.dayWord(day, t), r = out ? E.removeDay({ ...world(), p, d: day }) : E.clearDay({ ...world(), user_id: p.user_id, d: day }), mark = `off:${p.user_id}:${day}`, g = G.passages(r, `${p.user_id === me ? "Tu n'es pas là" : `${who} n'est pas là`} ${word}.${mine.some(x => !x.done) ? ' Ses tâches restent à faire.' : ''}`, { after: leave() });
+        gesture(null, out ? g : { ...g, apply: x => { setLater(mark, true); return g.apply(x); }, revert: x => { setLater(mark, false); g.revert(x); } }); };
+      const remove = () => { const past = all.some(x => x.d < t), r = E.dropFuture({ ...world(), p, from: t }), left = mine.filter(x => !x.done).length; edit(r, `${who} ${p.user_id === me ? "n'es" : "n'est"} plus prévu sur ${where(p.project_id)}.`.replace("Toi n'es plus prévu", "Tu n'es plus prévu") + (left && !past ? ` ${left > 1 ? 'Ses tâches restent' : 'Sa tâche reste'} sur le chantier.` : '')); };
+      const body = (check ? `<div class="et-ask"><b>${esc(check.title.includes('fini') && p.state === 'fini' ? "Tout est coché. C'est fini\u00a0?" : "C'est fini\u00a0?")}</b>${check.detail ? `<span>${esc(check.detail)}</span>` : ''}<div class="et-pair">${btn(check.main[0], check.main[1], { cls: 'et-btn go', k: 'ok' })}${check.more.map(x => btn(x.label, x.run)).join('')}</div></div>` : '')
+        + (over ? `<div class="et-ask"><b>Tout est fini pour ${esc(whoName(p))} ici\u00a0?</b><div class="et-pair">${btn('Oui, à payer', b => payNow(b, p), { cls: 'et-btn go', k: 'pay' })}${btn('Non, ça continue', () => openPlan([key], p.project_id), { k: 'more' })}</div></div>` : '') + facts
+        + (callBtn(p) ? `<div class="et-tools">${callBtn(p)}</div>` : '')
+        + (p.state === 'verifie' ? '' : daysPick(v, { who: key, except: p.id, title: 'Ses jours' })) + `<h3 class="et-h3">Ses tâches</h3>` + list + (p.state === 'verifie' ? btn('Le faire revenir', () => openPlan([key], p.project_id), { k: 'again' }) : v.tasks ? taskPick(v, p.project_id, p) : btn('+ Ajouter des tâches', () => { v.tasks = true; paint(); }, { k: 'tasks' }))
+        + (day || coming.length ? `<h3 class="et-h3">Un imprévu\u00a0?</h3><div class="et-tools">${day ? btn(out ? `Ne vient pas ${E.dayShort(day, t)}` : `Pas là ${E.dayShort(day, t)}`, absent, { k: 'absent' }) : ''}${coming.length ? btn('Décaler', () => go({ name: 'slide', id: p.id, week: mondayOf(coming[0].d), to: null }), { k: 'slide' }) : ''}${!out && coming.length ? btn('Remplacer par…', () => go({ name: 'swap', id: p.id, day: v.day && v.day >= t ? v.day : t }), { k: 'swap' }) : ''}</div>` : '')
+        + (coming.length || !all.length ? btn(all.some(x => x.d < t) ? 'Retirer les jours à venir' : 'Retirer du planning', remove, { cls: 'et-link mid pl-bad', k: 'remove' }) : '');
+      if (!changed) return { title, body };
+      if (!want.length && !v.take.size && !v.add.length && !out) return { title, body, main: ['Choisis un jour', () => {}, true] };
+      const x = make(''), no = { label: 'Annuler', run: () => { v.days = asMap(all); v.take.clear(); v.add = []; v.tasks = false; paint(); } };
+      if (x.r.busy) { const b0 = x.r.busy[0], y = make('move'); return { title, body, strong: `${p.user_id === me ? 'Tu es' : `${who} est`} déjà à ${where(b0.project_id)} ${E.dayWord(b0.d, t)}${slotWord(b0.s) ? `,${slotWord(b0.s)}` : ''}.`, note: sideNotes(y.r, p.project_id, want).join(' '), main: [`Déplacer ${p.user_id === me ? '' : who} ici`.replace('  ', ' '), b => gesture(b, y.g)], more: [no] }; }
+      return { title, body, note: moved ? sideNotes(x.r, p.project_id, want).join(' ') : '', main: ['Enregistrer', b => gesture(b, x.g)], more: [no] };
+    },
+    // il en reste, ou il n'est pas venu : ce qui reste, et quand il revient
+    again: (m, v) => { const p = m0(v.id); if (!p) return { title: "Ce passage n'existe plus.", body: '' }; const who = whoName(p), done = tasksOf(p).filter(t => t.done), t = m.today, past = p.days.filter(x => x.d <= t);
+      if (v.step === 'tasks') return { title: "Qu'est-ce qui reste à faire\u00a0?", body: `<div class="et-pills col">${done.map(x => `<button type="button" class="et-pill" aria-pressed="${v.left.has(x.id)}" data-et="${on(() => { if (!v.left.delete(x.id)) v.left.add(x.id); paint(); })}" data-k="l:${esc(x.id)}">${esc(x.title)}</button>`).join('')}</div>${none('Ce que tu ne touches pas reste fait.')}`,
+        main: ['Continuer', b => { const next = () => { v.step = 'days'; paint(true); }; if (!v.left.size) return next(); gesture(b, { ...once(v, ['left', [...v.left]], () => G.review(p, 'reprendre', { open: [...v.left] }, `${plural(v.left.size, 'tâche')} à reprendre.`)), after: next }); }] };
+      const days = asDays(v.days).filter(x => x.d >= t), came = past.filter(x => v.came.has(x.d)), put = r => G.passages(r, r.note, { after: leave(ui.back[ui.back.length - 1]?.name === 'passage' ? 2 : 1) });
+      const back2 = () => once(v.r1 ||= {}, ['back', days, [...v.came]], () => put({ ...E.change({ ...world(), p, want: { days: [...came.filter(x => !days.some(y => y.d === x.d)), ...days], state: 'prevu' } }), note: `${who} revient ${days.length === 1 ? E.dayWord(days[0].d, t) : `: ${span(days)}`}.` }));
+      const later2 = () => once(v.r2 ||= {}, ['unsure', [...v.came]], () => put({ ...E.unsure({ ...world(), p, days: came }), note: `${who} : date à fixer.` }));
+      return { title: v.kind === 'absent' ? `${who} n'est pas venu` : `${who} revient quand\u00a0?`, body: (v.kind === 'absent' && past.length > 1 ? `<h3 class="et-h3">Les jours où il est venu</h3><div class="et-pills">${past.map(x => `<button type="button" class="et-pill" aria-pressed="${v.came.has(x.d)}" data-et="${on(() => { if (!v.came.delete(x.d)) v.came.add(x.d); paint(); })}" data-k="c:${x.d}">${esc(E.cap(E.dayShort(x.d, t)))} ${dateOf(x.d).getDate()}</button>`).join('')}</div>` : '') + daysPick(v, { who: whoKey(p), except: p.id, title: 'Il revient quels jours\u00a0?' }),
+        main: [days.length ? `Il revient ${days.length === 1 ? E.dayWord(days[0].d, t) : `${days.length} jours`}` : 'Choisis un jour', b => gesture(b, back2()), !days.length], more: [{ label: 'Je ne sais pas encore', run: b => gesture(b, later2()) }] }; },
+    last: (m, v) => { const p = m0(v.id); if (!p) return { title: "Ce passage n'existe plus.", body: '' }; return { title: `Tout est fini pour ${whoName(p)} à ${where(p.project_id)}\u00a0?`, body: para('Si oui, sa ligne passe dans « Terminé, à payer ».'), main: ['Oui, à payer', b => payNow(b, p)], more: [{ label: 'Non, il revient', run: () => { ui.view = ui.back.pop() || calm; openPlan([whoKey(p)], p.project_id); } }, { label: 'Plus tard', run: back }] }; },
+    // quelqu'un de l'équipe prend la place
+    swap: (m, v) => { const p = m0(v.id); if (!p) return { title: "Ce passage n'existe plus.", body: '' }; const days = upTo(p, v.day), who = called(whoKey(p));
+      return { title: `Qui remplace ${p.user_id === me ? 'toi' : who}\u00a0?`.replace('remplace toi', 'te remplace'), body: para(`${esc(where(p.project_id))} · ${esc(span(days))}. La personne choisie reprend aussi les tâches qui restent.`) + `<div class="et-pills">${m.people.filter(x => x.id !== p.user_id).map(x => { const hit = days.filter(d => E.onDay(h.passages, d.d).some(y => y.p.user_id === x.id && y.p.project_id !== p.project_id && E.clash(y.s, d.s || 'jour')));
+        return `<button type="button" class="et-pill pl-pill" data-et="${on(b => { const g = once(v, ['swap', x.id], () => { const r = E.replaceBy({ ...world(), p, user_id: x.id, from: v.day }); return r.busy ? null : G.passages(r, `${called(`u:${x.id}`)} remplace ${who} : ${span(days)}.`, { after: leave(2) }); }); if (g) gesture(b, g); })}" data-k="s:${esc(x.id)}"${hit.length ? ' disabled' : ''}>${esc(memberName(x.id))}<span>${hit.length ? `déjà pris ${esc(E.dayShort(hit[0].d, m.today))}` : 'libre'}</span></button>`; }).join('')}</div>${none("Quelqu'un est déjà pris ? Déplace-le d'abord avec « Placer quelqu'un ».")}` }; },
+    // decaler un passage : toucher son nouveau premier jour, la duree est gardee
+    slide: (m, v) => { const p = m0(v.id), t = m.today; if (!p) return { title: "Ce passage n'existe plus.", body: '' }; const from = upTo(p)[0]?.d; if (!from) return { title: "Il n'y a plus de jour à décaler.", body: '' };
+      const days = v.to && v.to !== from ? E.slide(p.days, from, E.gapBetween(from, v.to), t) : null, x = days && once(v, ['slide', v.to], () => { const r = E.change({ ...world(), p, want: { days } }); return { r, g: r.busy ? null : G.passages(r, `${called(whoKey(p))} : ${where(p.project_id)}, ${span(days.filter(y => y.d >= t))}.`, { after: leave(2) }) }; }), b0 = x?.r.busy?.[0];
+      return { title: `${called(whoKey(p))} : quel est le nouveau premier jour\u00a0?`, body: para(`Prévu : ${esc(span(upTo(p)))}. Le nombre de jours ne change pas.`) + `<div class="et-row"><h3 class="et-h3">${E.cap(dateOf(addDays(v.week, 3)).toLocaleDateString('fr-FR', { month: 'long' }))}</h3>${arrows(v, 'week')}</div>` + dayStrip(v, { who: whoKey(p), except: p.id, tap: d => { v.to = d; paint(); }, on: d => days ? days.some(y => y.d === d) : E.isHere(p, d) }) + (days ? para(`Devient : <b>${esc(span(days.filter(y => y.d >= t)))}</b>.`) : ''),
+        strong: b0 ? `Impossible : déjà à ${where(b0.project_id)} ${E.dayWord(b0.d, t)}.` : '', note: x && !b0 ? sideNotes(x.r, p.project_id, days).join(' ') : '', main: [days ? 'Décaler' : 'Touche un jour', b => gesture(b, x.g), !days || !!b0] }; },
+    // decaler tout un chantier
+    shift: (m, v) => { const p = proj(v.id), t = m.today; if (!p) return { title: "Ce chantier n'existe plus.", body: '' }; v.from ||= E.fromDay(t, clock());
+      v.pick ||= new Set(h.passages.filter(x => x.project_id === v.id && x.user_id && upTo(x, v.from).length).map(x => x.id));
+      const r = once(v, ['calc', v.gap, [...v.pick]], () => E.shiftSite({ ...world(), site: v.id, from: v.from, gap: v.gap, pick: v.pick })), n = r.rows.filter(x => !x.hit && v.pick.has(x.p.id)).length, g = () => once(v.r1 ||= {}, ['shift', v.gap, [...v.pick]], () => G.passages(r, `${plural(n, 'passage')} décalé${n > 1 ? 's' : ''} sur ${p.name}.`, { after: v.gone ? () => { leave()(); v.gone(); } : leave() })), by = v.gap.week ? v.gap.week * 7 : v.gap.work;
+      return { title: v.asked ? 'Décaler aussi les passages\u00a0?' : `Décaler ${p.name}`, body: (v.asked ? para(`Tu as changé les dates de ${esc(p.name)}. Coche ceux qui suivent.`) : seg('De combien', [[1, '1 jour'], [2, '2 jours'], [7, '1 semaine'], [-1, '1 jour plus tôt']], by, (b, k) => { v.gap = Math.abs(k) === 7 ? { week: k / 7 } : { work: k }; paint(); }, 'by'))
+        + (r.rows.length ? `<div class="et-pills col">${r.rows.map(({ p: x, days, hit }) => `<button type="button" class="et-pill pl-wide" aria-pressed="${!hit && v.pick.has(x.id)}" data-et="${on(() => { if (!v.pick.delete(x.id)) v.pick.add(x.id); paint(); })}" data-k="x:${esc(x.id)}"${hit ? ' disabled' : ''}>${esc(whoName(x))}<span>${hit ? `déjà à ${esc(where(hit.project_id))} ${esc(E.dayWord(hit.d, t))} : ses jours ne bougent pas` : `${esc(span(upTo(x, v.from)))} devient ${esc(span(days.filter(y => y.d >= v.from || !x.days.some(z => z.d === y.d))))}${x.contractor_id ? ". Appelle-le avant." : ''}`}</span></button>`).join('')}</div>` : none('Personne de prévu sur ce chantier.')),
+        main: [n ? `Décaler ${plural(n, 'passage')}` : 'Touche qui décaler', b => gesture(b, g()), !n], more: v.asked ? [{ label: 'Ne rien décaler', run: () => host.closest('[data-modal]')?.remove() }] : [] }; },
+    // terminer un chantier qui a encore des jours prevus
+    close: (m, v) => { const p = proj(v.id), t = m.today; if (!p) return { title: "Ce chantier n'existe plus.", body: '' }; const r = once(v.r1 ||= {}, ['clear'], () => E.clearSite({ ...world(), site: v.id, from: addDays(t, 1) }));
+      return { title: r.count > 1 ? `${r.count} jours encore prévus sur ${p.name}` : `Un jour encore prévu sur ${p.name}`, body: para(`${esc(E.list([...new Set(h.passages.filter(x => x.project_id === v.id && upTo(x, addDays(t, 1)).length).map(x => whoName(x, true)))]))}. Si le chantier est terminé, ces jours s'en vont du planning.`), main: ['Les retirer et terminer', b => gesture(b, once(v, ['finish'], () => G.finish(p, r)))], more: [{ label: 'Annuler', run: back }] }; },
+  };
+  const payNow = (b, p) => gesture(b, { ...once(ui.view, ['pay', p.id], () => G.review(p, 'ok', { last: true }, `${whoName(p)} a fini à ${where(p.project_id)}. C'est à payer.`)), after: leave(ui.view.name === 'last' && ui.back[ui.back.length - 1]?.name === 'passage' ? 2 : 1) });
+  const openShift = (id, more = {}) => go({ name: 'shift', id, gap: { work: 1 }, ...more });
+  const finishSite = (b, p) => h.passages.some(x => x.project_id === p.id && upTo(x, addDays(todayISO(), 1)).length) ? go({ name: 'close', id: p.id }) : gesture(b, G.finish(p));
+  // le dernier chantier choisi donne aussi les taches proposees : en changer les oublie
+  const pickSite = (v, id) => { if (v.site !== id) v.take.clear(); if (!v.site) v.trail.push('site'); v.site = id; v.ask = null; paint(true); };
+
+  const SHEETS = { ...PLAN_SHEETS,
     list: m => ({ title: 'Tous les bâtiments', body: [
         ['todos', 'Bureau', m.bad('todos') ? 'pas lu' : m.open.length ? `${plural(m.open.length, 'tâche')}${m.late.length ? `, ${m.late.length} en retard` : ''}` : 'rien en attente'],
         ['materials', 'Dépôt', m.bad('materials') ? 'pas lu' : m.toOrder.length ? `${m.toOrder.length} à commander` : m.ordered.length ? `${m.ordered.length} en commande` : 'rien à commander'],
         ['tools', 'Atelier', m.bad('tools') ? 'pas lu' : m.broken.length ? `${m.broken.length} à réparer` : 'tout est en état'],
-        ['planning', 'Planning', m.bad('assignments') ? 'pas lu' : manager ? `${m.placed(m.today).length || 'personne'} ${m.placed(m.today).length > 1 ? 'placés ' : m.placed(m.today).length ? 'placé ' : ''}aujourd'hui` : m.mine(m.today)?.name || "rien pour toi aujourd'hui"],
+        ['planning', 'Planning', m.bad('assignments') ? 'pas lu' : manager ? `${m.crowd(m.today) || 'personne'} ${m.crowd(m.today) > 1 ? 'placés ' : m.crowd(m.today) ? 'placé ' : ''}aujourd'hui` : E.list(m.mine(m.today).map(x => x.site.name)) || "rien pour toi aujourd'hui"],
         ...m.active.map(p => [`site:${p.id}`, p.name, floorWords(p)]),
         ...(m.active.length ? [] : [['projects', 'Chantiers', 'aucun en cours']]),
         ['messages', 'Messages', m.fresh.length ? `${m.fresh.length} ${m.fresh.length > 1 ? 'nouveaux' : 'nouveau'}` : 'rien de nouveau'], ['rewards', 'Trophées', m.r ? `${m.r.trophies.length} sur ${TROPHIES.length}` : ''],
@@ -2120,38 +2413,29 @@ function openBench(host, h, village, app, start = null) {
         return para(m.broken.length ? `${plural(m.broken.length, 'outil')} à réparer ou à remplacer.` : m.tools.length ? 'Tout est en état.' : `Aucun outil enregistré. À ranger ici : ${esc(m.T.outils.toLowerCase())}.`)
           + ids.map(id => m.tools.find(x => x.id === id)).filter(Boolean).map(t => { const key = `tool:${t.id}`; return line(esc(t.name), esc([t.status === 'ok' ? '' : TOOL_STATUS[t.status]?.[0], TOOL_LOCATIONS[t.location]].filter(Boolean).join(' · ')),
               t.status === 'ok' ? undoLine(key) || vTag('En état', 'green') : manager ? btn(t.status === 'hs' ? 'Remis en service' : 'Réparé', b => gesture(b, G.tool(t)), { cls: 'et-btn sm go', k: key, aria: `${t.status === 'hs' ? 'Remis en service' : 'Réparé'} : ${t.name}` }) : vTag(esc(TOOL_STATUS[t.status]?.[0] || 'À réparer'), t.status === 'hs' ? 'rose' : 'orange'), key); }).join(''); })() }),
+    // le planning depuis le village : aujourd'hui et le jour travaille suivant
     planning: (m, v) => {
-      const t = m.today, days = [t, nextDay(t)], day = days.includes(v.day) ? v.day : t, team = m.placed(day), tabs = `<div class="et-tabs" role="tablist">${days.map(d => `<button type="button" role="tab" aria-selected="${d === day}" data-et="${on(() => { v.day = d; ui.rows = {}; paint(); })}" data-k="day:${d}">${esc(d === t ? "Aujourd'hui" : d === addDays(t, 1) ? 'Demain' : fmtDay(d))}</button>`).join('')}</div>`;
-      const at = id => m.plan.find(a => a.user_id === id && a.day === day);
+      const t = m.today, days = [t, nextDay(t)], day = days.includes(v.day) ? v.day : t, tabs = `<div class="et-tabs" role="tablist">${days.map(d => `<button type="button" role="tab" aria-selected="${d === day}" data-et="${on(() => { v.day = d; ui.rows = {}; ui.ids = {}; paint(); })}" data-k="day:${d}">${esc(d === t ? "Aujourd'hui" : d === addDays(t, 1) ? 'Demain' : fmtDay(d))}</button>`).join('')}</div>`;
       if (m.bad('assignments')) return { title: 'Planning', page: 'planning', cta: 'Ouvrir la semaine', body: oops('assignments') };
-      if (!manager) return { title: 'Planning', page: 'planning', cta: 'Ouvrir la semaine', body: days.map(d => { const p = m.mine(d); return line(esc(d === t ? "Aujourd'hui" : E.cap(E.dayWord(d, t))), p ? esc([p.name, projectAddress(p)].filter(Boolean).join(' · ')) : 'Rien de prévu pour toi.', p && projectAddress(p) ? `<a class="et-btn sm" href="${esc(mapUrl(p))}" target="_blank" rel="noopener">Y aller</a>` : ''); }).join('') };
-      const empty = E.isOff(day) ? [] : m.active.filter(p => p.status === 'en_cours' && inDates(p, day) && !team.some(a => a.project_id === p.id)), people = m.people.length ? m.people : [];
-      return { title: 'Planning', page: 'planning', cta: 'Ouvrir la semaine', day, body: tabs
-        + para(`${esc(E.cap(E.dayWord(day, t)))} : ${team.length ? `${plural(team.length, 'personne')} sur ${plural(new Set(team.map(a => a.project_id)).size, 'chantier')}` : 'personne de placé'}.${empty.length ? ` Sans personne : ${esc(E.list(empty.map(p => p.name)))}.` : ''}`)
-        + (m.bad('members') ? oops('members') : people.map(x => { const a = at(x.id), key = `who:${x.id}:${day}`; return line(`${esc(memberName(x.id))}${x.id === me ? ' <small>(toi)</small>' : ''}`, a ? esc(where(a.project_id)) : 'sans chantier',
-            undoLine(key) + btn(a ? 'Changer' : 'Placer', () => go({ name: 'place', user: x.id, day, key: 'planning' }), { cls: 'et-btn sm' + (a ? '' : ' go'), k: key, aria: `${a ? 'Changer' : 'Placer'} ${memberName(x.id)}` }), key); }).join(''))
-        + none('Une personne = un chantier par jour.') };
-    },
-    place: (m, v) => {
-      const t = m.today, a = m.plan.find(x => x.user_id === v.user && x.day === v.day), word = E.dayWord(v.day, t), who = v.user === me ? 'Toi' : firstName(v.user);
-      const near = p => p.status === 'en_cours' && inDates(p, v.day) ? 0 : inDates(p, v.day) ? 1 : 2, sites = [...m.active].sort((x, y) => near(x) - near(y));
-      if (ui.sure) { const dest = ui.sure.to && proj(ui.sure.to);
-        return { title: dest ? `${who}, ${word} : ${dest.name} ?` : `Retirer ${who === 'Toi' ? 'ton chantier' : who} du planning ${word} ?`, day: v.day, body: ui.sure.why.map(x => para(esc(x))).join(''), main: [dest ? 'Placer quand même' : 'Retirer quand même', b => choose(b, ui.sure.to, true)], more: [{ label: dest ? 'Choisir un autre chantier' : 'Ne rien changer', run: () => { ui.sure = null; paint(true); } }] }; }
-      return { title: `${who}, ${word} : sur quel chantier ?`, day: v.day, body: sites.map(p => { const n = m.placed(v.day).filter(x => x.project_id === p.id).length, here = a?.project_id === p.id;
-          return `<button type="button" class="et-door${here ? ' here' : ''}" data-et="${on(b => choose(b, p.id))}" data-k="to:${esc(p.id)}"${here ? ' aria-current="true"' : ''}><b>${esc(p.name)}</b><span>${here ? (v.user === me ? 'tu y es déjà' : 'déjà là') : n ? `${n} prévu${n > 1 ? 's' : ''}` : 'personne'}</span></button>`; }).join('')
-        + (sites.length ? '' : none('Aucun chantier en cours ou planifié.')) + (a ? btn('Retirer du planning', b => choose(b, null), { k: 'out' }) : '') };
+      return { title: 'Planning', page: 'planning', cta: 'Ouvrir la semaine', day, body: tabs + (manager ? btn("Placer quelqu'un", () => openPlan([], null, { days: soon(day) }), { cls: 'et-btn go', k: 'place' }) : '') + dayBody(m, day) };
     },
     give: (m, v) => { const x = m.todos.find(y => y.id === v.id); if (!x) return { title: 'Cette tâche n\'existe plus.', body: '' };
-      const give = (b, id) => { if ((x.assigned_to || null) === id) return back(); const g = G.todoSet(x, 'assigned_to', id, id ? `Confié à ${id === me ? 'toi' : firstName(id)} : ${x.title}` : `Confié à personne en particulier : ${x.title}`), queued = ui.back[ui.back.length - 1]?.name === 'queue', key = `todo:${x.id}`;
-        // confiee depuis la file, c'est regle pour aujourd'hui : la carte ne revient que demain si la tache est toujours en retard
-        gesture(b, { ...g, row: null, queued, apply: r => { if (queued) setLater(`hold:${key}`, true); return g.apply(r); }, revert: r => { if (queued) setLater(`hold:${key}`, false); g.revert(r); }, after: back }); };
-      return { title: `« ${x.title} » : à qui ?`, body: m.people.map(p => `<button type="button" class="et-door${x.assigned_to === p.id ? ' here' : ''}" data-et="${on(b => give(b, p.id))}" data-k="to:${esc(p.id)}"><b>${esc(memberName(p.id))}${p.id === me ? ' <small>(toi)</small>' : ''}</b><span>${x.assigned_to === p.id ? 'déjà confiée' : esc(ROLE_LABELS[p.role] || '')}</span></button>`).join('')
+      // confiee depuis la file, c'est regle pour aujourd'hui : la carte ne revient que demain si la tache est toujours en retard
+      const held = g => { const queued = ui.back[ui.back.length - 1]?.name === 'queue', key = `todo:${x.id}`; return { ...g, row: null, queued, apply: r => { if (queued) setLater(`hold:${key}`, true); return g.apply(r); }, revert: r => { if (queued) setLater(`hold:${key}`, false); g.revert(r); }, after: leave() }; };
+      const give = (b, id) => (x.assigned_to || null) === id ? back() : gesture(b, held(G.todoSet(x, 'assigned_to', id, id ? `Confié à ${id === me ? 'toi' : firstName(id)} : ${x.title}` : `Confié à personne en particulier : ${x.title}`)));
+      const join = (b, p) => gesture(b, held(once(v, ['join', p.id], () => G.passages(E.change({ ...world(), p, want: { take: [x.id] } }), `${whoName(p, true)}, ${span(upTo(p).length ? upTo(p) : p.days)} : ${x.title}`))));
+      const site = x.project_id && m.active.some(p => p.id === x.project_id), coming = test => site ? visitsOf(p => p.project_id === x.project_id && test(p) && p.state !== 'verifie') : [];
+      const door = (k, name, sub, fn, here) => `<button type="button" class="et-door${here ? ' here' : ''}" data-et="${on(fn)}" data-k="${esc(k)}"><b>${name}</b><span>${esc(sub)}</span></button>`;
+      return { title: `« ${x.title} » : qui s'en occupe\u00a0?`, body: m.people.map(p => door('to:' + p.id, esc(memberName(p.id)) + (p.id === me ? ' <small>(toi)</small>' : ''), x.assigned_to === p.id ? 'déjà confiée' : ROLE_LABELS[p.role] || '', b => give(b, p.id), x.assigned_to === p.id)
+          + coming(y => y.user_id === p.id).slice(0, 1).map(y => door('with:' + y.id, `<small>Avec son passage</small> ${esc(span(upTo(y)))}`, '', b => join(b, y))).join('')).join('')
+        + (m.van && site ? `<h3 class="et-h3">Intervenants</h3>${(cache.contractors || []).map(c => { const y = coming(q => q.contractor_id === c.id)[0]; return door('c:' + c.id, esc(c.name), y ? E.cap(span(upTo(y).length ? upTo(y) : y.days)) : 'choisir ses jours', b => y ? join(b, y) : openPlan([`c:${c.id}`], x.project_id, { take: [x.id] })); }).join('')}${btn('+ Nouvel intervenant', () => { openPlan([], x.project_id, { take: [x.id], only: 'c' }); ui.view.neu = true; paint(); }, { k: 'neu' })}` : '')
         + btn('Personne en particulier', b => give(b, null), { k: 'nobody' }) }; },
     site: (m, v) => { const p = m.active.find(x => x.id === v.id); if (!p) return { title: 'Ce chantier n\'est plus en cours.', page: 'projects', cta: 'Voir les chantiers', body: '' };
-      const own = m.open.filter(t => t.project_id === p.id), who = m.placed(m.today).filter(a => a.project_id === p.id).map(a => a.user_id === me ? 'toi' : firstName(a.user_id)), way = m.ordered.filter(x => x.project_id === p.id), got = m.materials.filter(x => x.project_id === p.id && x.status === 'livre');
+      const own = m.open.filter(t => t.project_id === p.id), who = m.placed(m.today).filter(a => a.project_id === p.id).map(a => a.user_id === me ? 'toi' : whoName(a.p, true)), next = visitsOf(x => x.project_id === p.id), way = m.ordered.filter(x => x.project_id === p.id), got = m.materials.filter(x => x.project_id === p.id && x.status === 'livre');
       return { title: siteTitle(p), page: 'projects', cta: 'Ouvrir la page complète', body: para(`${roughly(p) > 0 ? `<b>${esc(E.cap(E.percentWords(roughly(p))))}${roughly(p) < 100 ? ' fait' : ''}.</b> ` : ''}${esc(goalOf(p))}`) + `<div class="et-tools">${photoBtn(p)}${projectAddress(p) ? link('Y aller', mapUrl(p), true) : ''}${manager && p.client_phone ? link('Appeler', `tel:${encodeURIComponent(p.client_phone)}`) : ''}</div>`
         + siteWork(p, m, own)
-        + line("Prévus aujourd'hui", m.bad('assignments') ? 'planning pas lu' : who.length ? esc(E.cap(E.list(who))) : 'Personne')
+        + (m.bad('assignments') ? line('Qui vient', 'planning pas lu') : manager ? `<div class="et-row"><h3 class="et-h3">Qui vient</h3>${btn("Placer quelqu'un", () => openPlan([], p.id), { cls: 'et-btn sm go', k: 'place' })}</div>${next.slice(0, 4).map(x => passLine(x, m)).join('') || none('Personne de prévu.')}${next.length > 4 ? btn(`Voir les ${next.length}`, () => go({ name: 'visits', id: p.id }), { k: 'visits' }) : ''}`
+          : line("Prévus aujourd'hui", who.length ? esc(E.cap(E.list(who))) : 'Personne'))
         + (way.length ? line('Attendu', esc(way.map(x => x.name + (x.needed_by ? `, ${E.dayWord(x.needed_by, m.today)}` : '')).join(' · '))) : '') + (got.length ? line('Livré', esc(got.slice(0, 6).map(x => x.name).join(' · '))) : '')
         + (projectAddress(p) ? line('Adresse', esc(projectAddress(p))) : '') }; },
     add: (m, v) => ({ title: v.project ? `À faire sur ${where(v.project)}` : 'Ajouter des tâches', body: `
@@ -2195,26 +2479,15 @@ function openBench(host, h, village, app, start = null) {
           + done.slice(0, 5).map(p => line(esc(p.name), esc([p.city, p.end_date ? `fin prévue le ${fmtDate(p.end_date)}` : ''].filter(Boolean).join(' · ')), vTag(esc(STATUS_LABELS[p.status] || 'Terminé'), p.status === 'termine' ? 'green' : 'slate'))).join('')
           + (more > 0 ? `<p class="et-none" data-more-done>${done.length ? `Et ${plural(more, 'autre')}, à retrouver dans Chantiers.` : 'À retrouver dans Chantiers.'}</p>` : '') }; },
     // la journee du compagnon : tout est la, a un toucher
-    day: m => { const t = m.today, p = m.mine(t), d = nextDay(t), q = m.mine(d), own = m.own, lost = m.bad('projects') ? 'projects' : m.bad('assignments') ? 'assignments' : '', key = t + (p?.id || '');
+    day: m => { const t = m.today, here = m.mine(t), p = here[0]?.site, d = nextDay(t), q = m.mine(d), own = m.own, lost = m.bad('projects') ? 'projects' : m.bad('assignments') ? 'assignments' : '', key = t + here.map(x => x.site.id).join();
       if (ui.dayKey !== key) { ui.ids = {}; ui.rows = {}; ui.dayKey = key; }   // autre jour ou autre chantier : on repart d'une liste propre
-      return { page: own.length > 15 ? 'todos' : '', cta: 'Voir toutes les tâches', title: lost ? `Je n'ai pas pu lire ${TABLE_WORDS[lost]}.` : p ? `Aujourd'hui, tu es sur ${p.name}.` : E.offName(t) ? `C'est ${E.offName(t)}.` : "Rien de prévu pour toi aujourd'hui.", body: (lost ? oops(lost) : p ? (projectAddress(p) ? para(esc(projectAddress(p))) : '') + `<div class="et-tools">${photoBtn(p)}${projectAddress(p) ? link('Y aller', mapUrl(p), true) : ''}</div>` : E.offName(t) ? '' : para('Vois avec ton chef.'))
-        + (clock() >= E.EVENING && q ? para(`<b>${esc(E.cap(E.dayWord(d, t)))}</b> : ${esc([q.name, projectAddress(q)].filter(Boolean).join(', '))}.`) : '')
-        + `<h3 class="et-h3">À faire</h3>` + (m.bad('todos') ? oops('todos') : keep('day', own).length ? todoLines('day', own, m, 15, x => x.project_id !== p?.id) : none('Rien de noté pour toi.'))
+      const spot = ({ site, s }) => (here.length > 1 || s !== 'jour' ? `<h3 class="et-h3">${esc([E.SLOTS[s] ? E.cap(E.SLOTS[s]) : '', here.length > 1 ? site.name : ''].filter(Boolean).join(' : '))}</h3>` : '') + (projectAddress(site) ? para(esc(projectAddress(site))) : '') + `<div class="et-tools">${photoBtn(site, here.length > 1)}${projectAddress(site) ? link('Y aller', mapUrl(site), true) : ''}</div>`;
+      return { page: own.length > 15 ? 'todos' : '', cta: 'Voir toutes les tâches', title: lost ? `Je n'ai pas pu lire ${TABLE_WORDS[lost]}.` : here.length > 1 ? `Aujourd'hui, tu es sur ${E.list([...new Set(here.map(x => x.site.name))])}.` : p ? `Aujourd'hui, tu es sur ${p.name}.` : E.offName(t) ? `C'est ${E.offName(t)}.` : "Rien de prévu pour toi aujourd'hui.", body: (lost ? oops(lost) : p ? here.map(spot).join('') : E.offName(t) ? '' : para('Vois avec ton chef.'))
+        + (clock() >= E.EVENING && q.length ? para(`<b>${esc(E.cap(E.dayWord(d, t)))}</b> : ${esc(q.map(x => [x.site.name + slotWord(x.s).replace(/^ /, ', '), projectAddress(x.site)].filter(Boolean).join(', ')).join(' ; '))}.`) : '')
+        + `<h3 class="et-h3">À faire</h3>` + (m.bad('todos') ? oops('todos') : keep('day', own).length ? todoLines('day', own, m, 15, x => here.length !== 1 || x.project_id !== p.id) : none('Rien de noté pour toi.'))
         + (m.bad('announcements') ? oops('announcements') : keep('news', m.fresh).length ? `<h3 class="et-h3">Messages</h3>` + ui.ids.news.map(id => m.msgs.find(x => x.id === id)).filter(Boolean).map(x => msgLine(x, m)).join('') : '') }; },
   };
   const addLabel = () => { const n = Math.min(E.BATCH, E.splitTasks(ui.draft).length); return n > 1 ? `Ajouter les ${n} tâches` : n ? 'Ajouter la tâche' : 'Ajouter des tâches'; };
-  // poser quelqu'un sur un chantier (ou l'en retirer) ; s'il y a une consequence, on l'ecrit d'abord
-  function choose(b, to, sure = false) {
-    if (locked()) return;
-    const v = ui.view, m = model(), t = m.today, a = m.plan.find(x => x.user_id === v.user && x.day === v.day), word = E.dayWord(v.day, t), self = v.user === me, who = firstName(v.user), key = `who:${v.user}:${v.day}`;
-    if (a && a.project_id === to) return back();
-    const why = sure ? [] : E.moveEffects({ projects: state.projects, assignments: m.plan, userId: v.user, to, day: v.day, today: t });
-    if (why.length) { ui.sure = { to, why }; return paint(true); }
-    const text = !to ? `${self ? 'Tu es retiré' : `${who} est retiré`} du planning ${word}.`.replace('retiré du', 'hors du') : self ? `Tu es sur ${where(to)} ${word}.` : `${who} : ${where(to)}, ${word}. C'est dans ses nouveautés.`;
-    const g = !to ? G.unplace(a, text, key) : a ? G.move(a, to, text, key) : G.place([{ user_id: v.user, project_id: to }], v.day, () => text, key);
-    gesture(b, { ...g, after: () => { const u = ui.bar; ui.view = ui.back.pop() || calm; ui.sure = null; ui.rows = { [key]: u }; paint(true); } });
-  }
-
   // ---------- peindre ----------
   function screen(m) {
     const v = ui.view;
@@ -2240,11 +2513,11 @@ function openBench(host, h, village, app, start = null) {
     if (host.hidden || state.user?.id !== me) return;
     if (ui.drag) { ui.owed = true; return; }   // un doigt tient le curseur : on repeindra quand il le lache
     const now = todayISO(), held = ui.anchor && slideEl(ui.anchor)?.getBoundingClientRect().top;
-    if (ui.today && ui.today !== now) { Object.assign(ui, { done: 0, later: 0, still: false, split: new Set(), bar: null, note: null, rows: {}, ids: {}, full: null, sure: null }); if (ui.view.name === 'place') { ui.view = calm; ui.back = []; } }   // un nouveau jour : on repart de zero
+    if (ui.today && ui.today !== now) { Object.assign(ui, { done: 0, later: 0, still: false, split: new Set(), bar: null, note: null, rows: {}, ids: {}, full: null}); if (PLANS.includes(ui.view.name) && ui.view !== calm) { ui.view = calm; ui.back = []; } if (calm.name === 'board') calm.day = now; }   // un nouveau jour : on repart de zero
     ui.today = now; ui.fixed = fixed();
     acts = []; bars.clear();
     const m = model(), v = ui.view, was = host.contains(document.activeElement), k = document.activeElement?.dataset?.k, top = $('.et-body', host)?.scrollTop || 0;
-    const s = screen(m), id = v.name + (v.key || '') + (v.id || '') + (v.user || '') + (v.day || '') + (v.n ?? '') + (ui.sure ? '?' : '') + (ui.card?.key || ''), moved = fresh || id !== painted;
+    const s = screen(m), id = v.name + (v.key || '') + (v.id || '') + (v.user || '') + (v.day || '') + (v.n ?? '') + (v.ask || '') + (v.step || '') + (ui.card?.key || ''), moved = fresh || id !== painted;
     if (v.name === 'add') v.fixed ??= false;
     // le planning montre le jour choisi jusque dans le village
     const day = s.day || (ui.bar?.show ?? null); if ((h.day || null) !== (day === m.today ? null : day)) { h.day = day === m.today ? null : day; village?.refresh(); }
@@ -2256,7 +2529,7 @@ function openBench(host, h, village, app, start = null) {
       <div class="et-head"${start && v === calm ? ' hidden' : ''}>${s.sheet && v !== calm ? btn('‹ Retour', back, { cls: 'et-link', k: 'back', aria: 'Retour' }) : `<span class="et-step">${esc(s.step || (v.name === 'day' ? E.cap(E.fullDay(m.today)) : ''))}</span>`}${all}</div>
       <div class="et-body"${s.sheet ? ` data-village-sheet="${esc(v.key || v.name)}"` : ''}><h2 class="et-title" tabindex="-1">${esc(s.title)}</h2>${s.detail ? `<p class="et-detail${s.lines ? ' et-3' : ''}">${esc(s.detail)}</p>` : ''}${s.body || ''}
         ${s.sheet && s.page && !start ? `<button type="button" class="et-btn wide" data-enter data-et="${on(() => navigate(s.page))}" data-k="enter">${esc(s.cta || 'Ouvrir la page complète')}</button>` : ''}</div>
-      ${s.main || more.length || s.link ? `<div class="et-foot">${s.main ? btn(s.main[0], s.main[1], { cls: 'et-main', k: 'main', more: s.main[2] ? ' disabled' : '' }) : ''}${more.length ? `<div class="et-pair">${more.map(x => btn(x.label, x.run, { aria: x.aria || '' })).join('')}</div>` : ''}${s.link ? btn(s.link.label, s.link.run, { cls: 'et-link mid' }) : ''}</div>` : ''}`;
+      ${s.main || more.length || s.link ? `<div class="et-foot">${s.strong ? `<p class="et-p" role="alert"><b>${esc(s.strong)}</b></p>` : ''}${s.note ? `<p class="et-none">${esc(s.note)}</p>` : ''}${s.main ? btn(s.main[0], s.main[1], { cls: 'et-main', k: 'main', more: s.main[2] ? ' disabled' : '' }) : ''}${more.length ? `<div class="et-pair">${more.map(x => btn(x.label, x.run, { aria: x.aria || '' })).join('')}</div>` : ''}${s.link ? btn(s.link.label, s.link.run, { cls: 'et-link mid' }) : ''}</div>` : ''}`;
     const body = $('.et-body', host), extra = ui.open && ui.open !== ui.opened && $('.et-line-x', host);
     if (!moved && body) body.scrollTop = top;
     if (!moved && held) nudge(slideEl(ui.anchor)?.getBoundingClientRect().top - held);   // le message arrive au-dessus : « + » reste sous le doigt
@@ -2318,6 +2591,9 @@ function openBench(host, h, village, app, start = null) {
   host.addEventListener('input', e => { if (e.target.type === 'range') slideTo(slideKey(e), Math.round(Number(e.target.value) / 10) * 10); });
   const KEYS = { ArrowRight: 1, ArrowUp: 1, PageUp: 1, ArrowLeft: -1, ArrowDown: -1, PageDown: -1 };   // au clavier, comme « + » et « - »
   host.addEventListener('keydown', e => { if (e.target.type !== 'range' || !(KEYS[e.key] || e.key === 'Home' || e.key === 'End')) return; e.preventDefault(); const key = slideKey(e); slideTo(key, e.key === 'Home' ? 0 : e.key === 'End' ? 100 : E.stepBy((ui.slides.get(key) || bars.get(key)).value, KEYS[e.key])); });
+  // les champs des feuilles du planning : gardes dans la vue, « Entrée » vaut le bouton d'a cote
+  host.addEventListener('input', e => { if (e.target.dataset.f) ui.view[e.target.dataset.f] = e.target.value; });
+  host.addEventListener('keydown', e => { if (e.key !== 'Enter' || !e.target.dataset.ok) return; e.preventDefault(); const f = e.target.dataset.f; $$('[data-k]', host).find(x => x.dataset.k === e.target.dataset.ok)?.click(); if (f === 'text') $(`[data-f="${f}"]`, host)?.focus(); });
   host.addEventListener('pointerdown', e => { if (e.target.type === 'range') { const key = slideKey(e); ui.drag = { key, was: ui.slides.get(key) }; } });
   // le doigt voulait faire defiler la page, pas bouger le curseur : on remet la valeur d'avant
   const drop = e => { const d = ui.drag; if (!d) return; ui.drag = null; if (e.type === 'pointercancel') { if (d.was) ui.slides.set(d.key, d.was); else ui.slides.delete(d.key); drawSlide(d.key); } if (ui.owed) { ui.owed = false; paint(); } if (ui.slides.size) arm(); };
@@ -2329,9 +2605,9 @@ function openBench(host, h, village, app, start = null) {
   host.addEventListener('shown', () => { shown = true; if (ui.fold) paint(); measure(); follow(); });
   paint(true);
   return {
-    paint, repaint, count: () => queue().length, busy: () => ui.busy,
+    paint, repaint, count: () => queue().length, busy: () => ui.busy, dirty: () => ui.view.name === 'plan' ? !!(ui.view.who.length && ui.view.site) : !!(ui.view.tasks || ui.view.base && ui.view.days && ui.view.base !== same(asDays(ui.view.days))), place: (site, only = '') => openPlan([], site, { only }), shift: (id, more) => openShift(id, more), see,
     tap(key, keys) { if (ui.busy && !ui.sending) return;
-      if (ui.view.name === 'place' && !ui.sure && key.startsWith('site:')) return choose(null, key.slice(5));   // on peut aussi toucher l'immeuble
+      if (ui.view.name === 'plan' && ui.view.who.length && key.startsWith('site:')) return pickSite(ui.view, key.slice(5));   // on peut aussi toucher l'immeuble
       ui.back = []; go(sheetOf(key), false); if (keys) $('.et-title', host)?.focus({ preventScroll: true }); },
     close() { ui.drag = null; flush(); ['pointerup', 'pointercancel'].forEach(t => removeEventListener(t, drop)); document.removeEventListener('visibilitychange', away); sizes.disconnect(); views.forEach(t => window.visualViewport?.removeEventListener(t, measure)); removeEventListener('resize', onSize); rootCss.removeProperty('--et-max'); cancelAnimationFrame(frame); rootCss.removeProperty('--et-h'); },
   };
@@ -2375,6 +2651,7 @@ async function renderPage(force=false) {
   const host = $('#page');
   if (!host) return;
   home?.close(); home = null; renderTurn++;
+  if (behind) { force = true; behind = false; }   // quelque chose a change depuis la derniere lecture
   host.innerHTML = '';
   if (state.profile.role === 'super_admin') await renderAdminPage(host, force);
   else if (state.page === 'dashboard') await renderDashboard(host, force);
@@ -2890,7 +3167,7 @@ async function renderDashboard(host, force) {
     open = todos.filter(t => !t.done);
     const alerts = [
       { label:'Tâches en retard',     value: open.filter(t => t.due_date && t.due_date < today).length, page:'todos',     color:'text-rose-400' },
-      { label:"À faire aujourd'hui",  value: open.filter(t => t.due_date === today).length,             page:'todos',     color:'text-amber-400' },
+      { label:"À faire aujourd'hui",  value: open.filter(t => E.todayTask(t, now.passages, today)).length, page:'todos',     color:'text-amber-400' },
       { label:'Matériel à commander', value: materials.filter(m => m.status === 'a_commander').length, page:'materials', color:'text-sky-400' },
       { label:'Outils à réparer',     value: tools.filter(t => t.status !== 'ok').length,              page:'tools',     color:'text-orange-400' },
     ];
@@ -2938,24 +3215,24 @@ async function renderDashboard(host, force) {
     const projectOf = id => state.projects.find(p => p.id === id);
 
     paintWidgets = () => {
-    const todayTeam = now.plan.filter(a => a.day === today);
+    const todayTeam = now.plan.filter(a => a.day === today), sitesOf = id => todayTeam.filter(a => a.user_id === id).map(a => ({ a, p: projectOf(a.project_id) })).filter(x => x.p);
     const mine = sortTodos(open.filter(t => t.assigned_to === state.profile.id));
-    const myProject = projectOf(todayTeam.find(a => a.user_id === state.profile.id)?.project_id);
+    const mySites = sitesOf(state.profile.id);
     const deliveries = materials.filter(m => m.needed_by && ['a_commander', 'commande'].includes(m.status))
       .sort((a, b) => a.needed_by.localeCompare(b.needed_by)).slice(0, 5);
     const staleQuotes = projects.filter(p => p.status === 'devis' && Date.now() - new Date(p.created_at) > 15 * 86400e3);
     const widgets = [
-      card('Ma journée', (myProject ? `
+      card('Ma journée', mySites.map(({ a, p: myProject }) => `
           <div class="flex items-center justify-between gap-3 p-3 rounded-lg bg-brand-500/15 border border-brand-500/30">
-            <div class="min-w-0"><div class="text-xs text-slate-400">Aujourd'hui, tu es sur</div><div class="font-bold truncate">${escapeHtml(myProject.name)}</div>
+            <div class="min-w-0"><div class="text-xs text-slate-400">${{ matin: 'Ce matin', aprem: 'Cet après-midi' }[a.slot] || "Aujourd'hui"}, tu es sur</div><div class="font-bold truncate">${escapeHtml(myProject.name)}</div>
               <div class="text-xs text-slate-500 truncate">${escapeHtml(projectAddress(myProject))}</div></div>
             <div class="shrink-0">${mapLink(myProject)}</div>
-          </div>` : '') + (mine.length
+          </div>`).join('') + (mine.length
         ? mine.slice(0, 5).map(t => row(escapeHtml(t.title), escapeHtml(projectName(t.project_id) || 'Général'), dueBadge(t) + mapLink(projectOf(t.project_id)))).join('')
         : empty("Aucune tâche ne t'est confiée pour l'instant.")), 'Ton chantier du jour et tes prochaines tâches.'),
       ...(showFinance ? [card("L'équipe aujourd'hui", members.length
-        ? members.map(m => { const p = projectOf(todayTeam.find(a => a.user_id === m.id)?.project_id);
-            return row(escapeHtml(memberName(m.id)), escapeHtml(ROLE_LABELS[m.role] || ''), p ? `<span class="badge bg-emerald-900/60 text-emerald-300 max-w-[11rem] truncate">${escapeHtml(p.name)}</span>` : '<span class="badge bg-ink-700 text-slate-400">Non affecté</span>'); }).join('')
+        ? members.map(m => { const on = sitesOf(m.id);
+            return row(escapeHtml(memberName(m.id)), escapeHtml(ROLE_LABELS[m.role] || ''), on.length ? on.map(x => `<span class="badge bg-emerald-900/60 text-emerald-300 max-w-[11rem] truncate">${escapeHtml(x.p.name)}</span>`).join('') : '<span class="badge bg-ink-700 text-slate-400">Pas placé</span>'); }).join('')
         : empty('Aucun membre dans l\'équipe.'), 'Qui est sur quel chantier. Pour changer, ouvre le Planning.')] : []),
       card('Livraisons et commandes', deliveries.length
         ? deliveries.map(m => row(escapeHtml(m.name), `${escapeHtml(projectName(m.project_id) || 'Sans chantier')} · pour le ${fmtDate(m.needed_by)}`,
@@ -3002,14 +3279,14 @@ async function renderProjects(host, force) {
   const node = tpl('tpl-page-projects');
   // Avec les chantiers : qui est au planning cette semaine, et (patron, chefs) les intervenants
   const thisWeek = mondayOf(todayISO());
-  const [, , plan] = await Promise.all([
+  const readNext = () => loadPlanning(thisWeek, addDays(thisWeek, 60), () => null);
+  let [, , coming] = await Promise.all([
     (force || !state.projects.length) ? loadProjects() : null,
     loadMembers(force),
-    supa.from('assignments').select('project_id, user_id, day').gte('day', thisWeek).lte('day', addDays(thisWeek, 6)),
+    readNext(),
     canManage() ? loadTable('project_contractors', force) : null,
     loadTable('todos', force), loadTable('project_steps', force), loadTable('project_progress', force),
   ]);
-  const weekPlan = plan.data || [];
 
   // Hide create button for ouvrier
   $$('[data-role]', node).forEach(el => {
@@ -3038,10 +3315,12 @@ async function renderProjects(host, force) {
       return [p.name, p.client_name, p.city, p.address, p.reference].some(v => v && String(v).toLowerCase().includes(q));
     });
     const lineCount = p => canManage() ? (cache.project_contractors || []).filter(l => l.project_id === p.id).length : 0;
-    const planLine = p => {
-      const who = [...new Set(weekPlan.filter(a => a.project_id === p.id).map(a => a.user_id))].map(memberName).filter(Boolean);
-      if (who.length) return `<div class="mt-2 text-xs text-slate-500">Au planning cette semaine : <span class="text-slate-300">${escapeHtml(who.join(', '))}</span></div>`;
-      return canManage() && p.status === 'en_cours' ? '<div class="mt-2 text-xs text-amber-400">Personne au planning cette semaine</div>' : '';
+    const today = todayISO(), planLine = p => {
+      if (isShut(p)) return '';
+      if (loadFailed.has('assignments')) return '<div class="mt-2 text-xs text-slate-500">Je n\'ai pas pu lire le planning.</div>';
+      const next = coming.filter(x => x.project_id === p.id && (x.days.some(d => d.d >= today) || (!x.days.length && x.state !== 'verifie'))).map(x => ({ x, days: x.days.filter(d => d.d >= today) })).sort((a, b) => (a.days[0]?.d || '9') < (b.days[0]?.d || '9') ? -1 : 1);
+      if (next.length) return `<div class="mt-2 text-xs text-slate-500">Prochains passages : <span class="text-slate-300">${escapeHtml(next.slice(0, 3).map(({ x, days }) => `${whoName(x, true)} (${E.daysWords(days, today)})`).join(', '))}${next.length > 3 ? ` et ${next.length - 3} de plus` : ''}</span></div>`;
+      return canManage() && p.status === 'en_cours' ? '<div class="mt-2 text-xs text-amber-400">Personne de prévu</div>' : '';
     };
     // l'avancement des chantiers ouverts ; rien si on n'a pas pu le lire
     const workLine = p => { if (!['planifie', 'en_cours'].includes(p.status) || loadFailed.has('project_progress') || loadFailed.has('todos')) return ''; const g = progressOf(p), v = roughly(g);
@@ -3074,7 +3353,7 @@ async function renderProjects(host, force) {
         ${showFinance && p.budget_ht ? `<div class="mt-3 text-sm"><span class="text-slate-500">Budget HT :</span> <b class="text-brand-400">${fmtMoney(p.budget_ht)}</b></div>` : ''}
         <div class="mt-3 flex flex-wrap justify-end gap-2">
           ${['planifie', 'en_cours'].includes(p.status) ? `<button type="button" data-site="${escapeHtml(p.id)}" class="progress-open text-sm min-h-[44px] bg-brand-500/15 hover:bg-brand-500/25 text-brand-400 font-semibold px-4 rounded-lg">Avancement</button>` : ''}
-          <button type="button" class="to-planning text-xs bg-ink-700 hover:bg-ink-600 text-slate-200 px-3 py-1.5 rounded-lg">Planning</button>
+          ${isShut(p) ? '' : `<button type="button" class="to-planning text-sm min-h-[44px] bg-ink-700 hover:bg-ink-600 text-slate-200 font-semibold px-4 rounded-lg">${canManage() && ['planifie', 'en_cours'].includes(p.status) ? "Placer quelqu'un" : 'Qui vient'}</button>`}
           ${canManage() && planCan('contractors') ? `<button type="button" class="contractors text-xs bg-ink-700 hover:bg-ink-600 text-slate-200 px-3 py-1.5 rounded-lg">Intervenants${lineCount(p) ? ` · ${lineCount(p)}` : ''}</button>` : ''}
           <button type="button" class="journal text-xs bg-ink-700 hover:bg-ink-600 text-slate-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15z"/><path d="M6.5 17A2.5 2.5 0 0 0 4 19.5 2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>
@@ -3087,13 +3366,8 @@ async function renderProjects(host, force) {
         openNotesModal(p);
       });
       card.querySelector('.progress-open')?.addEventListener('click', e => { e.stopPropagation(); openProgress(p, () => { if (list.isConnected) renderList(); }); });
-      card.querySelector('.to-planning').addEventListener('click', e => {
-        e.stopPropagation();
-        // Ouvre le planning sur la semaine ou le chantier commence (ou cette semaine s'il a deja commence)
-        const t = todayISO();
-        state.week = mondayOf(p.start_date && p.start_date > t ? p.start_date : t);
-        navigate('planning');
-      });
+      card.querySelector('.to-planning')?.addEventListener('click', e => { e.stopPropagation();
+        openVisits(p, { then: canManage() && ['planifie', 'en_cours'].includes(p.status) ? b => b.place(p.id) : null, closed: async touched => { if (!touched) return; coming = await readNext(); if (list.isConnected) renderList(); } }); });
       card.querySelector('.contractors')?.addEventListener('click', e => {
         e.stopPropagation();
         openProjectContractors(p);
@@ -3109,17 +3383,32 @@ async function renderProjects(host, force) {
   renderList();
 }
 
-// La fiche de l'établi dans un panneau : curseurs et taches d'un chantier, sans passer par le village
-async function openProgress(p, changed) {
-  const el = openSheet('Avancement', '<div class="etabli flat in-sheet"><div class="spinner mx-auto my-10"></div></div>'), host = $('.etabli', el), h = { plan: [] }, gone = el.remove.bind(el); let bench = null;
-  el.remove = () => { bench?.close(); gone(); changed(); document.querySelector(`.progress-open[data-site="${CSS.escape(p.id)}"]`)?.focus({ preventScroll: true }); };   // la liste vient d'etre redessinee : on retrouve le bouton du meme chantier
+// Une fiche de l'établi dans un panneau, sans passer par le village. `start` : la fiche ; `then` : ce qu'on y ouvre tout de suite ; `closed(vrai si quelque chose a change)`
+async function openBenchSheet(title, start, { site = null, who = null, changed = () => {}, closed = () => {}, then = null } = {}) {
+  const el = openSheet(title, '<div class="etabli flat in-sheet"><div class="spinner mx-auto my-10"></div></div>'), host = $('.etabli', el), h = { passages: [], plan: [], at: 0, site, who }, gone = el.remove.bind(el); let bench = null, touched = false;
+  const moved = () => { touched = true; changed(); };
+  el.remove = () => { if (!el.isConnected) return; bench?.close(); gone(); closed(touched); };
+  // toucher a cote ne jette pas un choix en cours : il faut la croix
+  el.addEventListener('click', e => { if (e.target === el && bench && (bench.busy() || bench.dirty())) { e.stopImmediatePropagation(); notify("Ton choix n'est pas encore enregistré. Pour le laisser tomber, touche la croix.", 'info'); } }, true);
   el.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented) el.remove(); });
   el.querySelector('[data-action="close"]').focus({ preventScroll: true });
   await readHome(h, false, false);
   if (!el.isConnected) return;
-  bench = openBench(host, h, null, { patch: changed, gone: changed, refresh: () => readHome(h, true, false).then(changed) }, { name: 'site', id: p.id });
+  bench = openBench(host, h, null, { patch: moved, gone: moved, refresh: () => readHome(h, true, false).then(changed) }, start);
+  then?.(bench);
   $('.et-title', host)?.focus({ preventScroll: true });
 }
+const openProgress = (p, changed) => openBenchSheet('Avancement', { name: 'site', id: p.id }, { site: p.id, changed,
+  closed: () => { changed(); document.querySelector(`.progress-open[data-site="${CSS.escape(p.id)}"]`)?.focus({ preventScroll: true }); } });   // la liste vient d'etre redessinee : on retrouve le bouton du meme chantier
+const openVisits = (p, opts = {}) => openBenchSheet('Planning', { name: 'visits', id: p.id }, { site: p.id, ...opts });
+// Les jours d'un chantier (ou d'un intervenant) ; null si la base n'a pas repondu
+const passagesOf = async (site, who = null, from = todayISO()) => { const { data, error } = await askPlanning(from, addDays(todayISO(), 400), site, who); return error ? null : data || []; };
+const dayCount = list => new Set(list.flatMap(p => p.days.map(x => `${p.id}${x.d}`))).size;
+// Un envoi du planning hors de l'établi, renvoye une fois si la reponse se perd
+async function sendPassages(items) { const key = crypto.randomUUID(), go = () => ask(supa.rpc('write_passages', { p_key: key, p_items: items })); try { return await go(); } catch (e) { if (!isNetError(e)) throw e; return go(); } }
+// Une question, un bouton qui dit ce qu'il fait : rend vrai si on l'a touche
+const askSheet = (title, text, yes, no = 'Annuler') => new Promise(done => { const el = openSheet(title, `<div class="px-2 space-y-4 pb-2"><p class="text-sm text-slate-300">${escapeHtml(text)}</p><button type="button" data-yes class="w-full bg-brand-500 hover:bg-brand-400 text-onbrand font-bold py-3 rounded-xl transition">${escapeHtml(yes)}</button><button type="button" data-action="close" class="w-full bg-ink-700 hover:bg-ink-600 font-bold py-3 rounded-xl transition">${escapeHtml(no)}</button></div>`), gone = el.remove.bind(el); let said = false;
+  el.remove = () => { gone(); done(said); }; $('[data-yes]', el).addEventListener('click', () => { said = true; el.remove(); }); });
 
 function openProjectModal(p) {
   const node = tpl('tpl-modal-project');
@@ -3171,8 +3460,19 @@ function openProjectModal(p) {
 
     const btn = form.querySelector('button[type=submit]');
     btn.disabled = true; btn.textContent = '...';
+    const stop = msg => { btn.disabled = false; btn.textContent = 'Enregistrer'; if (msg) notify(msg, 'error'); };
 
     let res;
+    // un chantier qu'on termine : les jours encore prevus partent d'abord, sinon ils resteraient au planning
+    const today = todayISO(), shutting = p && !isShut(p) && isShut(payload), dated = p && !shutting && ((payload.start_date || null) !== (p.start_date || null) || (payload.end_date || null) !== (p.end_date || null));
+    const rows = shutting || dated ? await passagesOf(p.id) : []; if (!rows) return stop("Je n'ai pas pu lire le planning de ce chantier. Réessaie quand ça capte.");
+    if (shutting && rows.some(x => x.days.some(d => d.d > today))) {
+      const left = E.clearSite({ passages: rows, todos: await loadTable('todos', true), site: p.id, from: addDays(today, 1) });
+      if (loadFailed.has('todos')) return stop();
+      if (!(await askSheet('Encore des jours prévus', `${left.count > 1 ? `${left.count} jours sont encore prévus` : 'Un jour est encore prévu'} sur ${p.name}. Un chantier terminé ne garde pas de jours à venir.`, 'Les retirer et terminer'))) return stop();
+      try { if (!(await sendPassages(left.items)).ok) return stop('Le planning vient de changer. Recommence.'); } catch (e) { return stop(friendly(e.message)); }
+      cache.todos = null;
+    }
     if (p) {
       res = await supa.from('projects').update(payload).eq('id', p.id).select().single();
     } else {
@@ -3182,11 +3482,14 @@ function openProjectModal(p) {
     btn.disabled = false; btn.textContent = 'Enregistrer';
     if (res.error) { notify(res.error.message, 'error'); return; }
     notify(p ? 'Chantier mis à jour' : (payload.start_date
-      ? `Chantier créé. Il est au planning à partir du ${fmtShort(payload.start_date)}.`
-      : 'Chantier créé. Ajoute ses dates pour le voir dans le planning.'), 'success');
+      ? `Chantier créé, à partir du ${fmtShort(payload.start_date)}. Place maintenant quelqu'un dessus.`
+      : 'Chantier créé. Place maintenant quelqu\'un dessus.'), 'success');
     close();
     state.projects = [];
-    renderPage(true);
+    await renderPage(true);
+    // les dates ont change : on propose de decaler ceux qui etaient prevus
+    const a = p?.start_date, b = payload.start_date, c = p?.end_date, d = payload.end_date, pair = dated && (a && b && a !== b && a >= today ? [a, b] : c && d && c !== d ? [c, d] : null);
+    if (pair && rows.some(x => x.days.some(y => y.d >= E.fromDay(today, new Date().getHours())))) openVisits({ ...p, ...payload }, { then: bench => bench.shift(p.id, { gap: E.gapBetween(...pair), asked: true }), closed: touched => { if (touched) renderPage(); } });
   });
 
   // Bouton supprimer (uniquement edition + role admin)
@@ -3196,7 +3499,9 @@ function openProjectModal(p) {
     delBtn.className = 'mr-auto text-sm font-medium text-rose-400 hover:text-rose-300 px-2 py-2';
     delBtn.textContent = 'Supprimer';
     delBtn.addEventListener('click', async () => {
-      if (!confirm(`Supprimer le chantier "${p.name}" ? Cette action est irréversible.`)) return;
+      const gone = await passagesOf(p.id), days = gone ? dayCount(gone) : 0, tasks = (await loadTable('todos')).filter(t => t.project_id === p.id).length, lost = [days ? plural(days, 'jour') + ' de planning' : '', tasks ? plural(tasks, 'tâche') : ''].filter(Boolean);
+      if (!gone) { notify("Je n'ai pas pu lire ce qu'il y a sur ce chantier. Réessaie quand ça capte.", 'error'); return; }
+      if (!(await askSheet(`Supprimer ${p.name} ?`, `${lost.length ? `${E.cap(E.list(lost))} ${lost.length > 1 || days > 1 || tasks > 1 ? 'partent' : 'part'} avec lui. ` : ''}On ne peut pas revenir en arrière. S'il est fini, passe-le plutôt en « Terminé ».`, 'Supprimer ce chantier'))) return;
       const { error } = await supa.from('projects').delete().eq('id', p.id);
       if (error) { notify(error.message, 'error'); return; }
       notify('Chantier supprimé', 'success');
@@ -3459,7 +3764,7 @@ async function renderModule(host, mod, force) {
     (force || !state.projects.length) ? loadProjects() : null,
     loadMembers(force),
     loadTable(mod.table, force),
-    ...(mod.extra || []).map(t => loadTable(t, force)),
+    ...(mod.extra || []).map(t => loadTable(t, force)), mod.before?.(),
   ]);
   const f = moduleFilters[mod.key] ||= { ...mod.defaultFilters };
 
@@ -3544,53 +3849,9 @@ async function openProjectContractors(p) {
           <span class="min-w-0 block"><span class="font-semibold truncate block">${escapeHtml(c.name || 'Intervenant')}</span><span class="text-xs text-slate-400 truncate block">${escapeHtml(l.role || c.trade || 'Rôle à préciser')}</span></span>
           <span class="text-right shrink-0 block"><span class="font-bold block">${l.price_ht != null ? fmtPrice(l.price_ht) : '<span class="text-slate-500 font-normal text-sm">Prix à fixer</span>'}</span>${badge(LINE_STATUS[l.status] || LINE_STATUS.prevu)}</span>
         </button>`; }).join('') : `<p class="text-sm text-slate-500 py-2">Personne pour l'instant sur ce chantier.</p>`}</div>
-      <form data-form="add" class="mt-4 mx-2 p-3 rounded-xl border border-ink-700/60 space-y-2">
-        <div class="text-sm font-semibold">Ajouter sur ce chantier</div>
-        <select name="contractor_id" aria-label="Intervenant" class="${ctl}">
-          ${list.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}${c.trade ? ' · ' + escapeHtml(c.trade) : ''}</option>`).join('')}
-          <option value="">+ Nouvel intervenant…</option>
-        </select>
-        <div data-bind="rate-hint" class="text-xs text-slate-500"></div>
-        <div data-new class="grid grid-cols-2 gap-2">
-          <input name="new_name" maxlength="120" placeholder="Nom ou société" aria-label="Nom ou société" class="${ctl} col-span-2">
-          <select name="new_kind" aria-label="Type" class="${ctl}">${Object.entries(CONTRACTOR_KINDS).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select>
-          <input name="new_phone" type="tel" inputmode="tel" maxlength="30" placeholder="Téléphone" aria-label="Téléphone" class="${ctl}">
-        </div>
-        <div class="grid grid-cols-2 gap-2">
-          <input name="role" maxlength="120" placeholder="Rôle (ex : électricité)" aria-label="Rôle sur ce chantier" class="${ctl}">
-          <input name="price_ht" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Prix HT (€)" aria-label="Prix HT" class="${ctl}">
-        </div>
-        <button type="submit" class="w-full bg-brand-500 hover:bg-brand-400 text-onbrand font-bold py-2.5 rounded-lg text-sm transition">Ajouter</button>
-      </form>`;
-
-    const form = $('form[data-form="add"]', body), pick = form.elements.contractor_id;
-    const sync = () => {
-      const c = byId(pick.value);
-      $('[data-new]', form).classList.toggle('hidden', !!c);
-      $('[data-bind="rate-hint"]', form).textContent = c && fmtRate(c) ? `Son tarif habituel : ${fmtRate(c)}` : '';
-    };
-    pick.addEventListener('change', sync); sync();
-
-    form.addEventListener('submit', async e => {
-      e.preventDefault();
-      const btn = form.querySelector('button[type=submit]');
-      btn.disabled = true;
-      const stop = () => { btn.disabled = false; return false; };
-      const role = form.elements.role.value.trim() || null, price = form.elements.price_ht.value.trim();
-      let id = pick.value;
-      if (!id) {
-        const name = form.elements.new_name.value.trim();
-        if (!name) { notify("Indique le nom de l'intervenant.", 'error'); form.elements.new_name.focus(); return stop(); }
-        const ins = await supa.from('contractors').insert({ company_id: state.company.id, name, kind: form.elements.new_kind.value,
-          phone: form.elements.new_phone.value.trim() || null, trade: role }).select().single();
-        if (ins.error) { fail(ins.error); return stop(); }
-        id = ins.data.id; cache.contractors = null;
-      }
-      const { error } = await supa.from('project_contractors').insert({ company_id: state.company.id, project_id: p.id, contractor_id: id, role, price_ht: price === '' ? null : Number(price) });
-      if (error) { fail(error); return stop(); }
-      notify('Ajouté sur le chantier', 'success');
-      await changed();
-    });
+      <button type="button" data-do="place" class="mt-4 mx-2 bg-brand-500 hover:bg-brand-400 text-onbrand font-bold py-3 rounded-xl transition" style="width:calc(100% - 1rem)">Placer un intervenant</button>
+      <p class="text-xs text-slate-500 px-2 mt-2">Il arrive ici tout seul dès qu'il est placé. Touche sa ligne pour noter son prix.</p>`;
+    $('[data-do="place"]', body).addEventListener('click', () => openVisits(p, { then: b => b.place(p.id, 'c'), closed: touched => { if (touched) changed(); } }));
 
     $$('[data-line]', body).forEach(b => b.addEventListener('click', () => {
       const l = mine.find(x => x.id === b.dataset.line), c = byId(l.contractor_id) || {};
@@ -3600,12 +3861,9 @@ async function openProjectContractors(p) {
           { name: 'role', label: 'Rôle sur ce chantier', span: 2, placeholder: c.trade || 'Ex : électricité' },
           { name: 'price_ht', label: 'Prix convenu HT (€)', type: 'number', min: 0, step: '0.01' },
           { name: 'status', label: 'Où on en est', type: 'select', options: Object.entries(LINE_STATUS).map(([k, v]) => [k, v[0]]) },
-          { name: 'start_date', label: 'Début', type: 'date' },
-          { name: 'end_date', label: 'Fin', type: 'date' },
           { name: 'notes', label: 'Notes', type: 'textarea', span: 2, rows: 2, placeholder: 'Devis reçu, acompte versé...' },
         ],
         onSubmit: async payload => {
-          if (payload.start_date && payload.end_date && payload.end_date < payload.start_date) { notify('La date de fin est avant la date de début.', 'error'); return false; }
           const { error } = await supa.from('project_contractors').update(payload).eq('id', l.id);
           if (error) return fail(error);
           notify('Modifications enregistrées', 'success');
@@ -3613,7 +3871,8 @@ async function openProjectContractors(p) {
           return true;
         },
         onDelete: async () => {
-          if (!confirm(`Retirer « ${c.name || 'cet intervenant'} » de ce chantier ? Il reste dans ton carnet.`)) return false;
+          const gone = await passagesOf(p.id, l.contractor_id), days = gone ? dayCount(gone) : 0; if (!gone) return fail({ message: "Je n'ai pas pu lire son planning. Réessaie quand ça capte." });
+          if (!(await askSheet(`Retirer ${c.name || 'cet intervenant'} ?`, `Il quitte ${p.name}, avec son prix${days ? ` et ${days > 1 ? `ses ${days} jours` : 'son jour'} de planning, passés compris` : ''}. Ses tâches restent sur le chantier, et il reste dans ton carnet.`, 'Le retirer du chantier'))) return false;
           const { error } = await supa.from('project_contractors').delete().eq('id', l.id);
           if (error) return fail(error);
           notify('Retiré du chantier', 'success');
@@ -3797,7 +4056,7 @@ const MODULES = {
           </div>
           <div class="text-xs text-slate-500 mt-2 line-clamp-2">${sites.length
             ? `${escapeHtml(sites.join(', '))} · <b class="text-slate-300">${fmtMoney(sumHT(mine))} HT</b> convenus` : 'Pas encore sur un chantier'}</div>`;
-        card.addEventListener('click', e => { if (!e.target.closest('[data-stop]')) MODULES.contractors.edit(c); });
+        card.addEventListener('click', e => { if (!e.target.closest('[data-stop]')) openBenchSheet('Intervenant', { name: 'crew', id: c.id }, { who: c.id, closed: touched => { if (touched && state.page === 'contractors') renderPage(); } }); });
         grid.appendChild(card);
       });
       listEl.appendChild(grid);
@@ -3820,7 +4079,8 @@ const MODULES = {
         onSubmit: p => saveRow('contractors', p, row),
         onDelete: row && (async () => {
           const n = (cache.project_contractors || []).filter(l => l.contractor_id === row.id).length;
-          if (!confirm(`Supprimer « ${row.name} » ?${n ? ` Il sera aussi retiré de ${n} chantier${n > 1 ? 's' : ''}, avec les prix notés.` : ''} Cette action est irréversible.`)) return false;
+          const gone = await passagesOf(null, row.id), days = gone ? dayCount(gone) : 0; if (!gone) { notify("Je n'ai pas pu lire son planning. Réessaie quand ça capte.", 'error'); return false; }
+          if (!(await askSheet(`Supprimer ${row.name} ?`, `${n ? `Il sera aussi retiré de ${plural(n, 'chantier')}, avec les prix notés${days ? ` et ${days > 1 ? `ses ${days} jours` : 'son jour'} de planning, passés compris` : ''}. ` : ''}On ne peut pas revenir en arrière.`, 'Le supprimer du carnet'))) return false;
           const { error } = await supa.from('contractors').delete().eq('id', row.id);
           if (error) { notify(error.message, 'error'); return false; }
           notify('Supprimé', 'success');
@@ -3834,7 +4094,7 @@ const MODULES = {
 
   // ---------------- A PREVOIR ----------------
   todos: {
-    key: 'todos', table: 'todos', extra: ['project_steps', 'project_progress'], newLabel: 'Nouvelle tâche',
+    key: 'todos', table: 'todos', extra: ['project_steps', 'project_progress'], before: () => loadPlanning(addDays(todayISO(), -14), addDays(todayISO(), 45), () => []), newLabel: 'Nouvelle tâche',
     empty: 'Aucune tâche. Note ici tout ce qu\'il ne faut pas oublier.',
     defaultFilters: { view: 'open', who: '', project: '' },
     filters: [
@@ -3872,7 +4132,8 @@ const MODULES = {
               ${t.category ? `<span class="badge bg-ink-700 text-slate-400">${escapeHtml(t.category)}</span>` : ''}
               ${t.project_id ? `<span class="badge bg-ink-700 text-slate-300">&#127959; ${escapeHtml(projectName(t.project_id))}</span>` : ''}
               ${stepName(t) ? `<span class="badge bg-ink-700 text-slate-300">${escapeHtml(stepName(t))}</span>` : ''}
-              ${t.assigned_to ? `<span class="badge bg-ink-700 text-slate-300">&#128100; ${escapeHtml(memberName(t.assigned_to))}</span>` : ''}
+              ${t.assigned_to || ofContractor(t) ? `<span class="badge bg-ink-700 text-slate-300">&#128100; ${escapeHtml(t.assigned_to ? memberName(t.assigned_to) : whoName(seenPassages.get(t.passage_id) || {}))}</span>` : ''}
+              ${t.passage_id && t.own_due && !t.done ? `<span class="badge bg-ink-700 text-slate-300">À finir pour le ${escapeHtml(E.dayMonth(t.own_due, todayISO()))}</span>` : ''}
               ${t.done && t.done_by ? `<span class="text-[11px] text-slate-500">fait par ${escapeHtml(memberName(t.done_by) || '?')} le ${fmtDate(t.done_at)}</span>` : ''}
             </div>
           </div>
@@ -3897,23 +4158,28 @@ const MODULES = {
     },
     edit(row) {
       openFormModal({
-        title: row ? 'Modifier la tâche' : 'Nouvelle tâche',
+        title: row ? 'Modifier la tâche' : 'Nouvelle tâche',   // une tache de passage suit son passage : chantier, jour et personne se changent la-bas
         values: row || {},
         fields: [
           { name: 'title', label: 'Titre', required: true, span: 2, mic: true, placeholder: 'Ex : Commander les rails R48' },
           { name: 'details', label: 'Détails', type: 'textarea', span: 2, rows: 2 },
           { name: 'priority', label: 'Priorité', type: 'select', default: 'normale', options: [['normale', 'Normal'], ['urgente', 'Urgent'], ['basse', 'Faible']] },
-          { name: 'due_date', label: 'Échéance', type: 'date' },
+          ...(row?.passage_id ? [] : [{ name: 'due_date', label: 'Échéance', type: 'date' }]),
           { name: 'category', label: 'Catégorie', type: 'select', options: [['', '-- Aucune --'], ...TODO_CATEGORIES.map(c => [c, c])] },
-          { name: 'project_id', label: 'Chantier', type: 'select', options: projectOptions('Tâche générale') },
+          ...(row?.passage_id ? [] : [{ name: 'project_id', label: 'Chantier', type: 'select', options: projectOptions('Tâche générale') }]),
           { name: 'step_id', label: 'Nature des travaux', type: 'select', span: 2, options: [['', NO_STEP]] },
-          { name: 'assigned_to', label: 'Confiée à', type: 'select', span: 2, options: memberOptions },
+          ...(row?.passage_id ? [] : [{ name: 'assigned_to', label: 'Confiée à', type: 'select', span: 2, options: memberOptions }]),
         ],
         // les natures sont celles du chantier choisi ; sans travaux sur ce chantier, le champ disparait
-        onOpen: form => { const site = form.elements.project_id, step = form.elements.step_id, fill = now => { const list = site.value ? projectSteps(site.value) : [];
+        onOpen: form => { const site = form.elements.project_id || { value: row.project_id, addEventListener() {} };
+          if (row?.passage_id) { const q = seenPassages.get(row.passage_id), box = document.createElement('div'); box.className = 'sm:col-span-2 md:col-span-2 rounded-xl bg-ink-900/50 p-3 flex flex-wrap items-center justify-between gap-3';
+            box.innerHTML = `<div class="min-w-0 text-sm"><b>${escapeHtml(q ? whoName(q) : 'Dans un passage')}</b><div class="text-slate-400">${escapeHtml([projectName(row.project_id), q ? E.daysWords(q.days, todayISO()) : ''].filter(Boolean).join(' · '))}</div></div><button type="button" class="min-h-[44px] px-4 rounded-lg bg-ink-700 hover:bg-ink-600 text-sm font-semibold">Voir le passage</button>`;
+            $('button', box).addEventListener('click', () => { form.closest('.fixed')?.remove(); openVisits({ id: row.project_id }, { then: b => b.see(row.passage_id, row.project_id), closed: touched => { if (touched && state.page === 'todos') renderPage(); } }); });
+            $('[data-bind="fields"]', form)?.prepend(box); }
+          const step = form.elements.step_id, fill = now => { const list = site.value ? projectSteps(site.value) : [];
             step.innerHTML = [...list.map(x => [x.id, x.name]), ['', NO_STEP]].map(([v, l]) => `<option value="${escapeHtml(v)}">${escapeHtml(l)}</option>`).join(''); step.value = list.some(x => x.id === now) ? now : ''; step.closest('div').hidden = !list.length; };
           fill(row?.step_id); site.addEventListener('change', () => fill(row?.project_id === site.value ? row.step_id : lsGet(`gc.v.step.${site.value}`) || projectSteps(site.value).find(x => x.percent < 100)?.id)); },
-        onSubmit: p => { if (!projectSteps(p.project_id).length && !row?.step_id) delete p.step_id; else if (p.project_id && !row) lsSet(`gc.v.step.${p.project_id}`, p.step_id || '-'); return saveRow('todos', p, row); },
+        onSubmit: p => { if (!projectSteps(row?.passage_id ? row.project_id : p.project_id).length && !row?.step_id) delete p.step_id; else if (p.project_id && !row) lsSet(`gc.v.step.${p.project_id}`, p.step_id || '-'); return saveRow('todos', p, row); },
         onDelete: row && (() => deleteRow('todos', row, row.title)),
       });
     },
@@ -4025,8 +4291,9 @@ async function openQuickPhoto(file, { projectId = null, stay = null } = {}) {
   const open = state.projects.filter(p => !['termine', 'archive'].includes(p.status));
   const list = [...(open.length ? open : state.projects)];
   if (!list.length) { notify("Aucun chantier pour l'instant : crée-en un pour y ranger tes photos.", 'info'); return; }
-  const { data: mine } = await supa.from('assignments').select('*').eq('user_id', state.user.id).eq('day', todayISO());
-  const todayId = (mine || [])[0]?.project_id, chosen = projectId || todayId;
+  // deux chantiers dans la journee : celui du matin avant 13 h, celui de l'apres-midi ensuite
+  const { data: plan } = await askPlanning(todayISO(), todayISO()), mine = E.onDay((plan || []).filter(x => x.user_id === state.user.id), todayISO()), noon = new Date().getHours() < 13 ? 'aprem' : 'matin';
+  const todayId = (mine.find(x => x.s !== noon) || mine[0])?.p.project_id, chosen = projectId || todayId;
   if (projectId && !list.some(p => p.id === projectId)) list.unshift(state.projects.find(p => p.id === projectId));
   const input = 'w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2.5 focus:outline-none focus:border-brand-500';
   const url = URL.createObjectURL(file);
@@ -4068,195 +4335,20 @@ async function openQuickPhoto(file, { projectId = null, stay = null } = {}) {
 // ============================================================
 // Le planning suit les dates des chantiers : un chantier est « prevu » un jour donne d'apres son debut et sa fin
 const inDates = E.inDates;
-const hasDates = p => !!(p.start_date || p.end_date);
 const fmtShort = iso => dateOf(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
-const projectRange = p => p.start_date ? `${fmtShort(p.start_date)}${p.end_date ? ' → ' + fmtShort(p.end_date) : ''}`
-  : (p.end_date ? `jusqu'au ${fmtShort(p.end_date)}` : 'Dates non définies');
 
+// La page entiere est un établi ouvert sur le planning : memes gestes, meme « Annuler » que sur l'accueil
 async function renderPlanning(host, force) {
-  state.week = state.week || mondayOf(todayISO());
-  const week = state.week, days = [...Array(7).keys()].map(i => addDays(week, i)), today = todayISO();
-  host.innerHTML = '<div class="spinner mx-auto my-10"></div>';
-  const [members, , res] = await Promise.all([
-    loadMembers(force), loadProjects(),
-    supa.from('assignments').select('*').gte('day', days[0]).lte('day', days[6]),
-  ]);
-  if (state.page !== 'planning' || state.week !== week) return;
-  if (res.error) { host.innerHTML = `<p class="text-sm text-rose-300">${escapeHtml(res.error.message)}</p>`; return; }
-  const rows = res.data || [], me = state.profile.id, manage = canManage();
-  const at = (u, d) => rows.find(a => a.user_id === u && a.day === d);
-  const open = state.projects.filter(p => !['termine', 'archive'].includes(p.status));
-  // Chantiers de la semaine : ceux dont les dates tombent dans la semaine, plus ceux ou quelqu'un est deja affecte
-  const planned = p => ['planifie', 'en_cours'].includes(p.status) && (hasDates(p) ? days.some(d => inDates(p, d)) : p.status === 'en_cours');
-  const weekProjects = () => state.projects.filter(p => planned(p) || rows.some(a => a.project_id === p.id))
-    .sort((a, b) => (a.start_date || '9').localeCompare(b.start_date || '9') || a.name.localeCompare(b.name));
-  const weekHtml = () => {
-    const list = weekProjects();
-    if (!list.length) return `<p class="text-sm text-slate-500 mt-3">Aucun chantier prévu cette semaine.${manage ? " Un chantier apparaît ici dès que ses dates tombent dans la semaine, ou dès que tu y mets quelqu'un." : ''}</p>`;
-    const head = `<div class="grid grid-cols-7 gap-1 mt-3 text-center text-[10px] uppercase tracking-wide text-slate-500">${days.map(d =>
-      `<div class="${d === today ? 'text-brand-400 font-bold' : ''}">${dateOf(d).toLocaleDateString('fr-FR', { weekday: 'narrow' })} ${dateOf(d).getDate()}</div>`).join('')}</div>`;
-    return head + list.map(p => {
-      const mine = rows.filter(a => a.project_id === p.id);
-      const names = [...new Set(mine.map(a => a.user_id))].map(memberName).filter(Boolean);
-      const workDays = days.slice(0, 5).filter(d => planned(p) && inDates(p, d));
-      const gaps = workDays.filter(d => !mine.some(a => a.day === d)).length;
-      const off = hasDates(p) && mine.some(a => !inDates(p, a.day));
-      const cells = days.map((d, i) => {
-        const here = mine.filter(a => a.day === d), on = planned(p) && inDates(p, d);
-        const cls = here.length ? `bg-brand-500 text-onbrand font-bold${hasDates(p) && !inDates(p, d) ? ' ring-2 ring-rose-400' : ''}`
-          : on ? (i < 5 ? 'bg-brand-500/20 text-brand-400' : 'bg-brand-500/10 text-slate-500') : 'bg-ink-900/40 text-slate-600';
-        const tip = `${fmtDay(d)} : ${here.length ? here.map(a => memberName(a.user_id)).join(', ') : on ? 'chantier prévu, personne affecté' : 'hors des dates du chantier'}`;
-        return `<div class="h-8 rounded-md flex items-center justify-center text-xs ${cls}" title="${escapeHtml(tip)}">${here.length || ''}</div>`;
-      }).join('');
-      const who = names.length
-        ? `<span class="text-slate-300">${escapeHtml(names.join(', '))}</span>${manage && gaps ? ` <span class="text-amber-400">· ${gaps} jour${gaps > 1 ? 's' : ''} sans personne</span>` : ''}`
-        : workDays.length ? `<span class="${manage ? 'text-amber-400' : 'text-slate-500'}">Personne n'est encore affecté cette semaine</span>`
-        : '<span class="text-slate-500">Pas de jour ouvré cette semaine</span>';
-      const small = 'text-xs font-medium px-3 py-1.5 rounded-lg transition';
-      return `<div class="pt-3 mt-3 border-t border-ink-700/50" data-week-project="${escapeHtml(p.id)}">
-        <div class="font-semibold truncate">${escapeHtml(p.name)}</div>
-        <div class="flex items-center justify-between gap-3 mb-2">
-          <div class="min-w-0 text-xs text-slate-500">${escapeHtml(projectRange(p))} · ${STATUS_LABELS[p.status] || ''}</div>
-          ${manage ? `<div class="flex gap-2 shrink-0">
-            <button type="button" data-do="dates" data-id="${escapeHtml(p.id)}" class="${small} bg-ink-700 hover:bg-ink-600 text-slate-200">Dates</button>
-            <button type="button" data-do="assign" data-id="${escapeHtml(p.id)}" class="${small} bg-brand-500 hover:bg-brand-400 text-onbrand font-bold">Affecter</button>
-          </div>` : ''}
-        </div>
-        <div class="grid grid-cols-7 gap-1">${cells}</div>
-        <div class="text-xs mt-2">${who}${off ? ' <span class="text-rose-400">· affecté en dehors des dates</span>' : ''}</div>
-      </div>`;
-    }).join('');
-  };
-  const people = [...members].sort((a, b) => (b.id === me) - (a.id === me) || memberName(a.id).localeCompare(memberName(b.id)));
-  const dayHead = d => { const x = dateOf(d); return `<div class="${d === today ? 'text-brand-400' : ''}"><div class="uppercase text-[10px] tracking-wide">${x.toLocaleDateString('fr-FR', { weekday: 'short' })}</div><div class="text-sm font-bold">${x.getDate()}</div></div>`; };
-  const cell = (m, d) => {
-    const a = at(m.id, d), p = a && state.projects.find(x => x.id === a.project_id);
-    if (!manage) return p ? `<span class="badge bg-emerald-900/60 text-emerald-300 max-w-[9rem] truncate">${escapeHtml(p.name)}</span>` : '<span class="text-slate-600">-</span>';
-    // Les chantiers prevus ce jour-la (d'apres leurs dates) sont proposes en premier
-    const opt = o => `<option value="${o.id}" ${a?.project_id === o.id ? 'selected' : ''}>${escapeHtml(o.name)}</option>`;
-    const due = open.filter(o => planned(o) && inDates(o, d)), rest = open.filter(o => !due.includes(o));
-    const off = !!p && hasDates(p) && !inDates(p, d);
-    return `<select data-user="${m.id}" data-day="${d}" aria-label="${escapeHtml(memberName(m.id))}, ${fmtDay(d)}" class="w-full min-w-[6.75rem] bg-ink-900 border ${off ? 'border-rose-400' : p ? 'border-brand-500/50' : 'border-ink-700'} rounded-lg text-xs py-1.5 pl-2 pr-7 focus:outline-none focus:border-brand-500"${off ? ' title="En dehors des dates du chantier"' : ''}>
-      <option value="">-</option>${due.length ? `<optgroup label="Prévus ce jour">${due.map(opt).join('')}</optgroup>` : ''}${rest.length ? `<optgroup label="${due.length ? 'Autres chantiers' : 'Chantiers'}">${rest.map(opt).join('')}</optgroup>` : ''}${p && !open.includes(p) ? opt(p) : ''}</select>`;
-  };
-  const navBtn = 'bg-ink-700 hover:bg-ink-600 text-sm font-medium px-3 py-2 rounded-lg transition';
-  const wrap = document.createElement('div');
-  wrap.className = 'space-y-6 anim-in';
-  wrap.innerHTML = `
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h2 class="text-lg font-semibold">Semaine du ${dateOf(days[0]).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })} au ${dateOf(days[6]).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}</h2>
-        <p class="text-sm text-slate-400">${manage ? 'Choisis un chantier par personne et par jour. C\'est enregistré tout de suite.' : 'Ton chantier de chaque jour, et celui de tes collègues.'}</p>
-      </div>
-      <div class="flex flex-wrap gap-2">
-        <button data-do="prev" class="${navBtn}" aria-label="Semaine précédente">←</button>
-        <button data-do="now" class="${navBtn}">Cette semaine</button>
-        <button data-do="next" class="${navBtn}" aria-label="Semaine suivante">→</button>
-        ${manage ? `<button data-do="copy" class="bg-brand-500 hover:bg-brand-400 text-onbrand text-sm font-bold px-3 py-2 rounded-lg transition">Reprendre la semaine d'avant</button>` : ''}
-      </div>
-    </div>
-    ${!manage ? `<div class="glass rounded-2xl p-6"><h2 class="text-lg font-semibold mb-4">Ma semaine</h2><div class="space-y-2">${days.map(d => { const p = state.projects.find(x => x.id === at(me, d)?.project_id); return `
-      <div class="flex items-center justify-between gap-3 p-3 rounded-lg ${d === today ? 'bg-brand-500/15 border border-brand-500/30' : 'bg-ink-900/40'}">
-        <div class="min-w-0"><div class="text-xs text-slate-500 capitalize">${fmtDay(d)}</div><div class="font-medium truncate">${p ? escapeHtml(p.name) : '<span class="text-slate-500 font-normal">Rien de prévu</span>'}</div>
-          ${p ? `<div class="text-xs text-slate-500 truncate">${escapeHtml(projectAddress(p))}</div>` : ''}</div>
-        <div class="shrink-0">${mapLink(p)}</div>
-      </div>`; }).join('')}</div></div>` : ''}
-    <div class="glass rounded-2xl p-4 md:p-6">
-      <h2 class="text-lg font-semibold">Chantiers de la semaine</h2>
-      <p class="text-sm text-slate-400">D'après les dates de chaque chantier.${manage ? ' Le chiffre indique combien de personnes y sont affectées ce jour-là.' : ''}</p>
-      <div data-bind="week">${weekHtml()}</div>
-    </div>
-    <div class="glass rounded-2xl p-4 md:p-6">
-      ${!manage ? '<h2 class="text-lg font-semibold mb-4">Toute l\'équipe</h2>' : ''}
-      <div class="overflow-x-auto"><table class="w-full text-sm">
-        <thead class="text-slate-500"><tr><th class="text-left font-medium px-2 py-2 sticky left-0 bg-ink-900 z-10">Équipe</th>${days.map(d => `<th class="px-2 py-2 font-medium text-center">${dayHead(d)}</th>`).join('')}</tr></thead>
-        <tbody class="divide-y divide-ink-700/50">${people.map(m => `<tr>
-          <td class="px-2 py-2 sticky left-0 bg-ink-900 z-10 whitespace-nowrap"><div class="font-medium">${escapeHtml(memberName(m.id))}${m.id === me ? ' <span class="text-xs text-slate-500">(toi)</span>' : ''}</div><div class="text-[11px] text-slate-500">${escapeHtml(ROLE_LABELS[m.role] || '')}</div></td>
-          ${days.map(d => `<td class="px-2 py-2 text-center ${d === today ? 'bg-brand-500/5' : ''}">${cell(m, d)}</td>`).join('')}
-        </tr>`).join('')}</tbody>
-      </table></div>
-      ${manage && !open.length ? '<p class="text-sm text-slate-500 mt-4">Crée d\'abord un chantier pour pouvoir y affecter quelqu\'un.</p>' : ''}
-    </div>`;
-
-  wrap.addEventListener('change', async e => {
-    const sel = e.target.closest('select[data-user]'); if (!sel) return;
-    const { user, day } = sel.dataset;
-    const { error } = sel.value
-      ? await supa.from('assignments').upsert({ company_id: state.company.id, project_id: sel.value, user_id: user, day,
-          created_at: new Date().toISOString(), created_by: state.user.id }, { onConflict: 'user_id,day' })   // date renouvelee : la cloche de la personne le signale
-      : await supa.from('assignments').delete().eq('user_id', user).eq('day', day);
-    if (error) { notify(error.message, 'error'); renderPage(); return; }
-    // La carte « Chantiers de la semaine » suit tout de suite
-    const i = rows.findIndex(a => a.user_id === user && a.day === day);
-    if (i >= 0) rows.splice(i, 1);
-    if (sel.value) rows.push({ company_id: state.company.id, project_id: sel.value, user_id: user, day });
-    const np = state.projects.find(x => x.id === sel.value), off = !!np && hasDates(np) && !inDates(np, day);
-    sel.classList.toggle('border-rose-400', off); sel.classList.toggle('border-brand-500/50', !!np && !off); sel.classList.toggle('border-ink-700', !np);
-    sel.title = off ? 'En dehors des dates du chantier' : '';
-    $('[data-bind="week"]', wrap).innerHTML = weekHtml();
-  });
-  wrap.addEventListener('click', async e => {
-    const b = e.target.closest('[data-do]'); if (!b) return;
-    const go = w => { state.week = w; renderPage(); };
-    if (b.dataset.do === 'prev') return go(addDays(week, -7));
-    if (b.dataset.do === 'next') return go(addDays(week, 7));
-    if (b.dataset.do === 'now')  return go(mondayOf(todayISO()));
-    if (b.dataset.do === 'dates' || b.dataset.do === 'assign') {
-      const p = state.projects.find(x => x.id === b.dataset.id);
-      if (p) (b.dataset.do === 'dates' ? openProjectModal : openAssign)(p);
-      return;
-    }
-    if (b.dataset.do === 'copy') {
-      b.disabled = true;
-      const { data: prev, error } = await supa.from('assignments').select('*').gte('day', addDays(week, -7)).lte('day', addDays(week, -1));
-      if (error) { notify(error.message, 'error'); b.disabled = false; return; }
-      const add = (prev || []).filter(a => open.some(p => p.id === a.project_id) && members.some(m => m.id === a.user_id) && !at(a.user_id, addDays(a.day, 7)))
-        .map(a => ({ company_id: a.company_id, project_id: a.project_id, user_id: a.user_id, day: addDays(a.day, 7) }));
-      if (!add.length) { notify("Rien à reprendre : la semaine d'avant est vide, ou celle-ci est déjà remplie.", 'info'); b.disabled = false; return; }
-      const ins = await supa.from('assignments').insert(add);
-      if (ins.error) { notify(ins.error.message, 'error'); b.disabled = false; return; }
-      notify(`${add.length} affectation${add.length > 1 ? 's' : ''} reprise${add.length > 1 ? 's' : ''}`, 'success');
-      renderPage();
-    }
-  });
-  // Mettre d'un coup plusieurs personnes sur un chantier, pour ses jours ouvres de la semaine
-  function openAssign(p) {
-    const target = days.slice(0, 5).filter(d => inDates(p, d));
-    if (!target.length) { notify(`« ${p.name} » n'a pas de jour ouvré cette semaine (${projectRange(p)}). Change de semaine ou modifie ses dates.`, 'info'); return; }
-    const label = target.length === 1 ? `le ${fmtDay(target[0])}` : `du ${fmtDay(target[0])} au ${fmtDay(target[target.length - 1])}`;
-    const el = openSheet('Qui y va cette semaine ?', `
-      <p class="text-sm text-slate-400 px-2 mb-2"><b class="text-slate-200">${escapeHtml(p.name)}</b> · ${label}. Les jours déjà pris par un autre chantier ne sont pas touchés.</p>
-      <div>${people.map(m => {
-        const here = rows.filter(a => a.user_id === m.id && a.project_id === p.id).length;
-        const busy = target.filter(d => { const a = at(m.id, d); return a && a.project_id !== p.id; }).length;
-        return `<label class="sheet-row cursor-pointer"><input type="checkbox" value="${escapeHtml(m.id)}" ${here ? 'checked' : ''} class="w-5 h-5 rounded bg-ink-900 border-ink-700 text-brand-500">
-          <span class="min-w-0 truncate">${escapeHtml(memberName(m.id))}</span>
-          <span class="ml-auto shrink-0 text-xs font-normal text-slate-500">${[here ? `${here} j ici` : '', busy ? `${busy} j ailleurs` : ''].filter(Boolean).join(' · ')}</span></label>`;
-      }).join('')}</div>
-      <button type="button" data-do="save" class="mt-3 w-full bg-brand-500 hover:bg-brand-400 text-onbrand font-bold py-3 rounded-xl transition">Enregistrer</button>`);
-    const btn = $('[data-do="save"]', el);
-    btn.addEventListener('click', async () => {
-      btn.disabled = true;
-      const add = [], drop = [];
-      $$('input[type=checkbox]', el).forEach(c => {
-        if (c.checked) target.filter(d => !at(c.value, d)).forEach(d => add.push({ company_id: state.company.id, project_id: p.id, user_id: c.value, day: d }));
-        else if (rows.some(a => a.user_id === c.value && a.project_id === p.id)) drop.push(c.value);
-      });
-      for (const u of drop) {
-        const { error } = await supa.from('assignments').delete().eq('project_id', p.id).eq('user_id', u).gte('day', days[0]).lte('day', days[6]);
-        if (error) { notify(error.message, 'error'); btn.disabled = false; return; }
-      }
-      if (add.length) {
-        const { error } = await supa.from('assignments').insert(add);
-        if (error) { notify(error.message, 'error'); btn.disabled = false; return; }
-      }
-      el.remove();
-      notify(add.length || drop.length ? 'Planning mis à jour' : 'Rien à changer', add.length || drop.length ? 'success' : 'info');
-      renderPage();
-    });
-  }
-  host.innerHTML = '';
-  host.appendChild(wrap);
+  const turn = ++renderTurn, today = todayISO(), day = state.planDay || today, monday = mondayOf(day);
+  state.planDay = null;
+  host.innerHTML = '<div class="etabli flat in-page"><div class="spinner mx-auto my-10"></div></div>';
+  const h = { passages: [], plan: [], at: 0, from: addDays(monday, -7), to: addDays(monday, 28) };
+  await readHome(h, force, false);
+  if (state.page !== 'planning' || turn !== renderTurn) return;
+  let bench = null;
+  const api = { get at() { return h.at; }, busy: () => bench.busy(), patch() {}, async refresh() { await readHome(h, true, false); if (home === api) bench.repaint(); }, close() { bench.close(); } };
+  bench = openBench($('.etabli', host), h, null, { patch() {}, gone: () => {}, refresh: () => readHome(h, true, false) }, { name: 'board', day, mode: lsGet('gc.plan.mode') === 'semaine' ? 'semaine' : 'jour' });
+  home = api;
 }
 
 async function openNotesModal(project) {
@@ -4929,7 +5021,7 @@ async function logout() {
 // Plus rien de la personne precedente en memoire
 function wipe() {
   home?.close(); home = null; renderTurn++;
-  rewards = null; rewardsLoading = null; clearTimeout(settleTimer); notifs = [];
+  rewards = null; rewardsLoading = null; clearTimeout(settleTimer); notifs = []; pulse = null; behind = false; seenPassages.clear();
   state.user = state.profile = state.company = null; state.plan = null; state.sponsor = null;
   state.projects = [];
   Object.keys(cache).forEach(k => cache[k] = null);

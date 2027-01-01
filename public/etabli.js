@@ -149,46 +149,222 @@ export const MAX_STEPS = 12;
 export const inDates = (p, d) => (!p.start_date || d >= p.start_date) && (!p.end_date || d <= p.end_date);
 const isOpen = p => ['planifie', 'en_cours'].includes(p.status);
 
-// Qui n'a pas de chantier le jour visé, et ce qu'on peut recopier du dernier jour travaillé
-export function teamPlan({ members, projects, assignments, today, hour }) {
+// ---------- Passages : qui vient, où, quels jours, pour quoi ----------
+// Un passage a la forme rendue par la base : { id, rev, project_id, user_id ou contractor_id, state, name, trade, days: [{ d, s }] }
+// s = 'jour' (toute la journée), 'matin' ou 'aprem'.
+export const SLOTS = { jour: '', matin: 'le matin', aprem: "l'après-midi" };
+const slotOf = x => x.s || x.slot || 'jour', otherHalf = x => x === 'matin' ? 'aprem' : 'matin', slotRank = { matin: 0, jour: 1, aprem: 2 };
+export const clash = (a, b) => a === 'jour' || b === 'jour' || a === b;
+const byDay = (a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0;
+export const lastDay = p => p.days.reduce((m, x) => x.d > m ? x.d : m, '');
+export const isHere = (p, d) => p.days.some(x => x.d === d);
+export const samePerson = (a, b) => a.user_id ? a.user_id === b.user_id : !!a.contractor_id && a.contractor_id === b.contractor_id;
+// Une ligne par jour, du matin à l'après-midi
+export const planRows = passages => passages.flatMap(p => p.days.map(x => ({ passage_id: p.id, project_id: p.project_id, user_id: p.user_id || null, contractor_id: p.contractor_id || null, day: x.d, slot: slotOf(x) })))
+  .sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : slotRank[a.slot] - slotRank[b.slot]);
+export const onDay = (passages, d) => passages.flatMap(p => p.days.filter(x => x.d === d).map(x => ({ p, s: slotOf(x) }))).sort((a, b) => slotRank[a.s] - slotRank[b.s]);
+// À faire aujourd'hui : échéance du jour, ou son passage est là aujourd'hui
+export const todayTask = (t, passages, today) => !t.done && (t.due_date === today || (!!t.passage_id && passages.some(p => p.id === t.passage_id && isHere(p, today))));
+// « lun. 12 au mer. 14 janvier », « demain, le matin », « date à fixer »
+export function daysWords(days, today) {
+  if (!days.length) return 'date à fixer';
+  const sorted = [...days].sort(byDay), half = x => SLOTS[slotOf(x)], groups = [];
+  if (sorted.length === 1) return dayWord(sorted[0].d, today) + (half(sorted[0]) ? `, ${half(sorted[0])}` : '');
+  sorted.forEach(x => { const g = groups[groups.length - 1], last = g && g[g.length - 1];
+    if (g && slotOf(last) === slotOf(x) && (shift(last.d, 1) === x.d || (isOff(shift(last.d, 1)) && nextWorkday(last.d) === x.d))) g.push(x); else groups.push([x]); });
+  const name = (d, month) => say(d, { weekday: 'short', day: 'numeric', ...(month ? { month: 'long' } : {}) });
+  return groups.map((g, i) => { const a = g[0].d, b = g[g.length - 1].d, next = groups[i + 1]?.[0].d, month = !next || next.slice(0, 7) !== b.slice(0, 7);
+    return (a === b ? name(b, month) : `${name(a, a.slice(0, 7) !== b.slice(0, 7))} au ${name(b, month)}`) + (half(g[0]) ? ` ${half(g[0])}` : ''); }).join(', ');
+}
+// Un intervenant à relancer : il a dit qu'il a fini, ou ses jours sont passés (le dernier jour compte à partir de 14 h)
+export const toCheck = (p, today, hour) => !!p.contractor_id && (p.state === 'fini' || (p.state === 'prevu' && p.days.length > 0 && (lastDay(p) < today || (lastDay(p) === today && hour >= EVENING))));
+// La tâche écrite toute seule quand un intervenant vient sans rien de noté, et la partie du chantier où elle va
+const TRADE_NAMES = [[/elec/, 'Électricité'], [/plomb/, 'Plomberie'], [/peint/, 'Peinture'], [/carrel|parquet|solier/, 'Sols'], [/macon/, 'Gros œuvre'], [/demol/, 'Démolition'], [/plaqu|platr|placo/, 'Cloisons'], [/chauff/, 'Chauffage'], [/menuis/, 'Menuiserie'], [/couvr/, 'Couverture']];
+export const tradeWork = trade => TRADE_NAMES.find(([re]) => re.test(plain(trade)))?.[1] || cap(String(trade || '').trim());
+const autoTitle = p => tradeWork(p.trade) || 'Intervention';
+const isAuto = (t, p) => !!p.contractor_id && !t.done && !t.details && (t.title === autoTitle(p) || t.title.startsWith(`${autoTitle(p)}, `) && / passage$/.test(t.title));
+
+// Le brouillon d'un geste : on y change des passages, puis il rend l'envoi ({ items }), l'état d'après et de quoi tout remettre (undo).
+const newId = () => crypto.randomUUID();
+function draft(passages, todos) {
+  const map = new Map(), tasksOf = p => todos.filter(t => t.passage_id === p.id);
+  const edit = p => { if (!map.has(p.id)) map.set(p.id, { p, days: p.days.map(x => ({ d: x.d, s: slotOf(x) })), take: [], free: [], add: [], drop: [], fresh: false, gone: false }); return map.get(p.id); };
+  const fresh = (who, project_id, more = {}) => { const p = { id: newId(), rev: null, project_id, user_id: who.user_id || null, contractor_id: who.contractor_id || null, name: who.name, trade: who.trade, state: 'prevu', days: [] };
+    map.set(p.id, { p, days: [], take: [], free: [], add: [], drop: [], fresh: true, gone: false, ...more }); return map.get(p.id); };
+  const open = c => [...tasksOf(c.p).filter(t => !t.done && !c.free.includes(t.id) && !c.drop.includes(t.id)), ...c.take.map(id => todos.find(t => t.id === id)).filter(t => t && !t.done), ...c.add];
+  const daysOf = p => map.get(p.id)?.gone ? [] : map.get(p.id)?.days || p.days;
+  const all = () => [...passages.filter(p => !map.get(p.id)?.gone).map(p => ({ ...p, days: daysOf(p) })), ...[...map.values()].filter(c => c.fresh && !c.gone).map(c => ({ ...c.p, days: c.days }))];
+  const give = (c, ids) => ids.forEach(id => { const t = todos.find(x => x.id === id); if (!t || t.passage_id === c.p.id || c.take.includes(id)) return;
+    const from = t.passage_id && passages.find(p => p.id === t.passage_id); if (from) { const o = edit(from); if (!o.free.includes(id)) o.free.push(id); }
+    c.take.push(id); });
+  function end() {
+    // un passage de l'équipe qui n'a plus ni jour ni tâche à faire n'existe plus
+    map.forEach(c => { if (!c.gone && !c.fresh && c.p.user_id && !c.days.length && !open(c).length) c.gone = true; });
+    const list = [...map.values()].filter(c => !(c.fresh && c.gone)), who = p => p.user_id ? { user_id: p.user_id } : { contractor_id: p.contractor_id }, T = id => todos.find(t => t.id === id);
+    const days = l => [...l].sort(byDay).map(x => ({ d: x.d, s: slotOf(x) })), again = id => { const t = T(id); return { id, title: t.title, step_id: t.step_id || null }; };
+    const items = list.map(c => ({ id: c.p.id, seen: c.fresh ? null : c.p.rev, ...(c.gone ? { gone: true } : { project_id: c.p.project_id, ...who(c.p), days: days(c.days) }), ...(c.state ? { state: c.state } : {}),
+      take: c.take, free: c.free.map(id => ({ id })), add: c.add, drop: c.drop.map(id => ({ id, at: T(id).updated_at })) }));
+    // `res` : la réponse de la base, avec les nouveaux numéros
+    const undo = res => { const rev = id => res.items.find(x => x.id === id)?.rev ?? null, own = id => T(id).passage_id ? { id } : { id, assigned_to: T(id).assigned_to || null }, steps = res.steps || [];
+      return list.map(c => c.fresh ? { id: c.p.id, seen: rev(c.p.id), gone: true, free: c.take.map(own), drop: c.add.map(t => ({ id: t.id, at: res.at })), unstep: steps, unline: (res.lines || []).includes(c.p.id) }
+        : { id: c.p.id, seen: c.gone ? null : rev(c.p.id), project_id: c.p.project_id, ...who(c.p), days: days(c.p.days), take: c.gone ? tasksOf(c.p).map(t => t.id).filter(id => !c.drop.includes(id)) : c.free, free: c.gone ? [] : c.take.map(own),
+          add: c.drop.map(again), drop: c.gone ? [] : c.add.map(t => ({ id: t.id, at: res.at })), unstep: steps, ...(c.p.contractor_id ? { state: c.p.state } : {}) }); };
+    return { items, undo, after: all(), touched: list.filter(c => !c.gone).map(c => ({ ...c.p, days: days(c.days), fresh: c.fresh })) };
+  }
+  return { edit, fresh, open, all, give, end };
+}
+// Placer. rows = [{ user_id ou contractor_id, project_id, d, s }] ; who = { name, trade, active } pour un intervenant.
+// Sans `mode`, rend { busy } si quelqu'un de l'équipe est déjà pris ailleurs. mode : 'move' (on l'enlève de là-bas), 'keep' (seulement ce qui est libre), 'share' (matin là-bas, après-midi ici).
+export function place({ passages, todos = [], rows, who = {}, take = [], add = [], mode = '', dr = draft(passages, todos) }) {
+  const busy = [], sorted = [...rows].sort((a, b) => !a.d ? 0 : byDay(a, b)); let first = null, done = 0;
+  for (const r of sorted) {
+    let want = r.s || 'jour';
+    if (r.d && r.user_id) {
+      const others = dr.all().filter(p => p.user_id === r.user_id && p.project_id !== r.project_id).flatMap(p => p.days.filter(x => x.d === r.d).map(x => ({ p, s: slotOf(x) }))), hit = others.filter(o => clash(o.s, want));
+      if (hit.length && !mode) { hit.forEach(o => busy.push({ user_id: r.user_id, d: r.d, s: o.s, want, project_id: o.p.project_id, passage_id: o.p.id })); continue; }
+      if (hit.length && mode !== 'move') {
+        const all = hit.some(o => o.s === 'jour') || hit.length > 1;
+        if (!all) { if (want !== 'jour') continue; want = otherHalf(hit[0].s); }                            // une moitié est libre
+        else if (mode === 'share' && hit.length === 1) { const c = dr.edit(hit[0].p), x = c.days.find(y => y.d === r.d); want = want === 'jour' ? 'aprem' : want; x.s = otherHalf(want); }
+        else continue;
+      } else hit.forEach(o => { const c = dr.edit(o.p), x = c.days.find(y => y.d === r.d); if (o.s === 'jour' && want !== 'jour') x.s = otherHalf(want); else c.days = c.days.filter(y => y !== x); });
+    }
+    const near = p => !p.days.length ? 4 : !r.d ? 0 : Math.min(...p.days.map(x => Math.abs(Math.round((dateOf(x.d) - dateOf(r.d)) / 864e5))));
+    const same = dr.all().filter(p => samePerson(p, r) && p.project_id === r.project_id && (r.user_id ? true : p.state === 'prevu'));
+    const join = same.map(p => ({ p, n: near(p) })).filter(x => x.n <= 4).sort((a, b) => a.n - b.n)[0]?.p;
+    const c = join ? dr.edit(join) : dr.fresh({ name: r.name ?? who.name, trade: r.trade ?? who.trade, user_id: r.user_id, contractor_id: r.contractor_id }, r.project_id);
+    if (r.d) { const x = c.days.find(y => y.d === r.d); if (!x) c.days.push({ d: r.d, s: want }); else if (x.s !== want) x.s = 'jour'; }
+    first ||= c; done++;
+  }
+  if (busy.length) return { busy };
+  if (!first) return { items: [], done: 0 };
+  dr.give(first, take); first.add.push(...add.map(t => ({ id: t.id || newId(), title: t.title, step_id: t.step_id || null, ...(t.step_name ? { step_name: t.step_name } : {}) })));
+  const out = dr.end();
+  // un intervenant qui vient pour la première fois sans tâche : une tâche au nom de son métier
+  out.items.forEach((it, i) => { const c = out.touched.find(p => p.id === it.id); if (!c?.fresh || !c.contractor_id || it.take.length || it.add.length) return;
+    const n = passages.filter(p => samePerson(p, c) && p.project_id === c.project_id).length + 1, step = tradeWork(c.trade); it.add.push({ id: newId(), title: autoTitle(c) + (n > 1 ? `, ${n}e passage` : ''), step_id: null, ...(step ? { step_name: step } : {}) }); });
+  return { ...out, done };
+}
+// Changer les jours ou les tâches d'un passage. want = { days, take, free, add, drop, state }
+export function change({ passages, todos = [], p, want = {}, mode = '', other = null }) {
+  const dr = draft(passages, todos), c = dr.edit(p);
+  if (want.days) {
+    const kept = want.days.filter(x => p.days.some(y => y.d === x.d && slotOf(y) === slotOf(x))), more = want.days.filter(x => !kept.includes(x)), busy = [];
+    c.days = kept.map(x => ({ d: x.d, s: slotOf(x) }));
+    if (p.user_id) more.forEach(x => dr.all().filter(q => q.user_id === p.user_id && q.id !== p.id).forEach(q => q.days.filter(y => y.d === x.d && clash(slotOf(y), slotOf(x))).forEach(y => {
+      if (mode !== 'move') return busy.push({ user_id: p.user_id, d: x.d, s: slotOf(y), want: slotOf(x), project_id: q.project_id, passage_id: q.id });
+      const o = dr.edit(q), z = o.days.find(k => k.d === x.d); if (slotOf(z) === 'jour' && slotOf(x) !== 'jour') z.s = otherHalf(slotOf(x)); else o.days = o.days.filter(k => k !== z); })));
+    if (busy.length) return { busy };
+    c.days.push(...more.map(x => ({ d: x.d, s: slotOf(x) })));
+  }
+  c.free.push(...(want.free || [])); c.drop.push(...(want.drop || [])); c.add.push(...(want.add || []).map(t => ({ step_id: null, ...t, id: t.id || newId() }))); dr.give(c, want.take || []);
+  if (want.state) c.state = want.state;
+  if (want.gone) c.gone = true;
+  other?.(dr, c);
+  return dr.end();
+}
+export const removeDay = ({ passages, todos, p, d }) => change({ passages, todos, p, want: { days: p.days.filter(x => x.d !== d) } });
+// Retirer les jours à venir ; ce qui est passé reste. `from` = premier jour enlevé
+const cut = (dr, c, todos, from) => { const p = c.p, past = p.days.filter(x => x.d < from), mine = todos.filter(t => t.passage_id === p.id && !t.done);
+  if (!past.length) { c.gone = true; c.drop.push(...mine.filter(t => isAuto(t, p)).map(t => t.id)); } else { c.days = past.map(x => ({ d: x.d, s: slotOf(x) })); if (p.user_id) c.free.push(...mine.map(t => t.id)); } };
+export const dropFuture = ({ passages, todos = [], p, from }) => change({ passages, todos, p, other: (dr, c) => cut(dr, c, todos, from) });
+// Quelqu'un de l'équipe reprend les jours à venir et les tâches qui restent
+export function replaceBy({ passages, todos = [], p, user_id, from }) {
+  const dr = draft(passages, todos), days = p.days.filter(x => x.d >= from), left = todos.filter(t => t.passage_id === p.id && !t.done).map(t => t.id);
+  cut(dr, dr.edit(p), todos, from);
+  return place({ passages, todos, dr, take: left, rows: (days.length ? days : [{}]).map(x => ({ user_id, project_id: p.project_id, d: x.d, s: x.d ? slotOf(x) : 'jour' })) });
+}
+
+// Enlever quelqu'un d'une journée, où qu'il soit
+export function clearDay({ passages, todos = [], user_id, d }) { const dr = draft(passages, todos); passages.filter(p => p.user_id === user_id && isHere(p, d)).forEach(p => { const c = dr.edit(p); c.days = c.days.filter(x => x.d !== d); }); return dr.end(); }
+// Un chantier se termine : ce qui était encore prévu s'en va
+export function clearSite({ passages, todos = [], site, from }) { const dr = draft(passages, todos), list = passages.filter(p => p.project_id === site && p.days.some(x => x.d >= from)); list.forEach(p => cut(dr, dr.edit(p), todos, from)); return { ...dr.end(), count: new Set(list.flatMap(p => p.days.filter(x => x.d >= from).map(x => x.d))).size }; }
+// Un intervenant doit revenir, on ne sait pas quand. `days` : les jours où il est vraiment venu ; ce qui reste passe dans un passage « date à fixer »
+export function unsure({ passages, todos = [], p, days }) {
+  if (!days.length) return change({ passages, todos, p, want: { days: [], state: 'prevu' } });
+  const dr = draft(passages, todos), c = dr.edit(p), n = dr.fresh(p, p.project_id), left = dr.open(c).map(t => t.id); c.days = days.map(x => ({ d: x.d, s: slotOf(x) })); c.state = 'verifie';
+  if (left.length) dr.give(n, left); else { const k = passages.filter(x => samePerson(x, p) && x.project_id === p.project_id).length + 1, step = tradeWork(p.trade); n.add.push({ id: newId(), title: `${autoTitle(p)}, ${k}e passage`, step_id: null, ...(step ? { step_name: step } : {}) }); }
+  return dr.end();
+}
+// Le premier jour qu'on peut encore changer : aujourd'hui avant 14 h, demain ensuite
+export const fromDay = (today, hour) => hour < EVENING ? today : shift(today, 1);
+
+// ---------- Décaler ----------
+// gap = { week: n } garde le jour de la semaine ; { work: n } compte en jours travaillés
+export function gapBetween(a, b) {
+  const n = Math.round((dateOf(b) - dateOf(a)) / 864e5); if (n % 7 === 0) return { week: n / 7 };
+  let k = 0, d = a; while (d !== b) { d = shift(d, Math.sign(n)); if (!isOff(d)) k += Math.sign(n); } return { work: k || Math.sign(n) };
+}
+const walk = (d, n) => { while (n) { d = shift(d, Math.sign(n)); if (!isOff(d)) n -= Math.sign(n); } return d; };
+export function slide(days, from, gap, min = from) {
+  const out = days.filter(x => x.d < from).map(x => ({ d: x.d, s: slotOf(x) })), moved = days.filter(x => x.d >= from).sort(byDay);
+  moved.forEach(x => { let d = gap.week != null ? shift(x.d, gap.week * 7) : walk(x.d, gap.work); const wasOff = isOff(x.d) && gap.week != null;
+    while (d < min || (isOff(d) && !wasOff) || out.some(y => y.d === d)) d = nextWorkday(d); out.push({ d, s: slotOf(x) }); });
+  return out.sort(byDay);
+}
+// Tout un chantier. `pick` : les passages choisis. Rend une ligne par passage ({ p, days, hit }) et l'envoi pour ceux qui peuvent bouger ;
+// un passage gêné (déjà pris ailleurs) ne bouge pas.
+export function shiftSite({ passages, todos = [], site, from, gap, pick = null }) {
+  const rows = passages.filter(p => p.project_id === site && p.days.some(x => x.d >= from)).map(p => ({ p, days: slide(p.days, from, gap), hit: null })), on = r => !r.hit && (!pick || pick.has(r.p.id));
+  const look = r => { if (!r.p.user_id) return null; const now = passages.map(q => ({ q, days: rows.find(x => x.p === q && x !== r && on(x))?.days || q.days }));
+    for (const { q, days } of now) if (q !== r.p && q.user_id === r.p.user_id) for (const x of r.days) { const y = days.find(z => z.d === x.d && clash(slotOf(z), x.s)); if (y) return { d: x.d, project_id: q.project_id }; } return null; };
+  for (let again = true; again;) { again = false; for (const r of rows) if (!r.hit) { const hit = look(r); if (hit) { r.hit = hit; again = true; } } }
+  const dr = draft(passages, todos); rows.filter(on).forEach(r => { dr.edit(r.p).days = r.days; });
+  return { rows, ...dr.end() };
+}
+// La semaine d'avant, pour l'équipe seulement : quelqu'un qui a déjà quelque chose ce jour-là n'est pas touché
+export function copyWeek({ passages, todos = [], members, projects, monday, today }) {
+  const old = planRows(passages).filter(r => r.user_id && r.day >= shift(monday, -7) && r.day < monday), busy = (u, d) => passages.some(p => p.user_id === u && isHere(p, d));
+  const rows = old.map(r => ({ user_id: r.user_id, project_id: r.project_id, d: shift(r.day, 7), s: r.slot })).filter(r => r.d >= today && !isOff(r.d) && !busy(r.user_id, r.d)
+    && members.some(m => m.id === r.user_id && m.status === 'active') && projects.some(p => p.id === r.project_id && isOpen(p)));
+  return { ...place({ passages, todos, rows, mode: 'keep' }), people: new Set(rows.map(r => r.user_id)).size };
+}
+
+// Qui n'a pas de chantier le jour visé, et ce qu'on peut recopier du dernier jour travaillé. `off` : noté absent ce jour-là
+export function teamPlan({ members, projects, assignments, today, hour, off = () => false }) {
   if (isOff(today)) return null;
-  const target = hour < EVENING ? today : nextWorkday(today), from = shift(today, -14);
+  const target = hour < EVENING ? today : nextWorkday(today), from = shift(today, -14), rows = assignments.filter(a => a.user_id);
   const active = members.filter(m => m.status === 'active');
-  const has = (id, d) => assignments.find(a => a.user_id === id && a.day === d);
-  const missing = active.filter(m => !has(m.id, target) && assignments.some(a => a.user_id === m.id && a.day >= from && a.day < target));
+  const has = (id, d) => rows.filter(a => a.user_id === id && a.day === d);
+  const missing = active.filter(m => !has(m.id, target).length && !off(m.id, target) && rows.some(a => a.user_id === m.id && a.day >= from && a.day < target));
   if (!missing.length) return null;
   let source = null;
-  for (let n = 1; n <= 7 && !source; n++) { const d = shift(target, -n); if (missing.some(m => has(m.id, d))) source = d; }
-  const rows = [], skipped = [];
+  for (let n = 1; n <= 7 && !source; n++) { const d = shift(target, -n); if (missing.some(m => has(m.id, d).length)) source = d; }
+  const out = [], skipped = [];
   missing.forEach(m => {
-    const a = source && has(m.id, source), p = a && projects.find(x => x.id === a.project_id);
-    if (!a) return skipped.push({ id: m.id, why: 'nothing' });
-    if (!p || !isOpen(p)) return skipped.push({ id: m.id, why: 'over' });
-    // un chantier en retard sur sa date continue : si la personne y était déjà après la fin prévue, on recopie
-    if (p.end_date && target > p.end_date && source <= p.end_date) return skipped.push({ id: m.id, why: 'late', end: p.end_date });
-    if (p.start_date && target < p.start_date) return skipped.push({ id: m.id, why: 'early' });
-    rows.push({ user_id: m.id, project_id: p.id });
+    const then = source ? has(m.id, source) : []; let why = then.length ? '' : 'nothing', end = null, n = 0;
+    then.forEach(a => {
+      const p = projects.find(x => x.id === a.project_id);
+      if (!p || !isOpen(p)) { why ||= 'over'; return; }
+      // un chantier en retard sur sa date continue : si la personne y était déjà après la fin prévue, on recopie
+      if (p.end_date && target > p.end_date && source <= p.end_date) { why ||= 'late'; end = p.end_date; return; }
+      if (p.start_date && target < p.start_date) { why ||= 'early'; return; }
+      out.push({ user_id: m.id, project_id: p.id, s: slotOf(a) }); n++;
+    });
+    if (!n) skipped.push({ id: m.id, why, ...(end ? { end } : {}) });
   });
-  return { target, source, missing: missing.map(m => m.id), rows, skipped };
+  return { target, source, missing: missing.map(m => m.id), rows: out, skipped };
 }
-// Ce que déplacer quelqu'un entraîne, écrit avant de le faire
-export function moveEffects({ projects, assignments, userId, to, day, today }) {
-  const out = [], old = assignments.find(a => a.user_id === userId && a.day === day), from = old && projects.find(p => p.id === old.project_id), dest = projects.find(p => p.id === to);
-  if (from && from.id !== to && isOpen(from) && inDates(from, day) && !assignments.some(a => a.day === day && a.project_id === from.id && a.user_id !== userId))
-    out.push(`${from.name} n'aura plus personne ${dayWord(day, today)}.`);
-  if (dest?.start_date && day < dest.start_date) out.push(`${dest.name} commence le ${dayMonth(dest.start_date, today)}.`);
-  if (dest?.end_date && day > dest.end_date) out.push(`${dest.name} devait finir le ${dayMonth(dest.end_date, today)}.`);
+// Ce qu'un changement entraîne, écrit avant de le faire : un chantier qui se retrouve sans personne, ou un jour hors de ses dates
+export function effects({ before, after, projects, today, dest = null, days = [] }) {
+  const out = [], rows = planRows(before), now = planRows(after), alone = new Map();
+  rows.filter(r => r.day >= today && !now.some(x => x.day === r.day && x.project_id === r.project_id)).forEach(r => { const p = projects.find(x => x.id === r.project_id);
+    if (p && isOpen(p) && inDates(p, r.day) && p.id !== dest) { const l = alone.get(p.name) || []; if (!l.includes(r.day)) l.push(r.day); alone.set(p.name, l); } });
+  alone.forEach((l, name) => out.push(l.length > 2 ? `${name} n'aura plus personne ${l.length} jours.` : `${name} n'aura plus personne ${list(l.map(d => dayWord(d, today)))}.`));
+  const p = dest && projects.find(x => x.id === dest);
+  if (p?.start_date && days.some(d => d < p.start_date)) out.push(`${p.name} commence le ${dayMonth(p.start_date, today)}.`);
+  if (p?.end_date && days.some(d => d > p.end_date)) out.push(`${p.name} ${p.end_date < today ? 'devait' : 'doit'} finir le ${dayMonth(p.end_date, today)}.`);
   return out;
 }
 
 // ---------- La file : une seule chose à la fois, toujours dans le même ordre ----------
-// data : { todos, materials, messages (non lus), members, projects, assignments, failed: Set, later: {clé: jour}, split: Set }
+// data : { todos, materials, messages (non lus), members, projects, passages, assignments (les passages, une ligne par jour), failed: Set, later: {clé: jour}, split: Set }
 // `later` : « Plus tard » par carte, et article par article pour les commandes ; `hold:` = cachée jusqu'à demain sans avoir été mise de côté.
 // Rend toutes les cartes, dans l'ordre ; c'est l'écran qui s'arrête à cinq par passage.
 const sameShop = t => String(t || '').trim().toLowerCase().replace(/\s+/g, ' ');
 export function buildQueue(data, { today, hour }, role) {
   if (!['admin', 'chef'].includes(role)) return [];
-  const { todos = [], materials = [], messages = [], projects = [], failed = new Set(), later = {}, split = new Set() } = data, out = [];
+  const { todos = [], materials = [], messages = [], projects = [], passages = [], failed = new Set(), later = {}, split = new Set() } = data, out = [];
   const oops = (table, b) => out.push({ key: `err:${table}`, kind: 'error', table, b });
   const open = projects.filter(isOpen);
 
@@ -199,7 +375,11 @@ export function buildQueue(data, { today, hour }, role) {
 
   // 1. l'équipe à placer
   if (failed.has('assignments') || failed.has('members')) oops(failed.has('assignments') ? 'assignments' : 'members', 'planning');
-  else if (!failed.has('projects')) { const plan = teamPlan({ ...data, members: data.members || [], projects, assignments: data.assignments || [], today, hour }); if (plan) out.push({ key: `team:${plan.target}`, kind: 'team', b: 'planning', plan }); }
+  else if (!failed.has('projects')) { const plan = teamPlan({ ...data, members: data.members || [], projects, assignments: data.assignments || [], today, hour, off: (id, d) => !!later[`off:${id}:${d}`] }); if (plan) out.push({ key: `team:${plan.target}`, kind: 'team', b: 'planning', plan }); }
+
+  // 1 bis. les intervenants dont les jours sont passés, ou qui ont dit avoir fini : c'est bon ?
+  const check = failed.has('assignments') || failed.has('projects') ? [] : passages.filter(p => toCheck(p, today, hour) && projects.some(x => x.id === p.project_id && isOpen(x))).sort((a, b) => lastDay(a) < lastDay(b) ? -1 : 1);
+  check.forEach(p => out.push({ key: `passage:${p.id}`, kind: 'passage', b: `site:${p.project_id}`, id: p.id }));
 
   // 2. le matériel à commander, 3. ce qui devrait être arrivé
   if (failed.has('materials')) oops('materials', 'materials');
@@ -217,7 +397,7 @@ export function buildQueue(data, { today, hour }, role) {
 
   // 4. les tâches en retard, 5. celles du jour (à 7 h, personne ne peut encore les cocher)
   if (failed.has('todos')) oops('todos', 'todos');
-  else sortTodos(todos.filter(t => !t.done && t.due_date && (t.due_date < today || (t.due_date === today && hour >= EVENING))))
+  else sortTodos(todos.filter(t => !t.done && !check.some(p => p.id === t.passage_id) && t.due_date && (t.due_date < today || (t.due_date === today && hour >= EVENING))))
     .forEach(t => out.push({ key: `todo:${t.id}`, kind: 'todo', b: 'todos', id: t.id, late: t.due_date < today }));
 
   // 6. les messages, du plus ancien au plus récent

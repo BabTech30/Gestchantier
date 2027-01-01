@@ -148,6 +148,85 @@ function progressRpc(fn, a) {
   else { const low = a.p_percent < s.percent; Object.assign(s, { percent:a.p_percent, set_at:a.p_at || now, set_by:uid }); db.todos.forEach(t => { if (t.pushed_step === s.id && !t.done) t.pushed_step = null; }); refreshProgress(p.id, low); }
   return out({ step:id, percent:a.p_percent, was_at });
 }
+// ---------- Passages : memes regles que sql/025 ----------
+// fake.passages = 1 : un compagnon sur deux chantiers le meme jour, et des passages d'intervenants
+db.passages = []; db.company_pulse = [{ company_id:C, n:1 }];
+let rev = 10; const sends = new Map(), daysOf = id => db.assignments.filter(a => a.passage_id === id).sort((a, b) => a.day.localeCompare(b.day)), least = (a, b) => [a, b].filter(Boolean).sort()[0] || null, lastOf = id => daysOf(id).at(-1)?.day || null;
+const pulse = () => { db.company_pulse[0].n++; }, manages = () => ['admin', 'chef'].includes(ROLE);
+window.__pulse = pulse;
+// Les lignes a plat des tests et de la demo : regroupees par personne et par chantier, comme la reprise des donnees existantes
+function adopt() { [...db.assignments].sort((a, b) => a.day.localeCompare(b.day)).filter(a => !a.passage_id).forEach(a => { a.slot ||= 'jour';
+  let p = db.passages.find(x => x.user_id === a.user_id && x.project_id === a.project_id && daysOf(x.id).some(y => Math.abs(Date.parse(y.day) - Date.parse(a.day)) <= 4 * 864e5));
+  if (!p) db.passages.push(p = { id:'pa-' + (n++), company_id:C, project_id:a.project_id, user_id:a.user_id, contractor_id:null, line_id:null, state:'prevu', rev:rev++, created_at:a.created_at || ts(-1), created_by:a.created_by || 'u-admin' });
+  a.passage_id = p.id; a.contractor_id = null; }); }
+function follow(t, was) {
+  if (was?.passage_id && t.passage_id === was.passage_id && (t.project_id !== was.project_id || t.assigned_to !== was.assigned_to)) t.passage_id = null;
+  if (!t.passage_id) { if (was?.passage_id && !t.done) { if (t.assigned_to === was.assigned_to) t.assigned_to = null; if (t.due_date === was.due_date) t.due_date = was.own_due || null; } t.own_due = null; return; }
+  const p = db.passages.find(x => x.id === t.passage_id); t.own_due = was?.passage_id ? was.own_due : t.due_date || null; t.assigned_to = p.user_id; if (!t.done) t.due_date = least(t.own_due, lastOf(p.id)); }
+function putTodo(t, patch) { const was = { ...t }; Object.assign(t, { updated_at:new Date().toISOString() }, patch); follow(t, was);
+  const p = t.passage_id && t.done !== was.done && db.passages.find(x => x.id === t.passage_id); if (!p?.contractor_id) return;
+  if (!db.todos.some(x => x.passage_id === p.id && !x.done)) { if (p.state === 'prevu') Object.assign(p, { state: manages() ? 'verifie' : 'fini', undo:null }); }
+  else if (!t.done && p.state !== 'prevu') { Object.assign(p, { state:'prevu', undo:null, rev:rev++ }); const l = db.project_contractors.find(x => x.id === p.line_id); if (l?.status === 'termine') l.status = 'en_cours'; } }
+const dropPassage = p => { db.todos.filter(t => t.passage_id === p.id).forEach(t => putTodo(t, { passage_id:null })); db.assignments = db.assignments.filter(a => a.passage_id !== p.id); db.passages.splice(db.passages.indexOf(p), 1); };
+// Supprimer un chantier, un intervenant ou sa ligne emporte ses passages
+const cascade = (table, rows) => { const key = { projects:'project_id', contractors:'contractor_id', project_contractors:'line_id' }[table]; if (!key) return;
+  rows.forEach(r => { db.passages.filter(p => p[key] === r.id).forEach(dropPassage); if (table === 'contractors') db.project_contractors = db.project_contractors.filter(l => l.contractor_id !== r.id); if (table === 'projects') db.todos = db.todos.filter(t => t.project_id !== r.id); }); };
+const KEPT = ['passages', 'assignments', 'todos', 'project_steps', 'project_progress', 'project_contractors'], bad = message => ({ data:null, error:{ message } });
+function planning(a) { adopt(); const openP = p => !['termine', 'archive'].includes(db.projects.find(x => x.id === p.project_id)?.status);
+  return { data: db.passages.filter(p => { const d = daysOf(p.id), b = lastOf(p.id), left = db.todos.some(t => t.passage_id === p.id && !t.done);
+    if (a.p_project) return p.project_id === a.p_project; if (a.p_who) return [p.user_id, p.contractor_id].includes(a.p_who);
+    return d.some(x => x.day >= a.p_from && x.day <= a.p_to) || (openP(p) && (!b ? (p.contractor_id ? p.state !== 'verifie' : left) : !!p.contractor_id && (p.state === 'fini' || (p.state === 'prevu' && b < a.p_to)))); })
+    .map(p => { const c = db.contractors.find(x => x.id === p.contractor_id); return { id:p.id, rev:p.rev, project_id:p.project_id, user_id:p.user_id, contractor_id:p.contractor_id, state:p.state, created_at:p.created_at, created_by:p.created_by, name:c?.name || null, trade:c?.trade || null,
+      days: daysOf(p.id).map(x => ({ d:x.day, s:x.slot, at:x.created_at, by:x.created_by })) }; }), error:null }; }
+function writePassages({ p_key, p_items }) {
+  if (!manages()) return bad('Réservé au patron et aux chefs.'); if (!p_key || !p_items.length) return bad('Demande invalide'); adopt();
+  if (sends.has(p_key)) return { data:{ ...sends.get(p_key).answer, again:true }, error:null };
+  const ids = p_items.map(x => x.id), get = id => db.passages.find(p => p.id === id), now = new Date().toISOString(), same = (d, a) => d.d === a.day && (d.s || 'jour') === a.slot;
+  let moved = p_items.filter(x => (get(x.id)?.rev ?? null) !== (x.seen ?? null)).map(x => x.id);
+  if (!moved.length) moved = p_items.flatMap(x => (x.take || []).map(id => db.todos.find(t => t.id === id)?.passage_id).filter(o => o && !ids.includes(o)));
+  if (moved.length) return { data:{ moved }, error:null };
+  const before = Object.fromEntries(p_items.map(x => get(x.id)).filter(p => p?.contractor_id).map(p => [p.id, daysOf(p.id).length])), saved = JSON.stringify(KEPT.map(k => db[k])), back = () => { JSON.parse(saved).forEach((rows, i) => { db[KEPT[i]].length = 0; db[KEPT[i]].push(...rows); }); }, steps = [], lines = [];
+  const stop = m => { back(); return bad(m); };
+  for (const x of p_items) { let p = get(x.id);
+    for (const t of x.free || []) { const o = db.todos.find(y => y.id === t.id && y.passage_id === x.id); if (o) { putTodo(o, { passage_id:null }); if (t.assigned_to && !o.done) o.assigned_to = t.assigned_to; } }
+    (x.drop || []).forEach(t => { const i = db.todos.findIndex(y => y.id === t.id && y.passage_id === x.id && !y.done && !(y.updated_at > t.at)); if (i >= 0) db.todos.splice(i, 1); });
+    (x.unstep || []).forEach(id => { const s = db.project_steps.find(y => y.id === id && !y.percent); if (s && !db.todos.some(t => t.step_id === id)) { db.project_steps.splice(db.project_steps.indexOf(s), 1); stepsGone([s]); } });
+    if (x.gone) { if (p) { const line = p.line_id; dropPassage(p); if (x.unline && !db.passages.some(q => q.line_id === line)) { const i = db.project_contractors.findIndex(l => l.id === line && l.price_ht == null && !l.notes); if (i >= 0) db.project_contractors.splice(i, 1); } } continue; }
+    if (x.contractor_id && !myPlan().plan.contractors) { const max = Math.max(before[x.id] ?? -1, ...[...sends.values()].map(s => s.days[x.id] ?? -1)); if (max < 0 || x.days.length > max) return stop('Les intervenants font partie des offres Pro et Équipe. Regarde « Mon offre ».'); }
+    if (!p) { const pr = db.projects.find(y => y.id === x.project_id); if (!pr) return stop("Ce chantier n'existe plus."); let line = null;
+      if (x.contractor_id) { const c = db.contractors.find(y => y.id === x.contractor_id); if (!c) return stop("Cet intervenant n'est plus dans ton carnet."); line = db.project_contractors.filter(l => l.contractor_id === c.id && l.project_id === pr.id && l.status !== 'paye').at(-1);
+        if (!line) { db.project_contractors.push(line = { id:'pc-' + (n++), company_id:C, project_id:pr.id, contractor_id:c.id, role:c.trade, price_ht:null, status:'prevu', notes:null, created_at:now }); lines.push(x.id); } }
+      db.passages.push(p = { id:x.id, company_id:C, project_id:pr.id, user_id:x.user_id || null, contractor_id:x.contractor_id || null, line_id:line?.id || null, state:'prevu', created_at:now, created_by:uid }); }
+    else { const keep = db.assignments.filter(a => a.passage_id !== p.id || x.days.some(d => same(d, a))); db.assignments.length = 0; db.assignments.push(...keep); }
+    Object.assign(p, { rev:rev++, undo:null }); }
+  const busy = p_items.filter(x => !x.gone && get(x.id).user_id).flatMap(x => x.days.flatMap(d => db.assignments.filter(a => a.user_id === get(x.id).user_id && a.day === d.d && a.passage_id !== x.id && (a.slot === 'jour' || (d.s || 'jour') === 'jour' || a.slot === d.s))
+    .map(a => ({ user_id:a.user_id, day:a.day, slot:a.slot, passage_id:a.passage_id, project_id:a.project_id, for:x.id }))));
+  if (busy.length) { back(); return { data:{ busy }, error:null }; }
+  for (const x of p_items) { if (x.gone) continue; const p = get(x.id), pr = db.projects.find(y => y.id === p.project_id), more = x.days.filter(d => !daysOf(p.id).some(a => a.day === d.d));
+    if (['termine', 'archive'].includes(pr.status) && more.some(d => d.d >= day(0))) return stop('Ce chantier est terminé.');
+    more.forEach(d => db.assignments.push({ id:'as-' + (n++), company_id:C, project_id:p.project_id, user_id:p.user_id, contractor_id:p.contractor_id, passage_id:p.id, day:d.d, slot:d.s || 'jour', created_at:now, created_by:uid }));
+    db.todos.filter(t => (x.take || []).includes(t.id) && t.project_id === p.project_id).forEach(t => putTodo(t, { passage_id:p.id }));
+    (x.add || []).forEach(t => { const parts = db.project_steps.filter(s => s.project_id === p.project_id && !s.whole); let s = parts.find(y => y.id === t.step_id) || parts.find(y => t.step_name && y.name.toLowerCase() === t.step_name.toLowerCase());
+      if (!s && t.step_name && parts.length && parts.length < 12) { const id = progressRpc('add_steps', { p_project:p.project_id, p_steps:[{ name:t.step_name, weight:2 }] }).data[0]; steps.push(id); s = { id }; }
+      const row = { id:t.id, company_id:C, project_id:p.project_id, title:t.title, details:null, category:'Chantier', priority:'normale', step_id:s?.id || null, passage_id:p.id, assigned_to:null, due_date:null, done:false, done_at:null, done_by:null, created_by:uid, created_at:now, updated_at:now }; follow(row, null); db.todos.push(row); });
+    db.todos.filter(t => t.passage_id === p.id && !t.done).forEach(t => { t.due_date = least(t.own_due, lastOf(p.id)); });
+    if (p.contractor_id) { if (db.todos.some(t => t.passage_id === p.id && !t.done)) { p.state = 'prevu'; const l = db.project_contractors.find(y => y.id === p.line_id); if (l.status === 'termine') l.status = 'en_cours'; } else if (x.state) p.state = x.state; } }
+  const answer = { ok:true, at:new Date().toISOString(), items: ids.map(get).filter(Boolean).map(p => ({ id:p.id, rev:p.rev, state:p.state })), steps, lines };
+  sends.set(p_key, { answer, days:before }); pulse(); return { data:answer, error:null }; }
+function reviewPassage({ p_key, p_id, p_seen, p_action, p_open = null, p_last = false }) {
+  if (!manages()) return bad('Réservé au patron et aux chefs.'); if (sends.has(p_key)) return { data:{ ...sends.get(p_key).answer, again:true }, error:null };
+  const p = db.passages.find(x => x.id === p_id && x.contractor_id); if (!p || p.rev !== p_seen) return { data:{ moved:true }, error:null };
+  const l = db.project_contractors.find(x => x.id === p.line_id), mine = db.todos.filter(t => t.passage_id === p.id), now = new Date().toISOString(), others = () => db.passages.filter(o => o.line_id === l.id && o.state !== 'verifie' && o !== p).length; let u = { action:p_action, state:p.state, line:l.status, steps:[] }, done = true; p_last &&= !others();
+  const put = (t, v) => { const q = p.contractor_id; p.contractor_id = null; tick(t, v); putTodo(t, { done:v, done_at:v ? now : null, done_by:v ? uid : null }); p.contractor_id = q; };
+  if (p_action === 'ok' && (p.state !== 'verifie' || (p_last && ['prevu', 'en_cours'].includes(l.status)))) {
+    if (p.state === 'verifie' && p.undo?.action === 'ok') u = p.undo; else u.tasks = mine.filter(t => !t.done).map(t => t.id);
+    mine.filter(t => !t.done).forEach(t => put(t, true)); p.state = 'verifie';
+    if (p_last) { l.status = 'termine'; db.project_steps.filter(s => s.percent < 100 && mine.some(t => t.step_id === s.id) && !db.todos.some(t => t.step_id === s.id && !t.done)).forEach(s => { u.steps.push({ id:s.id, percent:s.percent }); s.percent = 100; refreshProgress(p.project_id); }); } else if (l.status === 'prevu') l.status = 'en_cours';
+    p.undo = u; }
+  else if (p_action === 'reprendre' && mine.some(t => t.done && (!p_open || p_open.includes(t.id)))) { const list = mine.filter(t => t.done && (!p_open || p_open.includes(t.id))); u.tasks = list.map(t => t.id); list.forEach(t => put(t, false)); p.state = 'prevu'; if (l.status === 'termine') l.status = 'en_cours'; p.undo = u; }
+  else if (p_action === 'annuler' && p.undo) { u = p.undo; u.steps.forEach(x => { const s = db.project_steps.find(y => y.id === x.id); if (s) { s.percent = x.percent; refreshProgress(p.project_id, true); } }); mine.filter(t => u.tasks.includes(t.id)).forEach(t => put(t, u.action !== 'ok')); l.status = u.line; p.state = u.state; p.undo = null; }
+  else done = false;
+  if (done) { p.rev = rev++; pulse(); } const answer = { ok:done, rev:p.rev, state:p.state, line:l.status, others:others() }; sends.set(p_key, { answer, days:{} }); return { data:answer, error:null }; }
 const offline = { data:null, error:{ message:'TypeError: Failed to fetch' } };
 const netFault = async (write, run, name) => { (window.__calls ||= []).push(name); await window.__before?.(name);
   const m = window.__net; if (m === 'tout' || (write && m === 'avant')) return offline;
@@ -169,11 +248,11 @@ class Q {
   // Pannes simulees par les tests : window.__net = 'avant' (rien ne part), 'apres' (ecrit, mais la reponse se perd), 'tout' ; window.__ko = [tables illisibles]
   then(res, rej){ return netFault(this.op !== 'select', () => this.run(), this.t + ':' + this.op).then(res, rej); }
   run(){
-    const tbl = db[this.t] || (db[this.t]=[]);
+    const tbl = db[this.t] || (db[this.t]=[]); if (this.op !== 'select') pulse(); else if (this.t === 'assignments') adopt();
     if (this.op === 'select' && (window.__ko || []).includes(this.t)) return offline;
     // Comme la vraie base : un compagnon ne change ni les taches, ni le materiel, ni les outils, ni le planning
-    if (this.op !== 'select' && ['project_steps','project_progress'].includes(this.t)) return { data:null, error:{ code:'42501', message:'permission denied for table ' + this.t } };   // tout passe par les fonctions
-    if (this.op !== 'select' && ['todos','materials','tools','assignments'].includes(this.t) && !['admin','chef'].includes(ROLE)) { window.__refus = (window.__refus||0)+1;
+    if (this.op !== 'select' && ['project_steps','project_progress','assignments','passages','company_pulse'].includes(this.t)) return { data:null, error:{ code:'42501', message:'permission denied for table ' + this.t } };   // tout passe par les fonctions
+    if (this.op !== 'select' && ['todos','materials','tools'].includes(this.t) && !['admin','chef'].includes(ROLE)) { window.__refus = (window.__refus||0)+1;
       return ['insert','upsert'].includes(this.op) ? { data:null, error:{ code:'42501', message:'new row violates row-level security policy' } } : { data:[], error:null }; }
     const out = rows => ({ data: this.back ? (this.one ? rows[0] || null : rows.map(r => ({ ...r }))) : null, error:null });
     // Comme la vraie base : un compagnon ne lit ni le carnet d'intervenants ni les prix (et on note toute tentative)
@@ -191,9 +270,9 @@ class Q {
       [].concat(this.payload).forEach(p => { const old = tbl.find(r => keys.every(k => r[k] === p[k]));
         if (old && this.opt.ignoreDuplicates) return; if (old) { Object.assign(old, p); hit.push(old); } else { const r = mk(p); tbl.push(r); hit.push(r); } });
       return out(hit); }
-    if (this.op==='insert') { const rows=[].concat(this.payload).map(mk); tbl.push(...rows); return { data:rows[0], error:null }; }
-    if (this.op==='update') { const rows = tbl.filter(match); rows.forEach(r => Object.assign(r, { updated_at:new Date().toISOString() }, this.payload)); return out(rows); }
-    if (this.op==='delete') { const gone = tbl.filter(match); gone.forEach(r => tbl.splice(tbl.indexOf(r), 1)); return out(gone); }
+    if (this.op==='insert') { const rows=[].concat(this.payload).map(mk); if (this.t === 'todos') rows.forEach(t => follow(t, null)); tbl.push(...rows); return { data:rows[0], error:null }; }
+    if (this.op==='update') { const rows = tbl.filter(match); rows.forEach(r => this.t === 'todos' ? putTodo(r, this.payload) : Object.assign(r, { updated_at:new Date().toISOString() }, this.payload)); return out(rows); }
+    if (this.op==='delete') { const gone = tbl.filter(match); gone.forEach(r => tbl.splice(tbl.indexOf(r), 1)); cascade(this.t, gone); return out(gone); }
     let rows = tbl.filter(match).map(r => ({...r}));
     if (this.t==='projects_safe') rows.forEach(r => { delete r.budget_ht; delete r.budget_ttc; });
     if (this.t==='project_notes') rows.sort((a,b) => b.created_at.localeCompare(a.created_at));
@@ -292,10 +371,13 @@ export function createClient(){
     functions: { invoke: async () => ({ data: { sent: reminders.devices.length ? 1 : 0, removed: 0, failed: 0, devices: reminders.devices.length }, error: null }) },
     storage: { from: () => ({ createSignedUrls: async paths => ({ data: paths.map(path => ({ path, signedUrl: PHOTO })), error:null }),
       upload: async () => ({ data:{}, error:null }), remove: async () => ({ data:[], error:null }) }) },
-    rpc: (fn, a) => netFault(['set_todo_done', 'set_progress', 'add_steps', 'set_step_weight', 'drop_steps'].includes(fn), () => rpc(fn, a), 'rpc:' + fn),
+    rpc: (fn, a) => netFault(['write_passages', 'review_passage', 'set_todo_done', 'set_progress', 'add_steps', 'set_step_weight', 'drop_steps'].includes(fn), () => rpc(fn, a), 'rpc:' + fn),
   };
   async function rpc(fn, a) {
       if (['add_steps', 'set_progress', 'set_step_weight', 'drop_steps'].includes(fn)) return progressRpc(fn, a);
+      if (fn === 'planning') return (window.__ko || []).includes('assignments') ? offline : planning(a);
+      if (fn === 'write_passages') return writePassages(a);
+      if (fn === 'review_passage') return reviewPassage(a);
       if (fn === 'log_visit') return { data:null, error:null };
       if (fn === 'team_rewards') return ROLE === 'super' ? { data:null, error:{ message:'Accès refusé' } } : { data: teamRewards(), error:null };
       if (fn === 'my_reminders') return { data: myReminders(a.p_endpoint), error:null };
@@ -345,7 +427,16 @@ export function createClient(){
         members: db.profiles.filter(p => p.company_id === C).map(p => ({ ...p, phone: p.id === 'u-admin' ? '06 12 34 56 78' : null, last_seen_at: ts(0, 8), last_sign_in_at: ts(0, 7) })),
         projects: db.projects, counts:{ todos_open:7, todos_done:1, materials:7, tools:6, messages:3, notes:3, invitations:0 } }, error:null };
       if (fn === 'admin_overview') return { data: adminOverview(), error:null };
-      if (fn === 'approve_company') { const c = extraCompanies.find(c => c.id === a.p_company_id); c.status = 'active'; log('Entreprise approuvée', c.name); return { data:null, error:null }; } if (fn==='set_todo_done') { const t=db.todos.find(x=>x.id===a.p_todo_id); if (t.done && a.p_done) return { data:null, error:null }; tick(t, a.p_done); t.done=a.p_done; t.done_by=a.p_done?uid:null; t.done_at=a.p_done?new Date().toISOString():null; } return { data:null, error:null }; }
+      if (fn === 'approve_company') { const c = extraCompanies.find(c => c.id === a.p_company_id); c.status = 'active'; log('Entreprise approuvée', c.name); return { data:null, error:null }; } if (fn==='set_todo_done') { const t=db.todos.find(x=>x.id===a.p_todo_id); if (t.done && a.p_done) return { data:null, error:null }; if (t.done === a.p_done) return { data:null, error:null }; tick(t, a.p_done); putTodo(t, { done:a.p_done, done_by:a.p_done?uid:null, done_at:a.p_done?new Date().toISOString():null }); pulse(); } return { data:null, error:null }; }
 }
 window.__progress = refreshProgress;
+if (localStorage.getItem('fake.passages') === '1') { const on = (id, who, project_id, list, more = {}) => { db.passages.push({ id, company_id:C, project_id, user_id:null, contractor_id:null, line_id:null, state:'prevu', rev:rev++, created_at:ts(-3), created_by:'u-admin', ...who, ...more });
+    list.forEach(([k, slot = 'jour']) => db.assignments.push({ id:`as-${id}-${k}`, company_id:C, project_id, user_id:null, contractor_id:null, ...who, passage_id:id, day:day(k), slot, created_at:ts(-3), created_by:'u-admin' })); };
+  db.assignments = db.assignments.filter(a => !(a.user_id === 'u-ouv' && a.day >= day(0)));
+  on('pa-k1', { user_id:'u-ouv' }, 'p-1', [[0, 'matin'], [1]]); on('pa-k2', { user_id:'u-ouv' }, 'p-2', [[0, 'aprem']]);
+  on('pa-e1', { contractor_id:'ct-1' }, 'p-1', [[1], [2]], { line_id:'pc-1' });
+  db.contractors.push({ id:'ct-3', company_id:C, name:'Sanchez Plomberie', kind:'sous_traitant', trade:'Plombier', phone:'06 98 76 54 32', rate:null, rate_unit:'forfait', created_at:ts(-25) }); db.project_contractors.push({ id:'pc-3', company_id:C, project_id:'p-2', contractor_id:'ct-3', role:'Plombier', price_ht:1800, status:'prevu', notes:null, created_at:ts(-9) });
+  on('pa-e2', { contractor_id:'ct-3' }, 'p-2', [[-2], [-1]], { line_id:'pc-3', state:'fini' });
+  const add = (id, project_id, title, passage_id, done = false) => { const t = { id, company_id:C, project_id, title, details:null, category:'Chantier', priority:'normale', step_id:null, passage_id, assigned_to:null, due_date:null, done, done_at:done ? ts(-1, 17) : null, done_by:null, created_by:'u-admin', created_at:ts(-4), updated_at:ts(-4) }; follow(t, null); db.todos.push(t); };
+  add('tp-1', 'p-1', 'Poser le tableau électrique', 'pa-e1'); add('tp-2', 'p-1', 'Tirer les câbles de la cuisine', 'pa-e1'); add('tp-3', 'p-2', 'Raccorder la douche', 'pa-e2', true); add('tp-4', 'p-1', 'Monter les rails du couloir', 'pa-k1'); }
 window.__seed?.(db, { day, ts });   // les tests preparent leurs donnees ici

@@ -149,6 +149,15 @@ test('retirer, remplacer, changer de passage', () => {
   r = E.change({ passages: [p, X('b', K, 'Petit', D(3))], p, want: { days: D(1, 3) } }); assert.equal(r.busy[0].project_id, 'Petit');
   r = E.change({ passages: [p, X('b', K, 'Petit', D(3, 4))], p, want: { days: D(1, 3) }, mode: 'move' }); assert.equal(ds(by(r, 'b').days), '4'); assert.equal(ds(by(r, 'a').days), '1,3');
 });
+test('date inconnue, chantier terminé, journée vidée', () => {
+  const e = X('e', Elec, 'Martin', D(-1, 0), { state: 'fini' }), t = T('t', { passage_id: 'e' });
+  let r = E.unsure({ passages: [e], todos: [t], p: e, days: D(-1) }); const n = r.items.find(x => x.id !== 'e'); assert.equal(by(r, 'e').state, 'verifie'); assert.equal(ds(by(r, 'e').days), '-1'); assert.deepEqual(n.take, ['t']); assert.deepEqual(n.days, []); assert.equal(n.contractor_id, 'elec');
+  r = E.unsure({ passages: [e], todos: [], p: e, days: D(-1) }); assert.equal(r.items.find(x => x.id !== 'e').add[0].title, 'Électricité, 2e passage');
+  r = E.unsure({ passages: [e], todos: [t], p: e, days: [] }); assert.equal(r.items.length, 1); assert.equal(r.items[0].state, 'prevu');
+  r = E.clearSite({ passages: [e, X('a', K, 'Martin', D(0, 1)), X('b', K, 'Petit', D(2))], todos: [t], site: 'Martin', from: day }); assert.equal(r.count, 2); assert.ok(by(r, 'a').gone); assert.equal(ds(by(r, 'e').days), '-1'); assert.equal(by(r, 'b'), undefined);
+  r = E.clearDay({ passages: [X('a', K, 'Martin', D([0, 'matin'])), X('b', K, 'Petit', D([0, 'aprem'], 1))], user_id: 'karim', d: day }); assert.ok(by(r, 'a').gone); assert.equal(ds(by(r, 'b').days), '1');
+  assert.equal(E.fromDay(day, 9), day); assert.equal(E.fromDay(day, 15), E.shift(day, 1));
+});
 test('décaler', () => {
   const g = (a, b) => E.gapBetween(E.shift(day, a), E.shift(day, b));
   assert.deepEqual(g(0, 7), { week: 1 }); assert.deepEqual(g(0, 5), { work: 3 }); assert.deepEqual(g(5, 0), { work: -3 });

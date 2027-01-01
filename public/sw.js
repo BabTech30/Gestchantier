@@ -3,7 +3,7 @@
 // et on utilise le cache UNIQUEMENT en cas de coupure (mode chantier).
 // Il affiche aussi les rappels (notifications) envoyes par GestChantier.
 
-const CACHE = 'gc-v5';
+const CACHE = 'gc-v6';
 const SHELL = [
   '/',
   '/app.html',
