@@ -36,3 +36,6 @@ build/
 
 # Netlify (local)
 .netlify/
+
+# Vidéo promo : fichiers intermédiaires (régénérables)
+promo/out/

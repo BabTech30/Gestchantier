@@ -1,7 +1,7 @@
 {
   "name": "GestChantier",
   "short_name": "GestChantier",
-  "description": "Gestion de chantier nouvelle generation pour artisans BTP",
+  "description": "Gestion de chantier nouvelle génération pour artisans BTP",
   "start_url": "/app.html",
   "scope": "/",
   "display": "standalone",

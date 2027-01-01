@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="GestChantier">
-<title>GestChantier — Gestion de chantier nouvelle generation</title>
+<title>GestChantier — Gestion de chantier nouvelle génération</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon.svg">
@@ -67,7 +67,7 @@
         <div class="w-10 h-10 rounded-xl bg-brand-500 flex items-center justify-center text-ink-950 font-black text-lg">GC</div>
         <h1 class="text-xl font-bold">Configuration</h1>
       </div>
-      <p class="text-slate-400 text-sm mb-6">Renseigne les identifiants de ton projet Supabase. Ils sont stockes localement (jamais envoyes ailleurs).</p>
+      <p class="text-slate-400 text-sm mb-6">Renseigne les identifiants de ton projet Supabase. Ils sont stockés localement (jamais envoyés ailleurs).</p>
       <form data-form="setup" class="space-y-3">
         <div>
           <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Supabase URL</label>
@@ -78,11 +78,11 @@
           <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Anon key (publique)</label>
           <input name="key" type="text" required placeholder="eyJhbGciOi..."
             class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2.5 font-mono text-xs focus:outline-none focus:border-brand-500">
-          <p class="text-[11px] text-slate-500 mt-1">Cette cle est <b>publique</b> par design Supabase. La securite vient des regles RLS cote DB.</p>
+          <p class="text-[11px] text-slate-500 mt-1">Cette clé est <b>publique</b> par design Supabase. La securite vient des regles RLS cote DB.</p>
         </div>
         <button type="submit" class="w-full bg-brand-500 hover:bg-brand-400 text-ink-950 font-bold py-2.5 rounded-lg transition">Continuer</button>
       </form>
-      <p class="text-[11px] text-slate-500 mt-4">Tu trouveras ces cles dans Supabase &raquo; Project Settings &raquo; API.</p>
+      <p class="text-[11px] text-slate-500 mt-4">Tu trouveras ces clés dans Supabase &raquo; Project Settings &raquo; API.</p>
     </div>
   </div>
 </template>
@@ -95,7 +95,7 @@
           <div class="w-12 h-12 rounded-2xl bg-brand-500 flex items-center justify-center text-ink-950 font-black text-xl shadow-glow">GC</div>
         </div>
         <h1 class="text-3xl font-bold grad-text">GestChantier</h1>
-        <p class="text-slate-400 text-sm mt-1">La gestion de chantier nouvelle generation</p>
+        <p class="text-slate-400 text-sm mt-1">La gestion de chantier nouvelle génération</p>
       </div>
 
       <div class="glass rounded-2xl p-6">
@@ -119,7 +119,7 @@
         <form data-form="signup" class="space-y-3 hidden">
           <div class="grid grid-cols-2 gap-3">
             <div>
-              <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Prenom</label>
+              <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Prénom</label>
               <input name="first_name" type="text" required class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2.5 focus:outline-none focus:border-brand-500">
             </div>
             <div>
@@ -135,8 +135,8 @@
             <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Mot de passe (8 caracteres min.)</label>
             <input name="password" type="password" required minlength="8" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2.5 focus:outline-none focus:border-brand-500">
           </div>
-          <button type="submit" class="w-full bg-brand-500 hover:bg-brand-400 text-ink-950 font-bold py-2.5 rounded-lg transition">Creer mon compte</button>
-          <p class="text-[11px] text-slate-500 text-center">Tu pourras creer ton entreprise apres validation de l'email.</p>
+          <button type="submit" class="w-full bg-brand-500 hover:bg-brand-400 text-ink-950 font-bold py-2.5 rounded-lg transition">Créer mon compte</button>
+          <p class="text-[11px] text-slate-500 text-center">Tu pourras creer ton entreprise après validation de l'email.</p>
         </form>
       </div>
 
@@ -149,20 +149,20 @@
   <div class="min-h-screen flex items-center justify-center p-6">
     <div class="glass anim-in rounded-2xl p-8 w-full max-w-md shadow-glow">
       <h1 class="text-2xl font-bold mb-1">Bienvenue !</h1>
-      <p class="text-slate-400 text-sm mb-6">Creons ton entreprise. Une fois validee par notre equipe, tu pourras inviter ton equipe.</p>
+      <p class="text-slate-400 text-sm mb-6">Créons ton entreprise. Une fois validée par notre équipe, tu pourras inviter ton équipe.</p>
       <form data-form="create-company" class="space-y-3">
         <div>
           <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Nom de l'entreprise</label>
           <input name="name" type="text" required minlength="2" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2.5 focus:outline-none focus:border-brand-500">
         </div>
         <div>
-          <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Corps de metier</label>
+          <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Corps de métier</label>
           <select name="trade" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2.5 focus:outline-none focus:border-brand-500">
-            <option value="">-- Selectionner --</option>
+            <option value="">-- Sélectionner --</option>
             <option>Plaquiste</option>
             <option>Plombier</option>
-            <option>Electricien</option>
-            <option>Macon</option>
+            <option>Électricien</option>
+            <option>Maçon</option>
             <option>Menuisier</option>
             <option>Couvreur</option>
             <option>Carreleur</option>
@@ -171,9 +171,9 @@
             <option>Autre</option>
           </select>
         </div>
-        <button type="submit" class="w-full bg-brand-500 hover:bg-brand-400 text-ink-950 font-bold py-2.5 rounded-lg transition">Creer l'entreprise</button>
+        <button type="submit" class="w-full bg-brand-500 hover:bg-brand-400 text-ink-950 font-bold py-2.5 rounded-lg transition">Créer l'entreprise</button>
       </form>
-      <button data-action="logout" class="block mx-auto mt-4 text-xs text-slate-500 hover:text-slate-300">Deconnexion</button>
+      <button data-action="logout" class="block mx-auto mt-4 text-xs text-slate-500 hover:text-slate-300">Déconnexion</button>
     </div>
   </div>
 </template>
@@ -185,9 +185,9 @@
         <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
       </div>
       <h1 class="text-xl font-bold mb-2">En attente de validation</h1>
-      <p class="text-slate-400 text-sm mb-6">Ton entreprise <b class="text-slate-200" data-bind="company-name"></b> a bien ete creee. Notre equipe la validera tres vite.</p>
-      <button data-action="refresh" class="bg-brand-500 hover:bg-brand-400 text-ink-950 font-bold px-5 py-2 rounded-lg transition">Rafraichir</button>
-      <button data-action="logout" class="block mx-auto mt-4 text-xs text-slate-500 hover:text-slate-300">Deconnexion</button>
+      <p class="text-slate-400 text-sm mb-6">Ton entreprise <b class="text-slate-200" data-bind="company-name"></b> a bien été créée. Notre équipe la validera très vite.</p>
+      <button data-action="refresh" class="bg-brand-500 hover:bg-brand-400 text-ink-950 font-bold px-5 py-2 rounded-lg transition">Rafraîchir</button>
+      <button data-action="logout" class="block mx-auto mt-4 text-xs text-slate-500 hover:text-slate-300">Déconnexion</button>
     </div>
   </div>
 </template>
@@ -215,11 +215,11 @@
         </button>
         <button data-page="todos" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-left transition">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-          A prevoir
+          À prévoir
         </button>
         <button data-page="materials" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-left transition">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.27 6.96L12 12.01l8.73-5.05M12 22.08V12"/></svg>
-          Materiel
+          Matériel
         </button>
         <button data-page="tools" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-left transition">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
@@ -231,7 +231,7 @@
         </button>
         <button data-page="team" data-role="admin,chef,super_admin" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-left transition">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-          Equipe
+          Équipe
         </button>
         <button data-page="companies" data-role="super_admin" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-left transition">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21V7l8-4v18M21 21V11l-10-4M9 9h0M9 13h0M9 17h0"/></svg>
@@ -246,7 +246,7 @@
             <div class="text-sm font-medium truncate" data-bind="full-name"></div>
             <div class="text-[11px] text-slate-500" data-bind="role-label"></div>
           </div>
-          <button data-action="logout" title="Deconnexion" class="text-slate-500 hover:text-slate-200 p-1.5 rounded">
+          <button data-action="logout" title="Déconnexion" class="text-slate-500 hover:text-slate-200 p-1.5 rounded">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
           </button>
         </div>
@@ -261,10 +261,10 @@
           <h1 class="text-lg md:text-xl font-bold" data-bind="page-title">Tableau de bord</h1>
         </div>
         <div class="flex items-center gap-2">
-          <button data-action="refresh" class="p-2 hover:bg-ink-700/50 rounded-lg" title="Rafraichir">
+          <button data-action="refresh" class="p-2 hover:bg-ink-700/50 rounded-lg" title="Rafraîchir">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
           </button>
-          <button data-action="logout" class="md:hidden p-2 hover:bg-ink-700/50 rounded-lg" title="Deconnexion" aria-label="Deconnexion">
+          <button data-action="logout" class="md:hidden p-2 hover:bg-ink-700/50 rounded-lg" title="Déconnexion" aria-label="Déconnexion">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
           </button>
         </div>
@@ -274,11 +274,11 @@
       <div class="md:hidden flex border-b border-ink-700/50 bg-ink-900/60 overflow-x-auto" data-nav-mobile>
         <button data-page="dashboard" class="nav-btn px-4 py-3 text-sm font-medium whitespace-nowrap">Dashboard</button>
         <button data-page="projects"  class="nav-btn px-4 py-3 text-sm font-medium whitespace-nowrap">Chantiers</button>
-        <button data-page="todos"     class="nav-btn px-4 py-3 text-sm font-medium whitespace-nowrap">A prevoir</button>
-        <button data-page="materials" class="nav-btn px-4 py-3 text-sm font-medium whitespace-nowrap">Materiel</button>
+        <button data-page="todos"     class="nav-btn px-4 py-3 text-sm font-medium whitespace-nowrap">À prévoir</button>
+        <button data-page="materials" class="nav-btn px-4 py-3 text-sm font-medium whitespace-nowrap">Matériel</button>
         <button data-page="tools"     class="nav-btn px-4 py-3 text-sm font-medium whitespace-nowrap">Outillage</button>
         <button data-page="messages"  class="nav-btn px-4 py-3 text-sm font-medium whitespace-nowrap">Messages</button>
-        <button data-page="team"      data-role="admin,chef,super_admin" class="nav-btn px-4 py-3 text-sm font-medium whitespace-nowrap">Equipe</button>
+        <button data-page="team"      data-role="admin,chef,super_admin" class="nav-btn px-4 py-3 text-sm font-medium whitespace-nowrap">Équipe</button>
         <button data-page="companies" data-role="super_admin" class="nav-btn px-4 py-3 text-sm font-medium whitespace-nowrap">Entreprises</button>
       </div>
 
@@ -293,12 +293,12 @@
     <div class="grid grid-cols-2 md:grid-cols-4 gap-4" data-bind="alerts"></div>
     <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
       <div class="glass rounded-2xl p-6">
-        <h2 class="text-lg font-semibold mb-4">Activite recente</h2>
+        <h2 class="text-lg font-semibold mb-4">Activité récente</h2>
         <div data-bind="recent" class="space-y-2"></div>
       </div>
       <div class="space-y-6">
         <div class="glass rounded-2xl p-6">
-          <h2 class="text-lg font-semibold mb-4">A faire en priorite</h2>
+          <h2 class="text-lg font-semibold mb-4">À faire en priorité</h2>
           <div data-bind="urgent-todos" class="space-y-2"></div>
         </div>
         <div class="glass rounded-2xl p-6">
@@ -310,7 +310,7 @@
   </div>
 </template>
 
-<!-- Page generique des modules metier (outillage, materiel, a prevoir, messages) -->
+<!-- Page generique des modules métier (outillage, matériel, a prevoir, messages) -->
 <template id="tpl-page-module">
   <div class="anim-in space-y-5">
     <div class="flex items-center justify-between gap-3 flex-wrap">
@@ -381,10 +381,10 @@
         <select data-bind="filter-status" class="bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brand-500">
           <option value="">Tous statuts</option>
           <option value="devis">Devis</option>
-          <option value="planifie">Planifie</option>
+          <option value="planifie">Planifié</option>
           <option value="en_cours">En cours</option>
-          <option value="termine">Termine</option>
-          <option value="archive">Archive</option>
+          <option value="termine">Terminé</option>
+          <option value="archive">Archivé</option>
         </select>
       </div>
       <button data-action="new-project" data-role="admin,chef" class="bg-brand-500 hover:bg-brand-400 text-ink-950 font-bold px-4 py-2 rounded-lg text-sm transition flex items-center gap-2">
@@ -446,7 +446,7 @@
         </div>
         <div class="flex items-center justify-end gap-3 pt-2">
           <button type="button" data-action="close" class="px-4 py-2 text-sm font-medium text-slate-400 hover:text-white">Annuler</button>
-          <button type="submit" class="bg-brand-500 hover:bg-brand-400 text-ink-950 font-bold px-5 py-2 rounded-lg text-sm transition">Generer le lien</button>
+          <button type="submit" class="bg-brand-500 hover:bg-brand-400 text-ink-950 font-bold px-5 py-2 rounded-lg text-sm transition">Générer le lien</button>
         </div>
       </form>
       <div data-bind="result" class="hidden mt-5 pt-5 border-t border-ink-700/50">
@@ -491,21 +491,21 @@
             <input name="name" required class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
           </div>
           <div>
-            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Reference</label>
+            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Référence</label>
             <input name="reference" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
           </div>
           <div>
             <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Statut</label>
             <select name="status" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
               <option value="devis">Devis</option>
-              <option value="planifie">Planifie</option>
+              <option value="planifie">Planifié</option>
               <option value="en_cours">En cours</option>
-              <option value="termine">Termine</option>
-              <option value="archive">Archive</option>
+              <option value="termine">Terminé</option>
+              <option value="archive">Archivé</option>
             </select>
           </div>
           <div>
-            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Priorite</label>
+            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Priorité</label>
             <select name="priority" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
               <option value="basse">Basse</option>
               <option value="normale" selected>Normale</option>
@@ -514,7 +514,7 @@
             </select>
           </div>
           <div>
-            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Corps de metier</label>
+            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Corps de métier</label>
             <input name="trade" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
           </div>
           <div class="md:col-span-2 mt-2 pt-4 border-t border-ink-700/50">
@@ -525,7 +525,7 @@
             <input name="client_name" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
           </div>
           <div>
-            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Telephone</label>
+            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Téléphone</label>
             <input name="client_phone" type="tel" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
           </div>
           <div class="md:col-span-2">
@@ -549,7 +549,7 @@
             <h3 class="text-xs uppercase tracking-wider text-slate-500 mb-3">Planning</h3>
           </div>
           <div>
-            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Date debut</label>
+            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Date début</label>
             <input name="start_date" type="date" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
           </div>
           <div>
@@ -557,7 +557,7 @@
             <input name="end_date" type="date" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
           </div>
           <div class="md:col-span-2">
-            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Heures estimees</label>
+            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Heures estimées</label>
             <input name="estimated_hours" type="number" step="0.5" min="0" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
           </div>
 
@@ -600,7 +600,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
 // ============================================================
 const CFG_KEY = 'gc.config.v1';
 const TAB_KEY = 'gc.tab';
-// Projet Supabase de l'application. La cle "publishable" est publique par
+// Projet Supabase de l'application. La clé "publishable" est publique par
 // conception : la securite vient des regles RLS de la base.
 const DEFAULT_CFG = {
   url: 'https://btxottwdtqfqtievrwwd.supabase.co',
@@ -670,9 +670,9 @@ function notify(msg, type='info') {
 function authError(error) {
   const m = error.message || '';
   if (/invalid login credentials/i.test(m))  return 'Email ou mot de passe incorrect.';
-  if (/email not confirmed/i.test(m))        return 'Confirme d\'abord ton adresse avec le lien recu par email.';
-  if (/already registered/i.test(m))         return 'Un compte existe deja avec cet email. Connecte-toi.';
-  if (/rate limit|not authorized/i.test(m))  return 'L\'email de confirmation n\'a pas pu etre envoye. Contacte l\'administrateur.';
+  if (/email not confirmed/i.test(m))        return 'Confirme d\'abord ton adresse avec le lien reçu par email.';
+  if (/already registered/i.test(m))         return 'Un compte existe déjà avec cet email. Connecte-toi.';
+  if (/rate limit|not authorized/i.test(m))  return 'L\'email de confirmation n\'a pas pu être envoye. Contacte l\'administrateur.';
   if (/password/i.test(m))                   return 'Mot de passe refuse : choisis-en un plus long ou plus complexe.';
   return m;
 }
@@ -763,10 +763,10 @@ function showAuth() {
         last_name:  f.get('last_name').trim(),
       }}
     });
-    btn.disabled = false; btn.textContent = 'Creer mon compte';
+    btn.disabled = false; btn.textContent = 'Créer mon compte';
     if (error) { notify(authError(error), 'error'); return; }
     if (!data.session) {
-      notify('Verifie ton email pour activer ton compte, puis connecte-toi.', 'success');
+      notify('Vérifie ton email pour activer ton compte, puis connecte-toi.', 'success');
       setTab('login');
     } else {
       // Mettre a jour le profile avec first_name / last_name
@@ -804,9 +804,9 @@ function showOnboarding() {
       p_company_name: f.get('name').trim(),
       p_trade: f.get('trade'),
     });
-    btn.disabled = false; btn.textContent = "Creer l'entreprise";
+    btn.disabled = false; btn.textContent = "Créer l'entreprise";
     if (error) { notify(error.message, 'error'); return; }
-    notify('Entreprise creee !', 'success');
+    notify('Entreprise créée !', 'success');
     boot();
   });
   $('button[data-action="logout"]', node).addEventListener('click', logout);
@@ -862,10 +862,10 @@ const ROLE_LABELS = {
 
 const STATUS_LABELS = {
   devis:    'Devis',
-  planifie: 'Planifie',
+  planifie: 'Planifié',
   en_cours: 'En cours',
-  termine:  'Termine',
-  archive:  'Archive',
+  termine:  'Terminé',
+  archive:  'Archivé',
 };
 const STATUS_COLORS = {
   devis:    'bg-slate-700 text-slate-200',
@@ -893,7 +893,7 @@ function navigate(page) {
     b.classList.toggle('text-slate-400',  !active);
     b.classList.toggle('hover:bg-ink-700/50', !active);
   });
-  bind(document, 'page-title', { dashboard:'Tableau de bord', projects:'Chantiers', todos:'A prevoir', materials:'Materiel', tools:'Outillage', messages:'Messages', team:'Equipe', companies:'Entreprises' }[page] || '');
+  bind(document, 'page-title', { dashboard:'Tableau de bord', projects:'Chantiers', todos:'À prévoir', materials:'Matériel', tools:'Outillage', messages:'Messages', team:'Équipe', companies:'Entreprises' }[page] || '');
   renderPage();
 }
 
@@ -921,8 +921,8 @@ async function renderDashboard(host, force) {
 
   const kpis = [
     { label:'Chantiers actifs', value: projects.filter(p => p.status === 'en_cours').length, color:'text-amber-400' },
-    { label:'Planifies',        value: projects.filter(p => p.status === 'planifie').length, color:'text-sky-400' },
-    { label:'Termines',         value: projects.filter(p => p.status === 'termine').length,  color:'text-emerald-400' },
+    { label:'Planifiés',        value: projects.filter(p => p.status === 'planifie').length, color:'text-sky-400' },
+    { label:'Terminés',         value: projects.filter(p => p.status === 'termine').length,  color:'text-emerald-400' },
     { label:'Total',            value: projects.length, color:'text-brand-400' },
   ];
   if (showFinance) {
@@ -941,7 +941,7 @@ async function renderDashboard(host, force) {
   const recent = [...projects].sort((a,b) => new Date(b.updated_at) - new Date(a.updated_at)).slice(0, 6);
   const recentEl = $('[data-bind="recent"]', node);
   if (!recent.length) {
-    recentEl.innerHTML = `<p class="text-sm text-slate-500">Aucun chantier pour l'instant. ${isSuper ? '' : "Cree ton premier chantier dans l'onglet Chantiers."}</p>`;
+    recentEl.innerHTML = `<p class="text-sm text-slate-500">Aucun chantier pour l'instant. ${isSuper ? '' : "Crée ton premier chantier dans l'onglet Chantiers."}</p>`;
   } else {
     recentEl.innerHTML = recent.map(p => `
       <div class="flex items-center justify-between p-3 rounded-lg hover:bg-ink-800/50 transition">
@@ -957,7 +957,7 @@ async function renderDashboard(host, force) {
     `).join('');
   }
 
-  // ---- Alertes des modules metier (pas pour le super-admin) ----
+  // ---- Alertes des modules métier (pas pour le super-admin) ----
   const urgentEl = $('[data-bind="urgent-todos"]', node);
   const msgEl    = $('[data-bind="last-messages"]', node);
   if (isSuper) {
@@ -970,10 +970,10 @@ async function renderDashboard(host, force) {
     const today = todayISO();
     const open  = todos.filter(t => !t.done);
     const alerts = [
-      { label:'Taches en retard',     value: open.filter(t => t.due_date && t.due_date < today).length, page:'todos',     color:'text-rose-400' },
-      { label:"A faire aujourd'hui",  value: open.filter(t => t.due_date === today).length,             page:'todos',     color:'text-amber-400' },
-      { label:'Materiel a commander', value: materials.filter(m => m.status === 'a_commander').length, page:'materials', color:'text-sky-400' },
-      { label:'Outils a reparer',     value: tools.filter(t => t.status !== 'ok').length,              page:'tools',     color:'text-orange-400' },
+      { label:'Tâches en retard',     value: open.filter(t => t.due_date && t.due_date < today).length, page:'todos',     color:'text-rose-400' },
+      { label:"À faire aujourd'hui",  value: open.filter(t => t.due_date === today).length,             page:'todos',     color:'text-amber-400' },
+      { label:'Matériel à commander', value: materials.filter(m => m.status === 'a_commander').length, page:'materials', color:'text-sky-400' },
+      { label:'Outils à réparer',     value: tools.filter(t => t.status !== 'ok').length,              page:'tools',     color:'text-orange-400' },
     ];
     const alertsEl = $('[data-bind="alerts"]', node);
     alertsEl.innerHTML = alerts.map(a => `
@@ -990,11 +990,11 @@ async function renderDashboard(host, force) {
           <div class="flex items-center justify-between gap-3 p-3 rounded-lg bg-ink-900/40">
             <div class="min-w-0">
               <div class="font-medium truncate">${escapeHtml(t.title)}</div>
-              <div class="text-xs text-slate-500 truncate">${escapeHtml(projectName(t.project_id) || 'General')}</div>
+              <div class="text-xs text-slate-500 truncate">${escapeHtml(projectName(t.project_id) || 'Général')}</div>
             </div>
             <div class="flex items-center gap-2 shrink-0">${dueBadge(t)}${badge(TODO_PRIO[t.priority])}</div>
           </div>`).join('')
-      : '<p class="text-sm text-slate-500">Rien a signaler, tout est sous controle.</p>';
+      : '<p class="text-sm text-slate-500">Rien à signaler, tout est sous contrôle.</p>';
 
     const lastMsgs = sortMessages(msgs).slice(0, 3);
     msgEl.innerHTML = lastMsgs.length
@@ -1042,7 +1042,7 @@ async function renderProjects(host, force) {
   const newBtn = $('[data-action="new-project"]', node);
   if (newBtn) newBtn.addEventListener('click', () => openProjectModal(null));
 
-  // Capturer les elements AVANT host.appendChild(node) : apres, le fragment est vide
+  // Capturer les elements AVANT host.appendChild(node) : après, le fragment est vide
   const list  = $('[data-bind="list"]', node);
   const empty = $('[data-bind="empty"]', node);
   function renderList() {
@@ -1071,7 +1071,7 @@ async function renderProjects(host, force) {
         ${(p.city || p.address) ? `<div class="text-xs text-slate-500 mb-3">${escapeHtml([p.address, p.zip_code, p.city].filter(Boolean).join(' '))}</div>` : ''}
         <div class="flex items-center justify-between gap-2 pt-3 border-t border-ink-700/50">
           <div class="flex items-center gap-2 text-xs text-slate-400">
-            ${p.start_date ? `<span>${fmtDate(p.start_date)}${p.end_date ? ' &rarr; ' + fmtDate(p.end_date) : ''}</span>` : '<span class="text-slate-600">Dates non definies</span>'}
+            ${p.start_date ? `<span>${fmtDate(p.start_date)}${p.end_date ? ' &rarr; ' + fmtDate(p.end_date) : ''}</span>` : '<span class="text-slate-600">Dates non définies</span>'}
           </div>
           <span class="badge ${PRIO_COLORS[p.priority]}">${escapeHtml(p.priority)}</span>
         </div>
@@ -1145,7 +1145,7 @@ function openProjectModal(p) {
     }
     btn.disabled = false; btn.textContent = 'Enregistrer';
     if (res.error) { notify(res.error.message, 'error'); return; }
-    notify(p ? 'Chantier mis a jour' : 'Chantier cree', 'success');
+    notify(p ? 'Chantier mis à jour' : 'Chantier créé', 'success');
     close();
     state.projects = [];
     renderPage(true);
@@ -1158,10 +1158,10 @@ function openProjectModal(p) {
     delBtn.className = 'mr-auto text-sm font-medium text-rose-400 hover:text-rose-300 px-2 py-2';
     delBtn.textContent = 'Supprimer';
     delBtn.addEventListener('click', async () => {
-      if (!confirm(`Supprimer le chantier "${p.name}" ? Cette action est irreversible.`)) return;
+      if (!confirm(`Supprimer le chantier "${p.name}" ? Cette action est irréversible.`)) return;
       const { error } = await supa.from('projects').delete().eq('id', p.id);
       if (error) { notify(error.message, 'error'); return; }
-      notify('Chantier supprime', 'success');
+      notify('Chantier supprimé', 'success');
       close();
       state.projects = [];
       renderPage(true);
@@ -1174,7 +1174,7 @@ function openProjectModal(p) {
 }
 
 // ============================================================
-// MODULES METIER (Phase 7) : outillage, materiel, a prevoir, messages
+// MODULES METIER (Phase 7) : outillage, matériel, a prevoir, messages
 // ============================================================
 const cache = { tools:null, materials:null, todos:null, announcements:null, members:null };
 const moduleFilters = {};
@@ -1232,27 +1232,27 @@ const memberOptions  = () => [['', 'Personne en particulier'], ...(cache.members
 // ---- Libelles / couleurs ----
 const TOOL_STATUS = {
   ok:         ['OK',            'bg-emerald-900/60 text-emerald-300'],
-  reparation: ['En reparation', 'bg-amber-900/60 text-amber-300'],
+  reparation: ['En réparation', 'bg-amber-900/60 text-amber-300'],
   hs:         ['HS',            'bg-rose-900/70 text-rose-300'],
 };
-const TOOL_LOCATIONS  = { camion:'Camion', depot:'Depot', atelier:'Atelier', chantier:'Sur chantier' };
-const TOOL_CATEGORIES = ['Electroportatif', 'Outillage a main', 'Mesure / laser', 'Echafaudage / echelle', 'Securite / EPI', 'Vehicule', 'Autre'];
+const TOOL_LOCATIONS  = { camion:'Camion', depot:'Dépôt', atelier:'Atelier', chantier:'Sur chantier' };
+const TOOL_CATEGORIES = ['Électroportatif', 'Outillage à main', 'Mesure / laser', 'Échafaudage / échelle', 'Sécurité / EPI', 'Véhicule', 'Autre'];
 
 const MAT_STATUS = {
-  a_commander: ['A commander', 'bg-rose-900/60 text-rose-300'],
-  commande:    ['Commande',    'bg-sky-900/60 text-sky-300'],
+  a_commander: ['À commander', 'bg-rose-900/60 text-rose-300'],
+  commande:    ['Commandé',    'bg-sky-900/60 text-sky-300'],
   en_stock:    ['En stock',    'bg-slate-700 text-slate-200'],
-  livre:       ['Livre',       'bg-emerald-900/60 text-emerald-300'],
+  livre:       ['Livré',       'bg-emerald-900/60 text-emerald-300'],
 };
 const MAT_FLOW  = ['a_commander', 'commande', 'en_stock', 'livre'];
-const MAT_UNITS = ['unites', 'plaques', 'metres', 'm2', 'sacs', 'rouleaux', 'kg', 'litres', 'boites'];
+const MAT_UNITS = ['unités', 'plaques', 'mètres', 'm2', 'sacs', 'rouleaux', 'kg', 'litres', 'boîtes'];
 
 const TODO_PRIO = {
   urgente: ['Urgent', 'bg-rose-900/70 text-rose-300'],
   normale: ['Normal', 'bg-slate-700 text-slate-300'],
   basse:   ['Faible', 'bg-slate-800 text-slate-400'],
 };
-const TODO_CATEGORIES = ['Chantier', 'Commande', 'Administratif', 'Devis / client', 'Vehicule', 'Autre'];
+const TODO_CATEGORIES = ['Chantier', 'Commande', 'Administratif', 'Devis / client', 'Véhicule', 'Autre'];
 
 const MSG_PRIO = {
   info:      ['Information', 'bg-sky-900/60 text-sky-300',     'border-sky-500/40'],
@@ -1279,7 +1279,7 @@ function dueBadge(t) {
   return `<span class="badge bg-ink-700 text-slate-400">${fmtDate(t.due_date)}</span>`;
 }
 
-// ---- Dictee vocale (pratique sur chantier, gants aux mains) ----
+// ---- Dictée vocale (pratique sur chantier, gants aux mains) ----
 const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
 function micButton(target) {
   if (!SpeechRec || !target) return null;
@@ -1298,7 +1298,7 @@ function micButton(target) {
       const t = ev.results[0][0].transcript;
       target.value = target.value ? target.value + ' ' + t : t;
     };
-    rec.onerror = () => notify('Dictee indisponible', 'error');
+    rec.onerror = () => notify('Dictée indisponible', 'error');
     rec.onend = () => { rec = null; b.classList.remove('bg-rose-600'); };
     b.classList.add('bg-rose-600');
     rec.start();
@@ -1373,16 +1373,16 @@ async function saveRow(table, payload, existing) {
     ? await supa.from(table).update(payload).eq('id', existing.id)
     : await supa.from(table).insert({ ...payload, company_id: state.company?.id });
   if (res.error) { notify(res.error.message, 'error'); return false; }
-  notify(existing ? 'Modifications enregistrees' : 'Ajoute', 'success');
+  notify(existing ? 'Modifications enregistrées' : 'Ajouté', 'success');
   cache[table] = null;
   renderPage();
   return true;
 }
 async function deleteRow(table, row, label) {
-  if (!confirm(`Supprimer "${label}" ? Cette action est irreversible.`)) return false;
+  if (!confirm(`Supprimer "${label}" ? Cette action est irréversible.`)) return false;
   const { error } = await supa.from(table).delete().eq('id', row.id);
   if (error) { notify(error.message, 'error'); return false; }
-  notify('Supprime', 'success');
+  notify('Supprimé', 'success');
   cache[table] = null;
   renderPage();
   return true;
@@ -1399,7 +1399,7 @@ async function renderModule(host, mod, force) {
   const f = moduleFilters[mod.key] ||= { ...mod.defaultFilters };
 
   const filtersEl = $('[data-bind="filters"]', node);
-  const ctl = 'bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brand-500';
+  const ctl = 'bg-ink-900 border border-ink-700 rounded-lg pl-3 pr-9 py-2 text-sm focus:outline-none focus:border-brand-500';
   filtersEl.innerHTML = mod.filters.map(fl => fl.type === 'search'
     ? `<input data-filter="${fl.key}" placeholder="${escapeHtml(fl.placeholder)}" class="${ctl} w-60 max-w-full">`
     : `<select data-filter="${fl.key}" class="${ctl}">${(typeof fl.options === 'function' ? fl.options() : fl.options)
@@ -1427,7 +1427,7 @@ async function renderModule(host, mod, force) {
     const visible = rows.filter(r => mod.match(r, f));
     listEl.innerHTML = '';
     if (!visible.length) {
-      listEl.innerHTML = `<div class="text-center py-16 text-slate-500">${escapeHtml(rows.length ? 'Aucun resultat avec ces filtres.' : mod.empty)}</div>`;
+      listEl.innerHTML = `<div class="text-center py-16 text-slate-500">${escapeHtml(rows.length ? 'Aucun résultat avec ces filtres.' : mod.empty)}</div>`;
       return;
     }
     mod.render(listEl, visible, draw);
@@ -1444,14 +1444,14 @@ const MODULES = {
     defaultFilters: { q: '', status: '', location: '' },
     filters: [
       { key: 'q', type: 'search', placeholder: 'Rechercher un outil...' },
-      { key: 'status',   type: 'select', options: [['', 'Tous etats'], ...Object.entries(TOOL_STATUS).map(([k, v]) => [k, v[0]])] },
+      { key: 'status',   type: 'select', options: [['', 'Tous états'], ...Object.entries(TOOL_STATUS).map(([k, v]) => [k, v[0]])] },
       { key: 'location', type: 'select', options: [['', 'Tous emplacements'], ...Object.entries(TOOL_LOCATIONS)] },
     ],
     match: (r, f) => (!f.status || r.status === f.status) && (!f.location || r.location === f.location)
       && textMatch(f.q, [r.name, r.category, r.notes]),
     summary: rows => chip('Outils', rows.reduce((s, r) => s + (r.quantity || 0), 0))
       + chip('OK', rows.filter(r => r.status === 'ok').length, TOOL_STATUS.ok[1])
-      + chip('En reparation', rows.filter(r => r.status === 'reparation').length, TOOL_STATUS.reparation[1])
+      + chip('En réparation', rows.filter(r => r.status === 'reparation').length, TOOL_STATUS.reparation[1])
       + chip('HS', rows.filter(r => r.status === 'hs').length, TOOL_STATUS.hs[1]),
     render(listEl, rows) {
       const grid = document.createElement('div');
@@ -1464,7 +1464,7 @@ const MODULES = {
           <div class="flex items-start justify-between gap-3 mb-2">
             <div class="min-w-0">
               <div class="font-bold truncate">${escapeHtml(t.name)}</div>
-              <div class="text-xs text-slate-500">${escapeHtml(t.category || 'Sans categorie')}</div>
+              <div class="text-xs text-slate-500">${escapeHtml(t.category || 'Sans catégorie')}</div>
             </div>
             ${badge(TOOL_STATUS[t.status])}
           </div>
@@ -1485,12 +1485,12 @@ const MODULES = {
         values: row || {},
         fields: [
           { name: 'name', label: 'Nom', required: true, span: 2, mic: true, placeholder: 'Ex : Visseuse Makita 18V' },
-          { name: 'category', label: 'Categorie', type: 'select', options: [['', '-- Choisir --'], ...TOOL_CATEGORIES.map(c => [c, c])] },
-          { name: 'quantity', label: 'Quantite', type: 'number', min: 0, default: 1 },
-          { name: 'status',   label: 'Etat',        type: 'select', options: Object.entries(TOOL_STATUS).map(([k, v]) => [k, v[0]]) },
+          { name: 'category', label: 'Catégorie', type: 'select', options: [['', '-- Choisir --'], ...TOOL_CATEGORIES.map(c => [c, c])] },
+          { name: 'quantity', label: 'Quantité', type: 'number', min: 0, default: 1 },
+          { name: 'status',   label: 'État',        type: 'select', options: Object.entries(TOOL_STATUS).map(([k, v]) => [k, v[0]]) },
           { name: 'location', label: 'Emplacement', type: 'select', options: Object.entries(TOOL_LOCATIONS) },
           { name: 'project_id', label: 'Chantier (si sur chantier)', type: 'select', span: 2, options: projectOptions('-- Aucun --') },
-          { name: 'notes', label: 'Notes', type: 'textarea', span: 2, rows: 2, placeholder: 'Numero de serie, panne, pret...' },
+          { name: 'notes', label: 'Notes', type: 'textarea', span: 2, rows: 2, placeholder: 'Numéro de serie, panne, pret...' },
         ],
         onSubmit: p => {
           if (p.location !== 'chantier') p.project_id = null;
@@ -1503,8 +1503,8 @@ const MODULES = {
 
   // ---------------- MATERIEL ----------------
   materials: {
-    key: 'materials', table: 'materials', newLabel: 'Ajouter du materiel',
-    empty: 'Aucun materiel. Note ici ce qu\'il faut commander pour tes chantiers.',
+    key: 'materials', table: 'materials', newLabel: 'Ajouter du matériel',
+    empty: 'Aucun matériel. Note ici ce qu\'il faut commander pour tes chantiers.',
     defaultFilters: { q: '', project: '' },
     filters: [
       { key: 'q', type: 'search', placeholder: 'Rechercher (designation, fournisseur)...' },
@@ -1532,7 +1532,7 @@ const MODULES = {
             <div class="text-sm text-brand-400">${Number(m.quantity).toLocaleString('fr-FR')} ${escapeHtml(m.unit)}</div>
             <div class="text-xs text-slate-500 mt-1">${escapeHtml(projectName(m.project_id) || 'Stock general')}${m.supplier ? ' &middot; ' + escapeHtml(m.supplier) : ''}</div>
             ${m.needed_by ? `<div class="text-xs mt-1 ${late ? 'text-rose-300 font-semibold' : 'text-slate-400'}">Pour le ${fmtDate(m.needed_by)}${late ? ' (en retard)' : ''}</div>` : ''}
-            ${canManage() && i < MAT_FLOW.length - 1 ? `<button type="button" class="advance mt-2 w-full text-xs bg-ink-700 hover:bg-ink-600 text-slate-200 px-2 py-1.5 rounded-lg">Passer a &laquo; ${escapeHtml(MAT_STATUS[MAT_FLOW[i + 1]][0])} &raquo;</button>` : ''}
+            ${canManage() && i < MAT_FLOW.length - 1 ? `<button type="button" class="advance mt-2 w-full text-xs bg-ink-700 hover:bg-ink-600 text-slate-200 px-2 py-1.5 rounded-lg">Passer à &laquo; ${escapeHtml(MAT_STATUS[MAT_FLOW[i + 1]][0])} &raquo;</button>` : ''}
           `;
           card.querySelector('.advance')?.addEventListener('click', async e => {
             e.stopPropagation();
@@ -1550,16 +1550,16 @@ const MODULES = {
     },
     edit(row) {
       openFormModal({
-        title: row ? 'Modifier le materiel' : 'Ajouter du materiel',
+        title: row ? 'Modifier le matériel' : 'Ajouter du matériel',
         values: row || {},
         fields: [
-          { name: 'name', label: 'Designation', required: true, span: 2, mic: true, placeholder: 'Ex : Plaques BA13' },
-          { name: 'quantity', label: 'Quantite', type: 'number', step: '0.01', min: 0, default: 0 },
-          { name: 'unit',     label: 'Unite',    type: 'select', options: MAT_UNITS.map(u => [u, u]) },
+          { name: 'name', label: 'Désignation', required: true, span: 2, mic: true, placeholder: 'Ex : Plaques BA13' },
+          { name: 'quantity', label: 'Quantité', type: 'number', step: '0.01', min: 0, default: 0 },
+          { name: 'unit',     label: 'Unité',    type: 'select', options: MAT_UNITS.map(u => [u, u]) },
           { name: 'status',   label: 'Statut',   type: 'select', options: MAT_FLOW.map(s => [s, MAT_STATUS[s][0]]) },
           { name: 'supplier', label: 'Fournisseur', placeholder: 'Ex : Point P' },
           { name: 'project_id', label: 'Chantier', type: 'select', options: projectOptions('Stock general') },
-          { name: 'needed_by',  label: 'A avoir pour le', type: 'date' },
+          { name: 'needed_by',  label: 'À avoir pour le', type: 'date' },
           { name: 'notes', label: 'Notes', type: 'textarea', span: 2, rows: 2 },
         ],
         onSubmit: p => saveRow('materials', p, row),
@@ -1570,13 +1570,13 @@ const MODULES = {
 
   // ---------------- A PREVOIR ----------------
   todos: {
-    key: 'todos', table: 'todos', newLabel: 'Nouvelle tache',
-    empty: 'Aucune tache. Note ici tout ce qu\'il ne faut pas oublier.',
+    key: 'todos', table: 'todos', newLabel: 'Nouvelle tâche',
+    empty: 'Aucune tâche. Note ici tout ce qu\'il ne faut pas oublier.',
     defaultFilters: { view: 'open', who: '', project: '' },
     filters: [
-      { key: 'view', type: 'select', options: [['open', 'A faire'], ['done', 'Faites'], ['all', 'Toutes']] },
-      { key: 'who',  type: 'select', options: [['', 'Tout le monde'], ['me', 'Mes taches']] },
-      { key: 'project', type: 'select', options: () => [['', 'Tous les chantiers'], ['none', 'Taches generales'], ...state.projects.map(p => [p.id, p.name])] },
+      { key: 'view', type: 'select', options: [['open', 'À faire'], ['done', 'Faites'], ['all', 'Toutes']] },
+      { key: 'who',  type: 'select', options: [['', 'Tout le monde'], ['me', 'Mes tâches']] },
+      { key: 'project', type: 'select', options: () => [['', 'Tous les chantiers'], ['none', 'Tâches générales'], ...state.projects.map(p => [p.id, p.name])] },
     ],
     match: (r, f) => (f.view === 'all' || (f.view === 'done' ? r.done : !r.done))
       && (!f.who || r.assigned_to === state.user.id)
@@ -1584,7 +1584,7 @@ const MODULES = {
     summary: rows => {
       const open = rows.filter(r => !r.done);
       const today = todayISO();
-      return chip('A faire', open.length)
+      return chip('À faire', open.length)
         + chip('En retard', open.filter(r => r.due_date && r.due_date < today).length, 'bg-rose-900/60 text-rose-300')
         + chip('Urgentes', open.filter(r => r.priority === 'urgente').length, TODO_PRIO.urgente[1])
         + chip('Faites', rows.length - open.length, 'bg-emerald-900/60 text-emerald-300');
@@ -1596,7 +1596,7 @@ const MODULES = {
         const row = document.createElement('div');
         row.className = `flex items-start gap-3 p-3 rounded-lg hover:bg-ink-800/50 transition ${canManage() ? 'cursor-pointer' : ''}`;
         row.innerHTML = `
-          <button type="button" class="check mt-0.5 w-6 h-6 shrink-0 rounded-full border-2 flex items-center justify-center transition ${t.done ? 'bg-emerald-500 border-emerald-500 text-ink-950' : 'border-slate-500 hover:border-brand-400'}" title="${t.done ? 'Marquer a faire' : 'Marquer comme fait'}">
+          <button type="button" class="check mt-0.5 w-6 h-6 shrink-0 rounded-full border-2 flex items-center justify-center transition ${t.done ? 'bg-emerald-500 border-emerald-500 text-ink-950' : 'border-slate-500 hover:border-brand-400'}" title="${t.done ? 'Marquer à faire' : 'Marquer comme fait'}">
             ${t.done ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6L9 17l-5-5"/></svg>' : ''}
           </button>
           <div class="flex-1 min-w-0">
@@ -1620,7 +1620,7 @@ const MODULES = {
           t.done = !t.done;
           t.done_at = t.done ? new Date().toISOString() : null;
           t.done_by = t.done ? state.user.id : null;
-          if (t.done) notify('Tache terminee', 'success');
+          if (t.done) notify('Tâche terminée', 'success');
           redraw();
         });
         if (canManage()) row.addEventListener('click', () => MODULES.todos.edit(t));
@@ -1630,16 +1630,16 @@ const MODULES = {
     },
     edit(row) {
       openFormModal({
-        title: row ? 'Modifier la tache' : 'Nouvelle tache',
+        title: row ? 'Modifier la tâche' : 'Nouvelle tâche',
         values: row || {},
         fields: [
           { name: 'title', label: 'Titre', required: true, span: 2, mic: true, placeholder: 'Ex : Commander les rails R48' },
-          { name: 'details', label: 'Details', type: 'textarea', span: 2, rows: 2 },
-          { name: 'priority', label: 'Priorite', type: 'select', default: 'normale', options: [['normale', 'Normal'], ['urgente', 'Urgent'], ['basse', 'Faible']] },
-          { name: 'due_date', label: 'Echeance', type: 'date' },
-          { name: 'category', label: 'Categorie', type: 'select', options: [['', '-- Aucune --'], ...TODO_CATEGORIES.map(c => [c, c])] },
-          { name: 'project_id', label: 'Chantier', type: 'select', options: projectOptions('Tache generale') },
-          { name: 'assigned_to', label: 'Confiee a', type: 'select', span: 2, options: memberOptions },
+          { name: 'details', label: 'Détails', type: 'textarea', span: 2, rows: 2 },
+          { name: 'priority', label: 'Priorité', type: 'select', default: 'normale', options: [['normale', 'Normal'], ['urgente', 'Urgent'], ['basse', 'Faible']] },
+          { name: 'due_date', label: 'Échéance', type: 'date' },
+          { name: 'category', label: 'Catégorie', type: 'select', options: [['', '-- Aucune --'], ...TODO_CATEGORIES.map(c => [c, c])] },
+          { name: 'project_id', label: 'Chantier', type: 'select', options: projectOptions('Tâche générale') },
+          { name: 'assigned_to', label: 'Confiée à', type: 'select', span: 2, options: memberOptions },
         ],
         onSubmit: p => saveRow('todos', p, row),
         onDelete: row && (() => deleteRow('todos', row, row.title)),
@@ -1650,7 +1650,7 @@ const MODULES = {
   // ---------------- MESSAGES ----------------
   messages: {
     key: 'messages', table: 'announcements', newLabel: 'Nouveau message',
-    empty: "Aucun message. Le patron et les chefs peuvent publier des annonces visibles par toute l'equipe.",
+    empty: "Aucun message. Le patron et les chefs peuvent publier des annonces visibles par toute l'équipe.",
     defaultFilters: { priority: '' },
     filters: [
       { key: 'priority', type: 'select', options: [['', 'Tous les messages'], ...Object.entries(MSG_PRIO).map(([k, v]) => [k, v[0]])] },
@@ -1665,15 +1665,15 @@ const MODULES = {
         card.innerHTML = `
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
-              <div class="font-bold text-lg">${m.pinned ? '<span title="Epingle">&#128204;</span> ' : ''}${escapeHtml(m.title)}</div>
-              <div class="text-xs text-slate-500 mt-0.5">${escapeHtml(memberName(m.author_id) || 'Equipe')} &middot; ${fmtDateTime(m.created_at)}</div>
+              <div class="font-bold text-lg">${m.pinned ? '<span title="Épinglé">&#128204;</span> ' : ''}${escapeHtml(m.title)}</div>
+              <div class="text-xs text-slate-500 mt-0.5">${escapeHtml(memberName(m.author_id) || 'Équipe')} &middot; ${fmtDateTime(m.created_at)}</div>
             </div>
             ${badge(MSG_PRIO[m.priority])}
           </div>
           <div class="text-sm text-slate-200 mt-3 whitespace-pre-line">${escapeHtml(m.content)}</div>
           ${canManage() ? `
             <div class="flex gap-2 justify-end mt-4 pt-3 border-t border-ink-700/50">
-              <button type="button" class="pin text-xs bg-ink-700 hover:bg-ink-600 text-slate-200 px-3 py-1.5 rounded-lg">${m.pinned ? 'Desepingler' : 'Epingler'}</button>
+              <button type="button" class="pin text-xs bg-ink-700 hover:bg-ink-600 text-slate-200 px-3 py-1.5 rounded-lg">${m.pinned ? 'Désépingler' : 'Épingler'}</button>
               <button type="button" class="edit text-xs bg-ink-700 hover:bg-ink-600 text-slate-200 px-3 py-1.5 rounded-lg">Modifier</button>
             </div>` : ''}
         `;
@@ -1693,10 +1693,10 @@ const MODULES = {
         title: row ? 'Modifier le message' : 'Nouveau message',
         values: row || {},
         fields: [
-          { name: 'title', label: 'Titre', required: true, span: 2, mic: true, placeholder: "Ex : Reunion d'equipe lundi 7h30" },
+          { name: 'title', label: 'Titre', required: true, span: 2, mic: true, placeholder: "Ex : Réunion d'équipe lundi 7h30" },
           { name: 'content', label: 'Message', type: 'textarea', required: true, span: 2, rows: 5 },
           { name: 'priority', label: 'Importance', type: 'select', options: Object.entries(MSG_PRIO).map(([k, v]) => [k, v[0]]) },
-          { name: 'pinned', label: 'Epingle', type: 'checkbox', checkLabel: 'Garder en haut de la liste' },
+          { name: 'pinned', label: 'Épinglé', type: 'checkbox', checkLabel: 'Garder en haut de la liste' },
         ],
         onSubmit: p => saveRow('announcements', p, row),
         onDelete: row && (() => deleteRow('announcements', row, row.title)),
@@ -1706,7 +1706,7 @@ const MODULES = {
 };
 
 // ============================================================
-// JOURNAL DE CHANTIER (notes datees, ouvert a toute l'equipe)
+// JOURNAL DE CHANTIER (notes datees, ouvert a toute l'équipe)
 // ============================================================
 async function openNotesModal(project) {
   const node = tpl('tpl-modal-notes');
@@ -1768,7 +1768,7 @@ async function openNotesModal(project) {
 }
 
 // ============================================================
-// TEAM (equipe : membres + invitations)
+// TEAM (équipe : membres + invitations)
 // ============================================================
 async function renderTeam(host) {
   const node = tpl('tpl-page-team');
@@ -1828,19 +1828,19 @@ async function renderTeam(host) {
             <div class="font-medium truncate">${escapeHtml(inv.email)}</div>
             <div class="text-xs text-slate-500">${ROLE_LABELS[inv.role] || inv.role} &middot; expire ${fmtDate(inv.expires_at)}</div>
           </div>
-          ${isExpired ? '<span class="badge bg-rose-900/60 text-rose-300">expiree</span>' : ''}
+          ${isExpired ? '<span class="badge bg-rose-900/60 text-rose-300">expirée</span>' : ''}
           <button class="copy text-xs bg-ink-700 hover:bg-ink-600 text-slate-200 px-3 py-1.5 rounded-lg" title="Copier le lien">Copier</button>
-          <button class="revoke text-xs bg-rose-700/70 hover:bg-rose-600 text-white px-3 py-1.5 rounded-lg">Revoquer</button>
+          <button class="revoke text-xs bg-rose-700/70 hover:bg-rose-600 text-white px-3 py-1.5 rounded-lg">Révoquer</button>
         `;
         row.querySelector('.copy').addEventListener('click', async () => {
-          try { await navigator.clipboard.writeText(link); notify('Lien copie', 'success'); }
+          try { await navigator.clipboard.writeText(link); notify('Lien copié', 'success'); }
           catch { prompt('Copie le lien :', link); }
         });
         row.querySelector('.revoke').addEventListener('click', async () => {
-          if (!confirm(`Revoquer l'invitation pour ${inv.email} ?`)) return;
+          if (!confirm(`Révoquer l'invitation pour ${inv.email} ?`)) return;
           const { error } = await supa.rpc('revoke_invitation', { p_invitation_id: inv.id });
           if (error) { notify(error.message, 'error'); return; }
-          notify('Invitation revoquee', 'success'); renderPage(true);
+          notify('Invitation révoquée', 'success'); renderPage(true);
         });
         pendingEl.appendChild(row);
       });
@@ -1870,17 +1870,17 @@ function openInviteModal() {
       p_email: fd.get('email').trim(),
       p_role:  fd.get('role'),
     });
-    btn.disabled = false; btn.textContent = 'Generer le lien';
+    btn.disabled = false; btn.textContent = 'Générer le lien';
     if (error) { notify(error.message, 'error'); return; }
     const link = `${location.origin}${location.pathname}?invite=${data}`;
     linkEl.value = link;
     resultEl.classList.remove('hidden');
-    notify('Invitation creee', 'success');
+    notify('Invitation créée', 'success');
   });
 
   $('[data-action="copy"]', node).addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(linkEl.value); notify('Lien copie', 'success'); }
-    catch { linkEl.select(); document.execCommand('copy'); notify('Lien copie', 'success'); }
+    try { await navigator.clipboard.writeText(linkEl.value); notify('Lien copié', 'success'); }
+    catch { linkEl.select(); document.execCommand('copy'); notify('Lien copié', 'success'); }
   });
 
   document.body.appendChild(node);
@@ -1908,7 +1908,7 @@ async function renderCompanies(host) {
       row.innerHTML = `
         <div>
           <div class="font-medium">${escapeHtml(c.name)}</div>
-          <div class="text-xs text-slate-500">${escapeHtml(c.trade || '-')} &middot; cree le ${fmtDate(c.created_at)}</div>
+          <div class="text-xs text-slate-500">${escapeHtml(c.trade || '-')} &middot; créé le ${fmtDate(c.created_at)}</div>
         </div>
         <div class="flex gap-2">
           <button class="approve text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3 py-1.5 rounded-lg">Approuver</button>
@@ -1918,13 +1918,13 @@ async function renderCompanies(host) {
       row.querySelector('.approve').addEventListener('click', async () => {
         const { error } = await supa.rpc('approve_company', { p_company_id: c.id });
         if (error) { notify(error.message, 'error'); return; }
-        notify('Entreprise approuvee', 'success'); renderPage(true);
+        notify('Entreprise approuvée', 'success'); renderPage(true);
       });
       row.querySelector('.reject').addEventListener('click', async () => {
         if (!confirm(`Rejeter "${c.name}" ?`)) return;
         const { error } = await supa.rpc('reject_company', { p_company_id: c.id });
         if (error) { notify(error.message, 'error'); return; }
-        notify('Entreprise rejetee', 'success'); renderPage(true);
+        notify('Entreprise rejetée', 'success'); renderPage(true);
       });
       pendingEl.appendChild(row);
     });
@@ -1984,7 +1984,7 @@ async function tryAcceptInvite() {
     notify('Invitation : ' + error.message, 'error');
     return false;
   }
-  notify('Invitation acceptee, bienvenue !', 'success');
+  notify('Invitation acceptée, bienvenue !', 'success');
   await loadProfile();
   return true;
 }
@@ -2000,9 +2000,9 @@ async function boot() {
 
   if (!session) {
     if (inviteToken) {
-      // Memoriser le token pour l'utiliser apres signup/login
+      // Memoriser le token pour l'utiliser après signup/login
       sessionStorage.setItem('gc.pending_invite', inviteToken);
-      notify('Cree ton compte ou connecte-toi pour accepter l\'invitation', 'info');
+      notify('Crée ton compte ou connecte-toi pour accepter l\'invitation', 'info');
     }
     showAuth();
     return;
