@@ -7,15 +7,25 @@ const CFG_KEY = 'gc.config.v1';
 const TAB_KEY = 'gc.tab';
 // Projet Supabase de l'application. La clé "publishable" est publique par
 // conception : la securite vient des regles RLS de la base.
-const isRecoveryLink = /type=recovery/.test(location.hash);
+const hashParams = new URLSearchParams(location.hash.replace(/^#/, ''));
+const recoveryToken = hashParams.get('type') === 'recovery' ? hashParams.get('access_token') : null;
+const isRecoveryLink = !!recoveryToken;
 const linkError = /error=/.test(location.hash);
 let recoveryPending = isRecoveryLink;
+let recoveryVerified = false;
 
 const DEFAULT_CFG = {
   url: 'https://btxottwdtqfqtievrwwd.supabase.co',
   key: 'sb_publishable_rttYMFCyyAh9ofA4MxaCIA_bmy4-33p',
 };
-const customCfg = JSON.parse(localStorage.getItem(CFG_KEY) || 'null'); // autre projet (dev)
+// Autre projet Supabase : uniquement en developpement local. En ligne, l'adresse est figee,
+// sinon un reglage glisse dans le navigateur pourrait detourner la connexion.
+let customCfg = null;
+if (['localhost', '127.0.0.1'].includes(location.hostname)) {
+  try { customCfg = JSON.parse(localStorage.getItem(CFG_KEY) || 'null'); } catch { customCfg = null; }
+} else {
+  localStorage.removeItem(CFG_KEY);
+}
 const cfg = customCfg || DEFAULT_CFG;
 
 let supa = null;
@@ -87,7 +97,18 @@ function bind(scope, key, val) {
   $$(`[data-bind="${key}"]`, scope).forEach(el => { el.textContent = val ?? ''; });
 }
 
+// Traduit les messages techniques de la base en francais simple
+function friendly(msg) {
+  const m = String(msg ?? '');
+  if (/violates check constraint "[^"]*_len"/i.test(m)) return 'Texte trop long : raccourcis-le puis réessaie.';
+  if (/row-level security|permission denied/i.test(m))  return 'Action non autorisée avec ton compte.';
+  if (/duplicate key/i.test(m))                          return 'Cet élément existe déjà.';
+  if (/violates (check|foreign key|not-null) constraint/i.test(m)) return 'Information manquante ou incorrecte. Vérifie le formulaire.';
+  if (/failed to fetch|networkerror|load failed/i.test(m)) return 'Pas de connexion internet. Réessaie dans un instant.';
+  return m;
+}
 function notify(msg, type='info') {
+  msg = friendly(msg);
   const colors = {
     info:    'bg-slate-800 border-slate-600',
     success: 'bg-emerald-900/80 border-emerald-600',
@@ -113,8 +134,17 @@ function authError(error) {
   if (/invalid totp|mfa.*invalid|code.*invalid/i.test(m)) return 'Code incorrect ou expiré. Réessaie avec le code affiché en ce moment.';
   if (/different from the old/i.test(m))     return 'Choisis un mot de passe différent de l\'ancien.';
   if (/at least \d+ characters/i.test(m))    return 'Mot de passe trop court : 8 caractères minimum.';
+  if (/current password/i.test(m))            return 'Mot de passe actuel incorrect.';
+  if (/one character of each/i.test(m))       return passwordProblem('');
   if (/password/i.test(m))                   return 'Mot de passe refusé : choisis-en un plus long ou plus complexe.';
   return m;
+}
+
+const PW_RULE = '8 caractères minimum, avec une majuscule, une minuscule et un chiffre';
+// Renvoie un message si le mot de passe ne respecte pas la regle du serveur, sinon ''
+function passwordProblem(pw) {
+  const ok = pw.length >= 8 && /[a-z]/.test(pw) && /[A-Z]/.test(pw) && /[0-9]/.test(pw);
+  return ok ? '' : 'Mot de passe trop simple : ' + PW_RULE + '.';
 }
 
 function escapeHtml(s) {
@@ -130,7 +160,7 @@ function fmtDate(d) {
   return new Date(d).toLocaleDateString('fr-FR', { day:'2-digit', month:'short', year:'numeric' });
 }
 function initials(first, last) {
-  return ((first||'?')[0] + (last||'')[0]).toUpperCase();
+  return ((first||'?').charAt(0) + (last||'').charAt(0)).toUpperCase();
 }
 
 // ============================================================
@@ -180,13 +210,14 @@ function showAuth() {
     const f = new FormData(e.target);
     const btn = e.target.querySelector('button[type=submit]') || e.target.querySelector('button');
     btn.disabled = true; btn.textContent = '...';
-    const { error } = await supa.auth.signInWithPassword({
+    const { data, error } = await supa.auth.signInWithPassword({
       email: f.get('email').trim(),
       password: f.get('password'),
     });
     btn.disabled = false; btn.textContent = 'Se connecter';
     if (error) { notify(authError(error), 'error'); return; }
-    boot();
+    await boot();
+    if (data && data.weakPassword) notify('Ton mot de passe ne respecte plus les règles de sécurité. Change-le dans « Mon compte ».', 'info');
   });
 
   formSignup.addEventListener('submit', async e => {
@@ -196,9 +227,11 @@ function showAuth() {
     btn.disabled = true; btn.textContent = '...';
     const email = f.get('email').trim();
     const password = f.get('password');
+    const pb = passwordProblem(password);
+    if (pb) { btn.disabled = false; btn.textContent = 'Créer mon compte'; notify(pb, 'error'); return; }
     const { data, error } = await supa.auth.signUp({
       email, password,
-      options: { emailRedirectTo: location.href, data: {
+      options: { emailRedirectTo: location.origin + location.pathname, data: {
         first_name: f.get('first_name').trim(),
         last_name:  f.get('last_name').trim(),
       }}
@@ -272,9 +305,13 @@ function wirePasswordForm(form, done) {
     e.preventDefault();
     const f = new FormData(form);
     if (f.get('password') !== f.get('confirm')) { notify('Les deux mots de passe sont différents.', 'error'); return; }
+    const pb = passwordProblem(f.get('password'));
+    if (pb) { notify(pb, 'error'); return; }
     const btn = form.querySelector('button[type=submit]');
     btn.disabled = true;
-    const { error } = await supa.auth.updateUser({ password: f.get('password') });
+    const attrs = { password: f.get('password') };
+    if (f.get('current')) attrs.current_password = f.get('current');   // exige dans « Mon compte »
+    const { error } = await supa.auth.updateUser(attrs);
     btn.disabled = false;
     if (error) { notify(authError(error), 'error'); return; }
     notify('Mot de passe enregistré', 'success');
@@ -284,6 +321,7 @@ function wirePasswordForm(form, done) {
 function showNewPassword() {
   const node = tpl('tpl-newpass');
   wirePasswordForm($('form[data-form="newpass"]', node), () => { recoveryPending = false; boot(); });
+  $('button[data-action="logout"]', node).addEventListener('click', () => { recoveryPending = false; logout(); });
   render(node);
 }
 
@@ -315,7 +353,8 @@ function openAccount() {
     <p class="text-sm text-slate-400 mb-5">${escapeHtml(state.profile.email)} · ${escapeHtml(ROLE_LABELS[state.profile.role] || '')}</p>
     <h3 class="font-semibold mb-3">Changer mon mot de passe</h3>
     <form data-form="password" class="space-y-3">
-      <input name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="Nouveau mot de passe (8 caractères min.)" class="${input}">
+      <input name="current" type="password" required autocomplete="current-password" placeholder="Mot de passe actuel" class="${input}">
+      <input name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="Nouveau mot de passe" class="${input}">
       <input name="confirm" type="password" required minlength="8" autocomplete="new-password" placeholder="Confirmation" class="${input}">
       <button type="submit" class="w-full bg-brand-500 hover:bg-brand-400 text-onbrand font-bold py-2.5 rounded-lg transition">Enregistrer</button>
     </form>
@@ -662,7 +701,7 @@ async function openCompanyDetail(id) {
       <thead class="text-xs uppercase tracking-wide text-slate-500"><tr>${['Chantier', 'Statut', 'Client', 'Adresse', 'Dates', 'Budget HT'].map(th).join('')}</tr></thead>
       <tbody class="divide-y divide-ink-700/50">${d.projects.map(p => `<tr>
         ${td(`<div class="font-medium">${escapeHtml(p.name)}</div><div class="text-xs text-slate-500">${escapeHtml(p.reference || '')}</div>`)}
-        ${td(`<span class="badge ${STATUS_COLORS[p.status]} whitespace-nowrap">${STATUS_LABELS[p.status] || p.status}</span>`)}
+        ${td(`<span class="badge ${STATUS_COLORS[p.status]} whitespace-nowrap">${escapeHtml(STATUS_LABELS[p.status] || p.status)}</span>`)}
         ${td(`${escapeHtml(p.client_name || '-')}<div class="text-xs text-slate-500">${link('tel:', p.client_phone)} ${link('mailto:', p.client_email)}</div>`)}
         ${td(escapeHtml([p.address, p.zip_code, p.city].filter(Boolean).join(' ') || '-'), 'text-slate-400')}
         ${td(p.start_date ? `${fmtDate(p.start_date)} → ${p.end_date ? fmtDate(p.end_date) : '…'}` : '-', 'whitespace-nowrap text-slate-400')}
@@ -694,7 +733,7 @@ async function renderAdminDashboard(host) {
     ? '<p class="text-sm text-slate-500 py-8 text-center">Le comptage vient de démarrer : les visites apparaîtront ici.</p>'
     : `<div class="flex items-end gap-[3px] h-40" role="img" aria-label="Visites par jour sur 30 jours">
         ${visits.map(v => `
-          <div class="flex-1 h-full flex flex-col justify-end" title="${dayLabel(v.day)} : ${v.member} connecté(s), ${v.visitor} visiteur(s)">
+          <div class="flex-1 h-full flex flex-col justify-end" title="${dayLabel(v.day)} : ${escapeHtml(v.member)} connecté(s), ${escapeHtml(v.visitor)} visiteur(s)">
             <div class="bg-sky-500 rounded-t-sm" style="height:${v.visitor / max * 100}%"></div>
             <div class="bg-brand-500 ${v.visitor ? '' : 'rounded-t-sm'}" style="height:${v.member / max * 100}%"></div>
           </div>`).join('')}
@@ -756,8 +795,8 @@ async function renderAdminDashboard(host) {
         <tbody class="divide-y divide-ink-700/50">
           ${companies.map(c => `<tr>
             ${td(`<div class="font-medium">${escapeHtml(c.name)}</div><div class="text-xs text-slate-500">${escapeHtml(c.trade || '-')}</div>`)}
-            ${td(badge(COMPANY_STATUS[c.status] || [c.status, 'bg-slate-700']))}
-            ${td(c.members)}${td(c.projects)}
+            ${td(badge(COMPANY_STATUS[c.status] || [escapeHtml(c.status), 'bg-slate-700']))}
+            ${td(escapeHtml(c.members))}${td(escapeHtml(c.projects))}
             ${td(fmtDate(c.created_at), 'whitespace-nowrap text-slate-400')}
             ${td(fmtAgo(c.last_activity), 'whitespace-nowrap text-slate-400')}
             ${td(`<div class="flex gap-2 justify-end">${btn('bg-brand-500 hover:bg-brand-400 text-onbrand', 'view-company', c.id, 'Voir la fiche')}${
@@ -1428,7 +1467,7 @@ const MODULES = {
           </div>
           <div class="flex items-center justify-between text-sm text-slate-300 pt-3 border-t border-ink-700/50">
             <span>&#128205; ${escapeHtml(where || '-')}</span>
-            <span class="text-slate-400">x${t.quantity}</span>
+            <span class="text-slate-400">x${escapeHtml(t.quantity)}</span>
           </div>
           ${t.notes ? `<div class="text-xs text-slate-500 mt-2 line-clamp-2">${escapeHtml(t.notes)}</div>` : ''}
         `;
@@ -1883,12 +1922,12 @@ async function renderTeam(host) {
       const row = document.createElement('div');
       row.className = 'flex items-center gap-3 p-3 rounded-lg hover:bg-ink-800/50';
       row.innerHTML = `
-        <div class="w-9 h-9 rounded-full bg-gradient-to-br from-brand-500 to-pink-500 flex items-center justify-center font-bold text-onbrand text-sm">${initials(m.first_name, m.last_name)}</div>
+        <div class="w-9 h-9 rounded-full bg-gradient-to-br from-brand-500 to-pink-500 flex items-center justify-center font-bold text-onbrand text-sm">${escapeHtml(initials(m.first_name, m.last_name))}</div>
         <div class="flex-1 min-w-0">
           <div class="font-medium truncate">${escapeHtml((m.first_name || '') + ' ' + (m.last_name || '')).trim() || escapeHtml(m.email)}</div>
           <div class="text-xs text-slate-500 truncate">${escapeHtml(m.email)}</div>
         </div>
-        <span class="badge bg-ink-700 text-slate-300">${ROLE_LABELS[m.role] || m.role}</span>
+        <span class="badge bg-ink-700 text-slate-300">${escapeHtml(ROLE_LABELS[m.role] || m.role)}</span>
         <span class="badge ${m.status === 'active' ? 'bg-emerald-900/60 text-emerald-300' : 'bg-amber-900/60 text-amber-300'}">${escapeHtml(m.status)}</span>
       `;
       membersEl.appendChild(row);
@@ -1913,7 +1952,7 @@ async function renderTeam(host) {
         row.innerHTML = `
           <div class="flex-1 min-w-0">
             <div class="font-medium truncate">${escapeHtml(inv.email)}</div>
-            <div class="text-xs text-slate-500">${ROLE_LABELS[inv.role] || inv.role} &middot; expire ${fmtDate(inv.expires_at)}</div>
+            <div class="text-xs text-slate-500">${escapeHtml(ROLE_LABELS[inv.role] || inv.role)} &middot; expire ${fmtDate(inv.expires_at)}</div>
           </div>
           ${isExpired ? '<span class="badge bg-rose-900/60 text-rose-300">expirée</span>' : ''}
           <button class="copy text-xs bg-ink-700 hover:bg-ink-600 text-slate-200 px-3 py-1.5 rounded-lg" title="Copier le lien">Copier</button>
@@ -2097,6 +2136,11 @@ async function boot() {
     return;
   }
   state.user = session.user;
+  // Ecran « nouveau mot de passe » seulement si la session vient bien du lien recu par email
+  // (verifie une seule fois : le jeton change ensuite, par exemple apres le code de double authentification)
+  if (recoveryPending && !recoveryVerified) {
+    if (session.access_token === recoveryToken) recoveryVerified = true; else recoveryPending = false;
+  }
   logVisit(true);
   // Double authentification activee : le code est demande avant tout le reste
   const { data: aal } = await supa.auth.mfa.getAuthenticatorAssuranceLevel();

@@ -7,6 +7,13 @@
 
 ## Fait depuis cette analyse
 
+- Vérification de sécurité complète (base, réglages de connexion, code, historique du dépôt) et durcissement (`sql/018_durcissement.sql`) :
+  - taille maximale sur tous les textes saisis ; une photo ne peut être rattachée qu'à une seule note ;
+  - mot de passe : 8 caractères avec majuscule, minuscule et chiffre ; mot de passe actuel exigé pour en changer dans « Mon compte » ;
+  - email d'alerte quand le mot de passe change ou que la double authentification est activée ou retirée ;
+  - connexion par « lien magique » désactivée (non utilisée) ;
+  - l'appli en ligne ne peut plus être redirigée vers un autre projet Supabase, et un faux lien « nouveau mot de passe » est ignoré ;
+  - messages d'erreur techniques traduits, affichages protégés de façon systématique.
 - Emails de compte envoyés depuis `no-reply@babtech.fr` (Resend, domaine vérifié), en français (`docs/emails/`) ; confirmation de l'adresse email obligatoire à l'inscription ; mot de passe de 8 caractères minimum imposé par le serveur.
 - Mot de passe oublié (lien par email), changement de mot de passe dans « Mon compte », mot de passe provisoire créé par le super-admin.
 - Pilotage super-admin : demandes, visites, comptes, fiche complète de chaque entreprise, suspension, journal des actions.

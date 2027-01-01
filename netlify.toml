@@ -14,7 +14,7 @@
     Permissions-Policy = "camera=(self), microphone=(self), geolocation=(self)"
     Strict-Transport-Security = "max-age=31536000; includeSubDomains"
     # Le navigateur n'exécute que le code servi par ce site, et ne parle qu'à ce site et à Supabase.
-    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://btxottwdtqfqtievrwwd.supabase.co; connect-src 'self' https://btxottwdtqfqtievrwwd.supabase.co wss://btxottwdtqfqtievrwwd.supabase.co; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 
 [[headers]]
   for = "/sw.js"

@@ -1,5 +1,9 @@
 {
   "recovery": "Réinitialise ton mot de passe GestChantier",
   "confirmation": "Confirme ton adresse email GestChantier",
-  "email_change": "Confirme ta nouvelle adresse email GestChantier"
+  "email_change": "Confirme ta nouvelle adresse email GestChantier",
+  "password_changed_notification": "Ton mot de passe GestChantier a été modifié",
+  "mfa_factor_enrolled_notification": "Double authentification activée sur GestChantier",
+  "mfa_factor_unenrolled_notification": "Double authentification désactivée sur GestChantier",
+  "email_changed_notification": "L'adresse email de ton compte GestChantier a changé"
 }
