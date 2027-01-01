@@ -13,6 +13,12 @@
 - Widgets : ma journée avec itinéraire, livraisons et commandes, dernières notes du journal, devis à relancer.
 - Thème clair ou sombre.
 - Brouillons des documents légaux dans `docs/legal/`.
+- Photos de chantier dans le journal (espace privé, réduites avant l'envoi).
+- Planning de la semaine : un chantier par personne et par jour, repris sur le tableau de bord.
+- Cloche des nouveautés (tâches, messages, planning, notes) à l'ouverture de l'application.
+- Double authentification par code à 6 chiffres, vérifiée côté base de données.
+- Déconnexion de ses autres appareils.
+- Plus aucun code chargé depuis un site extérieur, et règle de sécurité du navigateur (CSP) qui l'interdit.
 
 ## En résumé
 

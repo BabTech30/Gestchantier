@@ -1,6 +1,5 @@
-# Netlify config — deploy public/ as a static site
-# Le repo GitHub est connecte a Netlify : a chaque push sur main,
-# Netlify rebuild et redeploie automatiquement.
+# Netlify : sert le dossier public/ tel quel (site statique).
+# public/app.css et public/vendor/ sont construits à l'avance avec « npm run build » puis enregistrés dans le dépôt.
 
 [build]
   publish = "public"
@@ -12,7 +11,10 @@
     X-Frame-Options = "DENY"
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
-    Permissions-Policy = "camera=(), microphone=(), geolocation=(self)"
+    Permissions-Policy = "camera=(self), microphone=(self), geolocation=(self)"
+    Strict-Transport-Security = "max-age=31536000; includeSubDomains"
+    # Le navigateur n'exécute que le code servi par ce site, et ne parle qu'à ce site et à Supabase.
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 
 [[headers]]
   for = "/sw.js"

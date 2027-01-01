@@ -54,18 +54,27 @@ const db = {
     { id:'a-3', company_id:C, title:'Nouveau camion disponible', content:'Le Master est arrivé. Les clés sont au bureau.', priority:'info', pinned:false, author_id:'u-admin', created_at:ts(-4, 9) },
   ],
   project_notes: [
-    { id:'n-1', company_id:C, project_id:'p-1', content:'Placo posé dans le salon et le couloir. Reste les bandes demain matin.', author_id:'u-ouv', created_at:ts(0, 16) },
+    { id:'n-1', company_id:C, project_id:'p-1', content:'Placo posé dans le salon et le couloir. Reste les bandes demain matin.', photo_path:'c-1/p-1/demo.jpg', author_id:'u-ouv', created_at:ts(0, 16) },
     { id:'n-2', company_id:C, project_id:'p-1', content:'La cliente souhaite une niche en plus dans la salle de bain. Devis complémentaire à prévoir.', author_id:'u-chef', created_at:ts(-1, 11) },
     { id:'n-3', company_id:C, project_id:'p-1', content:'Livraison des montants reçue, tout est conforme.', author_id:'u-ouv2', created_at:ts(-3, 9) },
   ],
   invitations: [],
+  assignments: [],
 };
+// Planning de demo : la semaine en cours
+{ const mon = -((new Date().getDay() + 6) % 7); const plan = { 'u-ouv':['p-1','p-1','p-1','p-2','p-2'], 'u-ouv2':['p-2','p-2','p-2','p-2','p-1'], 'u-chef':['p-1','p-2','p-1','p-3','p-1'], 'u-admin':['p-4',null,'p-3',null,null] };
+  Object.entries(plan).forEach(([u, list]) => list.forEach((p, i) => p && db.assignments.push({ id:`as-${u}-${i}`, company_id:C, project_id:p, user_id:u, day:day(mon + i), created_by:'u-admin', created_at:ts(-1, 18) })));
+  db.assignments.push({ id:'as-prev', company_id:C, project_id:'p-1', user_id:'u-ouv', day:day(mon + 5 - 7), created_by:'u-admin', created_at:ts(-8) }); }
+const PHOTO = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#cbd5e1"/><stop offset="1" stop-color="#94a3b8"/></linearGradient></defs><rect width="800" height="500" fill="url(#g)"/><rect x="60" y="80" width="300" height="360" fill="#f1f5f9" stroke="#64748b" stroke-width="4"/><rect x="380" y="80" width="360" height="360" fill="#e2e8f0" stroke="#64748b" stroke-width="4"/><path d="M60 260h300M380 200h360M560 80v360" stroke="#94a3b8" stroke-width="3"/></svg>');
+const mfa = { factors: [] };
 db.projects_safe = db.projects;
 let n = 100;
 class Q {
   constructor(t){ this.t=t; this.op='select'; this.filters=[]; this.payload=null; this.one=false; }
   select(){ return this; } order(){ return this; } limit(n){ this.max=n; return this; } single(){ this.one=true; return this; }
   eq(k,v){ this.filters.push(r => r[k]===v); return this; }
+  gt(k,v){ this.filters.push(r => r[k]>v); return this; } gte(k,v){ this.filters.push(r => r[k]>=v); return this; } lte(k,v){ this.filters.push(r => r[k]<=v); return this; }
+  upsert(p){ this.op='upsert'; this.payload=p; return this; }
   is(k,v){ this.filters.push(r => (r[k]??null)===v); return this; }
   not(k,op,v){ this.filters.push(r => (r[k]??null)!==v); return this; }
   maybeSingle(){ this.one=true; return this; }
@@ -76,7 +85,9 @@ class Q {
   run(){
     const tbl = db[this.t] || (db[this.t]=[]);
     const match = r => this.filters.every(f => f(r));
-    if (this.op==='insert') { const row={ id:'x-'+(n++), created_at:new Date().toISOString(), author_id:uid, created_by:uid, ...this.payload }; tbl.push(row); return { data:row, error:null }; }
+    const mk = p => ({ id:'x-'+(n++), created_at:new Date().toISOString(), author_id:uid, created_by:uid, ...p });
+    if (this.op==='upsert') { const p=this.payload, old=tbl.find(r => r.user_id===p.user_id && r.day===p.day); if (old) Object.assign(old, p); else tbl.push(mk(p)); return { data:null, error:null }; }
+    if (this.op==='insert') { const rows=[].concat(this.payload).map(mk); tbl.push(...rows); return { data:rows[0], error:null }; }
     if (this.op==='update') { tbl.filter(match).forEach(r => Object.assign(r, this.payload)); return { data:null, error:null }; }
     if (this.op==='delete') { for (let i=tbl.length-1;i>=0;i--) if (match(tbl[i])) tbl.splice(i,1); return { data:null, error:null }; }
     let rows = tbl.filter(match).map(r => ({...r}));
@@ -102,8 +113,15 @@ function adminOverview() {
 }
 export function createClient(){
   return {
-    auth: { getSession: async () => ({ data:{ session:{ user:{ id:uid } } }, error:null }), onAuthStateChange(){}, signOut: async () => ({}), updateUser: async () => ({ data:{}, error:null }), resetPasswordForEmail: async () => ({ data:{}, error:null }) },
+    auth: { getSession: async () => ({ data:{ session:{ user:{ id:uid } } }, error:null }), onAuthStateChange(){}, signOut: async () => ({}), refreshSession: async () => ({}),
+      mfa: { getAuthenticatorAssuranceLevel: async () => ({ data:{ currentLevel:'aal1', nextLevel:'aal1' }, error:null }),
+        listFactors: async () => ({ data:{ all:mfa.factors, totp:mfa.factors.filter(f => f.status==='verified') }, error:null }),
+        enroll: async () => { const f={ id:'f-'+(n++), status:'unverified' }; mfa.factors.push(f); return { data:{ id:f.id, totp:{ qr_code:PHOTO, secret:'JBSWY3DPEHPK3PXP', uri:'otpauth://totp/GestChantier?secret=JBSWY3DPEHPK3PXP' } }, error:null }; },
+        challengeAndVerify: async ({ factorId, code }) => { if (code !== '123456') return { data:null, error:{ message:'Invalid TOTP code entered' } }; mfa.factors.find(f => f.id===factorId).status='verified'; return { data:{}, error:null }; },
+        unenroll: async ({ factorId }) => { mfa.factors = mfa.factors.filter(f => f.id!==factorId); return { data:{}, error:null }; } }, updateUser: async () => ({ data:{}, error:null }), resetPasswordForEmail: async () => ({ data:{}, error:null }) },
     from: t => new Q(t),
+    storage: { from: () => ({ createSignedUrls: async paths => ({ data: paths.map(path => ({ path, signedUrl: PHOTO })), error:null }),
+      upload: async () => ({ data:{}, error:null }), remove: async () => ({ data:[], error:null }) }) },
     rpc: async (fn, a) => {
       if (fn === 'log_visit') return { data:null, error:null };
       if (fn === 'admin_recent_log') return { data:[{ at:ts(0, 9), action:'Entreprise approuvée', target:'Toitures Roux', actor_email:'contact@gestchantier.example' }, { at:ts(-2, 14), action:'Mot de passe réinitialisé', target:'m.roux@toitures-roux.example', actor_email:'contact@gestchantier.example' }], error:null };

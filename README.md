@@ -66,7 +66,7 @@ GestChantier-SaaS/
 ## ▶️ Démarrer en local
 
 **Option 1 — Manuel (5 min) :**
-1. Applique les migrations SQL dans Supabase (SQL Editor) **dans l'ordre** : `001`, `002`, puis `004` → `016`.
+1. Applique les migrations SQL dans Supabase (SQL Editor) **dans l'ordre** : `001`, `002`, puis `004` → `017`.
 2. Crée ton compte super-admin dans Supabase Auth, puis exécute `sql/003_seed_super_admin.sql` (en dernier).
 3. Ouvre `public/app.html` dans un navigateur (double-clic ou `python3 -m http.server` dans `/public`).
 4. Pour utiliser un autre projet Supabase, change `DEFAULT_CFG` (URL + clé publishable) dans `public/app.html`.
@@ -112,3 +112,11 @@ Page **Équipe** (admin uniquement) → bouton "Inviter un membre" → email + r
 ## 📝 Licence
 
 Privé — © BabTech30
+
+## Modifier l'apparence ou mettre à jour la bibliothèque Supabase
+
+L'application ne charge aucun code depuis un site extérieur : la feuille de style et la bibliothèque Supabase sont servies depuis `public/`.
+
+- Après avoir ajouté ou changé des classes dans `public/app.html` ou `public/app.js` : `npm install` puis `npm run build:css` (régénère `public/app.css` à partir de `src/app.css`).
+- Pour changer de version de Supabase : modifier `package.json`, puis `npm install && npm run build:vendor`.
+- Les fichiers générés (`public/app.css`, `public/vendor/supabase.js`) sont enregistrés dans le dépôt : Netlify ne construit rien.

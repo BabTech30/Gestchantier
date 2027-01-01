@@ -2,10 +2,14 @@
 // Pour un SaaS avec donnees live, on prefere toujours le reseau,
 // et on utilise le cache UNIQUEMENT en cas de coupure (mode chantier).
 
-const CACHE = 'gc-v1';
+const CACHE = 'gc-v2';
 const SHELL = [
   '/',
   '/app.html',
+  '/app.css',
+  '/app.js',
+  '/theme.js',
+  '/vendor/supabase.js',
   '/manifest.webmanifest',
   '/icon.svg',
 ];
@@ -32,7 +36,7 @@ self.addEventListener('fetch', (event) => {
   // Ne pas mettre en cache les requetes Supabase (donnees live + auth)
   if (req.method !== 'GET' || /supabase\.co/.test(req.url)) return;
 
-  // Same-origin uniquement (pas le CDN tailwind, pas esm.sh)
+  // Même origine uniquement
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
