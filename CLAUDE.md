@@ -1,6 +1,6 @@
 # GestChantier — à lire avant de travailler
 
-Appli de suivi de chantier pour artisans, vendue par BabTech. JavaScript simple sans framework, base Supabase, site Netlify.
+Appli de suivi de chantier pour artisans, vendue par BabTech. JavaScript simple sans framework, base Supabase, site chez Hostinger (https://gestchantier.babtech.fr).
 **Où on en est et ce qui suit : [`docs/suivi.md`](docs/suivi.md). Qui utilise quoi dans le code : [`docs/carte.md`](docs/carte.md).**
 
 ## Avec le propriétaire du projet
@@ -36,7 +36,7 @@ Une suite seule : lancer `python3 -m http.server 8766 -d public`, puis `MENU=1 V
 - **Les prix, budgets et taux ne sortent jamais vers un compagnon ou un intervenant**, y compris dans une réponse du serveur que l'écran n'affiche pas.
 - Ce que l'intervenant déclare ne compte qu'après validation par le patron ou un chef.
 - Tout geste qui écrit : dire si ça n'est pas passé, pouvoir réessayer sans doublon, offrir « Annuler » quand c'est possible.
-- Texte saisi toujours affiché avec `escapeHtml`. Aucun script extérieur : la règle de sécurité (`netlify.toml`) les bloque.
+- Texte saisi toujours affiché avec `escapeHtml`. Aucun script extérieur : la règle de sécurité (`public/.htaccess`, recopiée dans `netlify.toml`) les bloque.
 - Un fichier de `public/` a changé : augmenter `CACHE` dans `public/sw.js` **à la mise en ligne**, sinon les téléphones gardent l'ancien.
 - La fausse base doit imiter la vraie : une fonction SQL changée se change aussi dans `promo/fake-supabase.js`.
 - Un essai SQL qui appelle `reminders_tick` lui donne une date proche d'aujourd'hui : il efface le journal de plus de 60 jours.
@@ -48,6 +48,6 @@ Une suite seule : lancer `python3 -m http.server 8766 -d public`, puis `MENU=1 V
 3. `npm run verifier` ; relire ses propres changements avec un œil critique ; `npm run verifier:tout`.
 4. Mettre à jour `docs/suivi.md` dans le même enregistrement. Une règle apprise à ses dépens s'ajoute ici, en une ligne.
 
-**Mise en ligne**, après accord : base d'abord (la migration exacte du dépôt, compter les données avant et après, relancer les conseils de sécurité de Supabase), puis les fonctions serveur sans contrôle automatique du jeton (elles le font elles-mêmes), puis le site. Netlify n'est pas relié à GitHub : envoyer le code ne met rien en ligne. Comparer enfin les fichiers en ligne avec ceux du dépôt. Écarts normaux : dans les pages HTML, l'hébergeur ajoute son badge (`/.netlify/scripts/hud`) et raccourcit les liens ; toute autre différence est une erreur.
+**Mise en ligne**, après accord : base d'abord (la migration exacte du dépôt, compter les données avant et après, relancer les conseils de sécurité de Supabase), puis les fonctions serveur sans contrôle automatique du jeton (elles le font elles-mêmes), puis le site. Le site : emballer le contenu de `public/` (avec `.htaccess`) dans un zip, l'envoyer puis le déployer sur `gestchantier.babtech.fr` avec le connecteur Hostinger (`hosting_files_generate-upload-url`, puis `hosting_websites_deploy-static-site-archive`), **jamais sur `babtech.fr`**, qui est un autre site du même hébergement. Rien n'est relié à GitHub : envoyer le code ne met rien en ligne. Comparer enfin les fichiers en ligne avec ceux du dépôt. Écart normal : les icônes PNG sont recompressées (mêmes pixels) ; toute autre différence est une erreur.
 
 **Graphify** ne lit que la branche principale. N'utiliser sa carte que si son `commitSha` est celui du dépôt (`git rev-parse HEAD`) ; sinon `npm run impact`, qui lit toujours le code présent.

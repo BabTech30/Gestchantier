@@ -1,6 +1,6 @@
 # Tester GestChantier
 
-Lien : https://gestchantier-app.netlify.app
+Lien : https://gestchantier.babtech.fr
 
 1. Ouvre le lien, puis **Inscription** : prénom, nom, email, mot de passe (8 caractères minimum).
 2. Donne un nom à ton entreprise et choisis ton métier.

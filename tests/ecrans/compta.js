@@ -83,7 +83,8 @@ L.run(async ({ open, ok }) => {
     await fill(p, { kind: 'repas', note: 'Café client', amount: '4,20' }); await send(p);
     const all = await rows(p); ok(all.length === 4 && all.some(x => x.note === 'Café client' && x.kind === 'repas' && x.amount === 4.2) && await p.db(() => window.__db.project_notes.length) === notes, 'rangé en comptabilité, rien dans le journal du chantier');
     ok(/comptabilité/i.test(await toast(p)) && await p.locator('[data-modal]').count() === 0, 'c\'est dit : ' + await toast(p));
-    await p.locator('[data-bind="quick-photo"]').setInputFiles(JPG); await p.t(900); await sheet(p).locator('form[data-form="quick-photo"] button[type=submit]').click(); await p.t(1500); await p.waitForTimeout(450); await p.t(800);
+    await p.locator('[data-bind="quick-photo"]').setInputFiles(JPG); await p.t(900); await sheet(p).locator('form[data-form="quick-photo"] button[type=submit]').click();
+    for (let i = 0; i < 30 && await p.db(() => window.__db.project_notes.length) === notes; i++) { await p.t(300); await p.waitForTimeout(150); }   // la photo est réduite en temps réel : plus long sur une machine chargée
     ok(await p.db(() => window.__db.project_notes.length) === notes + 1 && (await rows(p)).length === 4, 'et côté chantier, la photo va toujours au journal'); }
   if (L.S()) { const p = await open({ seed: seed('db.projects.length = 0;') }); await p.locator('[data-bind="quick-photo"]').setInputFiles(JPG); await p.t(900);
     ok(await sheet(p).locator('form[data-form="receipt"]').isVisible() && await sheet(p).locator('[data-dest]').count() === 0, 'patron sans chantier : la photo va droit à la comptabilité'); }

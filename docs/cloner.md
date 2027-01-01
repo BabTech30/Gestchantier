@@ -10,7 +10,7 @@ Comptes et invitations, cloisonnement par entreprise, offres, super-admin, rappe
 
 | À changer | Où |
 |---|---|
-| Base de données (adresse et clé publique) | `public/app.js` (`DEFAULT_CFG`), `public/intervention.js` (`API`), `netlify.toml` (règle de sécurité) — `npm run verifier` vérifie que les trois concordent |
+| Base de données (adresse et clé publique) | `public/app.js` (`DEFAULT_CFG`), `public/intervention.js` (`API`), `public/.htaccess` et `netlify.toml` (règle de sécurité) — `npm run verifier` vérifie que les trois concordent |
 | Adresse du site | `APP_ORIGINS` des deux fonctions serveur, adresses de retour dans Supabase |
 | Adresse de la fonction de rappels | `sql/021_rappels.sql` (`TON-PROJET`) |
 | Compte super-admin | `sql/003_seed_super_admin.sql` |

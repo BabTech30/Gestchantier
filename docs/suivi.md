@@ -4,8 +4,9 @@ Mis à jour à chaque lot de travail. C'est la mémoire commune : ce qui n'est p
 
 ## En ce moment
 
-- **En ligne** : la base jusqu'à la Comptabilité (migrations 001 à 028) ; fonctions `rappels` et `intervention` ; le **site** est resté à la version d'avant (alerte d'inscription et messages, cache `gc-v9`).
-- **Prêt, pas en ligne** : le site avec la **Comptabilité** (cache `gc-v10`, déjà dans le dépôt). Netlify a refusé l'envoi du 1er janvier 2027 : « crédits du compte dépassés ». À renvoyer dès que le compte Netlify accepte de nouveau (rien d'autre à faire : la base est prête, l'ancien site ne s'en sert pas).
+- **En ligne** : tout, **Comptabilité** comprise, sur **https://gestchantier.babtech.fr**, chez Hostinger depuis le 1er janvier 2027 (base : migrations 001 à 028 ; fonctions `rappels` et `intervention` ; cache `gc-v10`).
+- **Ancien site** : https://gestchantier-app.netlify.app reste ouvert en secours, sans la Comptabilité (`gc-v9`), sur la même base. Netlify n'accepte plus d'envoi : crédits gratuits épuisés. À fermer ou à rediriger quand tout le monde a changé d'adresse.
+- **Prêt, pas en ligne** : rien.
 - **Ensuite, dans cet ordre** : le portfolio (troisième destination d'une photo) ; plusieurs cartes de village selon la taille de l'entreprise ; village personnalisé aux couleurs de l'entreprise comme grande récompense ; consolidation de la 3D.
 
 ## Décidé
@@ -50,7 +51,8 @@ Mis à jour à chaque lot de travail. C'est la mémoire commune : ce qui n'est p
 - Essayer la Comptabilité sur son téléphone : un ticket en photo, la dictée, puis « Envoyer au comptable » jusqu'à l'e-mail.
 - Après la mise en ligne de l'alerte : ouvrir Pilotage sur son téléphone, « Activer les alertes ici », puis « Recevoir un essai ».
 - Avant de vendre : Supabase payant (sauvegardes), protection contre les mots de passe volés, double authentification du super-admin, relecture juridique, Stripe.
-- `gestchantier.babtech.fr` : à raccorder dans Netlify.
+- Passer à la nouvelle adresse sur chaque téléphone : se reconnecter, remettre l'appli sur l'écran d'accueil, réactiver les alertes ; renvoyer les liens aux intervenants.
+- Supabase, Authentication, URL Configuration : « Site URL » vise encore l'ancien site ; mettre `https://gestchantier.babtech.fr` (sans urgence : l'appli donne déjà la bonne adresse dans ses e-mails).
 
 ## Jamais vérifié
 

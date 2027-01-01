@@ -6,8 +6,8 @@ Application SaaS de gestion de chantier pour artisans BTP (plaquistes, plombiers
 
 ## 🔗 Liens
 
-- **Application en ligne** : https://gestchantier-app.netlify.app
-- **Netlify** : https://app.netlify.com/projects/gestchantier-app
+- **Application en ligne** : https://gestchantier.babtech.fr
+- **Hébergement** : Hostinger, à côté de babtech.fr (l'ancien site https://gestchantier-app.netlify.app reste en secours, sans la Comptabilité)
 - **Supabase** : https://supabase.com/dashboard/project/btxottwdtqfqtievrwwd (Paris)
 - **Fiche à envoyer à un testeur** : [`docs/mode-emploi-testeur.md`](docs/mode-emploi-testeur.md)
 - **Vidéo de présentation** : [`docs/video/gestchantier-promo.mp4`](docs/video/gestchantier-promo.mp4) — texte de la voix off dans [`docs/video-promo.md`](docs/video-promo.md)
@@ -68,11 +68,11 @@ brew install supabase/tap/supabase   # si pas déjà fait
 
 ## 🚀 Mettre en ligne
 
-Le site est publié **à la main** sur Netlify (dossier `public/`, réglages dans `netlify.toml`) : envoyer le code sur GitHub ne met rien en ligne. Ordre : la base, les fonctions serveur, puis le site. Détail dans [`CLAUDE.md`](CLAUDE.md).
+Le site est publié **à la main** chez Hostinger (dossier `public/`, réglages dans `public/.htaccess`) : envoyer le code sur GitHub ne met rien en ligne. Ordre : la base, les fonctions serveur, puis le site. Détail dans [`CLAUDE.md`](CLAUDE.md).
 
 ## 📱 Installation PWA (mobile chantier)
 
-Sur le téléphone des ouvriers : ouvrir l'URL Netlify dans Safari/Chrome → "Ajouter à l'écran d'accueil".
+Sur le téléphone des ouvriers : ouvrir https://gestchantier.babtech.fr dans Safari/Chrome → "Ajouter à l'écran d'accueil".
 L'app s'installe comme une vraie app native, fonctionne en mode plein écran, et le shell est mis en cache pour les zones de chantier sans réseau.
 
 ## 🧰 Modules métier (Phase 7)

@@ -25,7 +25,7 @@ const MOB = { width: 390, height: 844 }, DESK = { width: 1280, height: 900 };
     ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'pas de débordement sur téléphone');
     const t = (await p.locator('body').innerText()).replace(/\s+/g, ' ');
     for (const [re, m] of [[/SIRET 801 478 306 00054/, 'SIRET'], [/27 avenue du Professeur Grasset, 34090 Montpellier/, 'adresse'], [/Directeur de la publication Bastien Ferrer/, 'directeur de la publication'],
-      [/Netlify, Inc\. — 101 2nd Street/, 'hébergeur des écrans'], [/Supabase Pte\. Ltd\. — 65 Chulia Street/, 'hébergeur des données'], [/Publicité · Partenaire/, 'publicité'], [/jamais cochée d'avance/, 'conseils par e-mail'],
+      [/Hostinger International Ltd\. — 61 Lordou Vironos/, 'hébergeur des écrans'], [/Supabase Pte\. Ltd\. — 65 Chulia Street/, 'hébergeur des données'], [/Publicité · Partenaire/, 'publicité'], [/jamais cochée d'avance/, 'conseils par e-mail'],
       [/effacé au bout de 60 jours/, 'durées'], [/saisir la CNIL/, 'CNIL'], [/Si tu es patron/, 'rubrique patron'], [/Justificatifs de comptabilité.*seul le patron de l'entreprise les voit/, 'justificatifs']]) ok(re.test(t), 'présent : ' + m);
     ok(!/À COMPLÉTER|\[|TODO|lorem/i.test(t), 'aucun passage laissé à compléter');
     const mine = await p.evaluate(() => { const d = document.body.cloneNode(true); d.querySelectorAll('#intervenants, a[href="#intervenants"]').forEach(x => x.remove()); return d.textContent; });   // l'intervenant, lui, est vouvoyé

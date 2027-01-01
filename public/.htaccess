@@ -1,0 +1,35 @@
+# Hostinger : sert ce dossier tel quel. Mêmes règles que netlify.toml (tests/hebergement.test.mjs les compare).
+Options -Indexes
+DirectoryIndex app.html
+AddDefaultCharset utf-8
+AddCharset utf-8 .js .css .svg .webmanifest
+AddType application/manifest+json .webmanifest
+
+<IfModule mod_headers.c>
+  Header always set X-Frame-Options "DENY"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "camera=(self), microphone=(self), geolocation=(self)"
+  Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+  # Le navigateur n'exécute que le code servi par ce site, et ne parle qu'à ce site et à Supabase.
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://btxottwdtqfqtievrwwd.supabase.co; connect-src 'self' https://btxottwdtqfqtievrwwd.supabase.co wss://btxottwdtqfqtievrwwd.supabase.co; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+  # Toujours vérifier s'il y a du nouveau : sinon les téléphones gardent l'ancienne version.
+  Header always set Cache-Control "public, max-age=0, must-revalidate"
+  <Files "sw.js">
+    Header always set Cache-Control "no-cache, no-store, must-revalidate"
+    Header always set Service-Worker-Allowed "/"
+  </Files>
+</IfModule>
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  # Adresse courte : /mentions-legales ouvre mentions-legales.html
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME}.html -f
+  RewriteRule ^(.+)$ /$1.html [L]
+  # Toute adresse inconnue ouvre l'appli
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_URI} !^/\.well-known/
+  RewriteCond %{REQUEST_URI} !^/$
+  RewriteRule ^ /app.html [L]
+</IfModule>
