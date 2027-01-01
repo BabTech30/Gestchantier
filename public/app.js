@@ -37,6 +37,16 @@ if (cfg && cfg.url && cfg.key) {
 // ============================================================
 // STATE
 // ============================================================
+// Page demandee par une notification (?go=planning) : retenue ici, verifiee a l'affichage (pagesFor)
+let pendingGo = null;
+{
+  const q = new URLSearchParams(location.search), go = q.get('go');
+  if (go) {
+    pendingGo = go; q.delete('go');
+    history.replaceState({}, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
+  }
+}
+
 const state = {
   user: null,
   profile: null,
@@ -374,6 +384,8 @@ const MORE_ICONS = {
   tools:     '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
   messages:  '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   team:      '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+  rewards:   '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>',
+  bell:      '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
   account:   '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   refresh:   '<path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>',
   logout:    '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
@@ -386,6 +398,7 @@ function openMore() {
   const el = openSheet('Plus', `
     ${pages.map(p => row(`data-go="${p}"`, p, PAGE_TITLES[p], state.page === p)).join('')}
     <div class="border-t border-ink-700/50 my-2"></div>
+    ${row('data-do="reminders"', 'bell', 'Rappels')}
     ${row('data-do="account"', 'account', 'Mon compte')}
     ${row('data-do="theme"', isLight() ? 'moon' : 'sun', isLight() ? 'Passer en thème sombre' : 'Passer en thème clair')}
     ${row('data-do="refresh"', 'refresh', 'Rafraîchir')}
@@ -395,7 +408,7 @@ function openMore() {
     const b = e.target.closest('[data-go], [data-do]'); if (!b) return;
     el.remove();
     if (b.dataset.go) return navigate(b.dataset.go);
-    ({ account: openAccount, refresh: () => renderPage(true), logout,
+    ({ account: openAccount, reminders: openReminders, refresh: () => renderPage(true), logout,
        theme: () => { const light = !isLight(); document.documentElement.classList.toggle('light', light);
                       try { localStorage.setItem('gc.theme', light ? 'light' : 'dark'); } catch (err) {} paintThemeButtons(); } })[b.dataset.do]?.();
   });
@@ -416,6 +429,10 @@ function openAccount() {
     </form>
     <h3 class="font-semibold mt-7 mb-1">Double authentification</h3>
     <div data-bind="mfa"><div class="spinner my-3"></div></div>
+    ${state.profile.role === 'super_admin' ? '' : `
+      <h3 class="font-semibold mt-7 mb-1">Rappels</h3>
+      <p class="text-sm text-slate-400 mb-3">Ta journée le matin, le journal le soir : choisis tes rappels et leurs horaires.</p>
+      <button type="button" data-action="reminders" class="w-full bg-ink-700 hover:bg-ink-600 font-bold py-2.5 rounded-lg transition">Régler mes rappels</button>`}
     <h3 class="font-semibold mt-7 mb-1">Mes appareils</h3>
     <p class="text-sm text-slate-400 mb-3">Téléphone perdu ou ordinateur prêté ? Ferme ta session partout ailleurs, tu restes connecté ici.</p>
     <button type="button" data-action="signout-others" class="w-full bg-ink-700 hover:bg-ink-600 font-bold py-2.5 rounded-lg transition">Déconnecter mes autres appareils</button>
@@ -425,6 +442,7 @@ function openAccount() {
       <button type="button" data-action="export" class="w-full bg-ink-700 hover:bg-ink-600 font-bold py-2.5 rounded-lg transition">Exporter mes données</button>` : ''}`);
   wirePasswordForm($('form[data-form="password"]', el), () => el.remove());
   $('[data-action="export"]', el)?.addEventListener('click', exportCompanyData);
+  $('[data-action="reminders"]', el)?.addEventListener('click', () => { el.remove(); openReminders(); });
   $('[data-action="signout-others"]', el).addEventListener('click', async () => {
     const { error } = await supa.auth.signOut({ scope: 'others' });
     notify(error ? authError(error) : 'Tes autres appareils sont déconnectés', error ? 'error' : 'success');
@@ -625,9 +643,12 @@ function showApp() {
   quick?.addEventListener('change', () => { const f = quick.files[0]; quick.value = ''; if (f) openQuickPhoto(f); });
 
   render(node);
+  // Ouverture depuis une notification : on arrive directement sur le bon ecran
+  if (pendingGo) { state.page = pendingGo; pendingGo = null; }
   if (!pagesFor(state.profile.role).includes(state.page)) state.page = 'dashboard';
   navigate(state.page);
   refreshBell();
+  if (!isSuper) { loadRewards().catch(() => {}); syncPush().catch(() => {}); }
 }
 
 const ROLE_LABELS = {
@@ -662,14 +683,14 @@ const PRIO_COLORS = {
 // NAVIGATION
 // ============================================================
 const PAGE_TITLES = { dashboard:'Tableau de bord', projects:'Chantiers', planning:'Planning', todos:'À prévoir', materials:'Matériel', tools:'Outillage',
-                      messages:'Messages', team:'Équipe', companies:'Entreprises', users:'Utilisateurs', notices:'Annonces', log:'Journal' };
+                      messages:'Messages', team:'Équipe', rewards:'Trophées', companies:'Entreprises', users:'Utilisateurs', notices:'Annonces', log:'Journal' };
 // Pages rangees dans « Plus » sur telephone
-const MORE_PAGES = ['todos', 'materials', 'tools', 'messages', 'team'];
+const MORE_PAGES = ['todos', 'materials', 'tools', 'messages', 'team', 'rewards'];
 const ADMIN_PAGES = ['dashboard', 'companies', 'users', 'notices', 'log'];
 // Chaque role a son propre menu : le super-admin ne voit pas les ecrans d'artisan, et inversement
 function pagesFor(role) {
   if (role === 'super_admin') return ADMIN_PAGES;
-  return ['dashboard', 'projects', 'planning', 'todos', 'materials', 'tools', 'messages', ...(role === 'ouvrier' ? [] : ['team'])];
+  return ['dashboard', 'projects', 'planning', 'todos', 'materials', 'tools', 'messages', ...(role === 'ouvrier' ? [] : ['team']), 'rewards'];
 }
 
 function navigate(page) {
@@ -703,6 +724,7 @@ async function renderPage(force=false) {
   else if (state.page === 'planning')  await renderPlanning(host, force);
   else if (MODULES[state.page])        await renderModule(host, MODULES[state.page], force);
   else if (state.page === 'team')      await renderTeam(host, force);
+  else if (state.page === 'rewards')   await renderRewards(host);
   if (force) refreshBell();
 }
 
@@ -1130,6 +1152,9 @@ async function renderDashboard(host, force) {
     paintNotices();
   });
   paintNotices();
+  // Recompenses et rappels : remplis a part, sans retarder l'affichage de l'accueil
+  paintRewardsCard($('[data-bind="rewards-card"]', node)).catch(() => {});
+  paintPushCard($('[data-bind="push-card"]', node)).catch(() => {});
 
   const kpisEl = $('[data-bind="kpis"]', node);
   kpisEl.innerHTML = kpis.map(k => `
@@ -1875,6 +1900,7 @@ const MODULES = {
           t.done_by = t.done ? state.user.id : null;
           if (t.done) notify('Tâche terminée', 'success');
           redraw();
+          loadRewards(true);   // un etage de plus ? un trophee ?
         });
         if (canManage()) row.addEventListener('click', () => MODULES.todos.edit(t));
         box.appendChild(row);
@@ -1986,6 +2012,7 @@ async function addJournalEntry(project, content, file) {
     ({ error } = await supa.from('project_notes').insert({ company_id: project.company_id, project_id: project.id, content, photo_path }));
     if (error && photo_path) await supa.storage.from(PHOTO_BUCKET).remove([photo_path]);
   }
+  if (!error) loadRewards(true);   // la serie du journal, les trophees photo
   return error || null;
 }
 
@@ -2317,9 +2344,439 @@ function openInviteModal() {
 }
 
 // ============================================================
+// RÉCOMPENSES : le chantier qui monte, la série du journal, les trophées de l'équipe
+// ============================================================
+// Tout est calcule par la base a partir du vrai travail (team_rewards) : rien ne se triche depuis l'appli.
+// Pas de classement : les recompenses sont celles de toute l'equipe.
+const FLOORS = 6;
+const TROPHIES = [
+  { code:'premiere_photo',   icon:'📸', name:'1re photo',         how:"Ajoute une photo au journal d'un chantier.",                    prog: r => [r.counts.photos, 1] },
+  { code:'semaine_pleine',   icon:'🔥', name:'Semaine pleine',    how:"Le journal rempli 5 jours d'affilée.",                          prog: r => [r.streak, 5] },
+  { code:'zero_retard',      icon:'⏱️', name:'Zéro retard',       how:'Au moins 5 tâches faites, et plus aucune en retard.',           prog: r => [Math.min(r.counts.todos_done, 5), 5],
+    note: r => r.counts.todos_late ? `${r.counts.todos_late} tâche${r.counts.todos_late > 1 ? 's' : ''} en retard à rattraper.` : '' },
+  { code:'chantier_livre',   icon:'🏠', name:'Chantier livré',    how:'Passe un premier chantier en « Terminé ».',                      prog: r => [r.counts.delivered, 1] },
+  { code:'cinquante_photos', icon:'🖼️', name:'50 photos',         how:'50 photos dans les journaux de chantier.',                      prog: r => [r.counts.photos, 50] },
+  { code:'un_mois',          icon:'🗓️', name:'1 mois de journal', how:'20 jours avec au moins une note dans le journal.',              prog: r => [r.counts.journal_days, 20] },
+  { code:'dix_chantiers',    icon:'🏘️', name:'10 chantiers',      how:'10 chantiers terminés.',                                        prog: r => [r.counts.delivered, 10] },
+  { code:'outils_a_jour',    icon:'🧰', name:'Outils à jour',     how:'Au moins 3 outils enregistrés, tous en état de marche.',        prog: r => [r.counts.tools - r.counts.tools_ko, Math.max(r.counts.tools, 3)],
+    note: r => r.counts.tools_ko ? `${r.counts.tools_ko} outil${r.counts.tools_ko > 1 ? 's' : ''} à réparer.` : '' },
+  { code:'cent_taches',      icon:'✅', name:'100 tâches',        how:'100 tâches cochées par l\'équipe.',                             prog: r => [r.counts.todos_done, 100] },
+  { code:'planning_rempli',  icon:'📋', name:'Planning rempli',   how:'Une semaine entière planifiée, du lundi au vendredi.',          prog: () => null },
+  { code:'equipe_reunie',    icon:'🤝', name:'Équipe réunie',     how:"3 personnes actives dans l'équipe.",                            prog: r => [r.counts.members, 3] },
+  { code:'chantier_complet', icon:'🏗️', name:'Chantier complet',  how:"Toutes les tâches d'un chantier cochées (6 tâches au moins).",
+    prog: r => { const best = r.projects.filter(p => p.total >= 6).sort((a, b) => b.done / b.total - a.done / a.total)[0]; return best ? [best.done, best.total] : null; } },
+];
+let rewards = null;              // derniere reponse de la base
+let rewardsLoading = null;
+const celebrated = new Set();    // etages deja fetes pendant cette session
+const floorOf = p => p.total ? Math.floor(p.done / p.total * FLOORS) : 0;
+const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
+
+async function loadRewards(force = false) {
+  if (!state.profile?.company_id) return null;
+  if (rewards && !force) return rewards;
+  if (rewardsLoading) return rewardsLoading;
+  rewardsLoading = (async () => {
+    const { data, error } = await supa.rpc('team_rewards');
+    if (error || !data) return rewards;
+    const before = rewards;
+    rewards = data;
+    const events = [];
+    if (before) for (const p of data.projects) {
+      const old = before.projects.find(x => x.id === p.id), f = floorOf(p), key = `${p.id}:${f}`;
+      if (old && f > floorOf(old) && !celebrated.has(key)) { celebrated.add(key); events.push({ floor: f, project: p }); }
+    }
+    (data.fresh || []).forEach(code => { const t = TROPHIES.find(x => x.code === code); if (t) events.push({ trophy: t }); });
+    if (events.length) celebrate(events);
+    return rewards;
+  })();
+  try { return await rewardsLoading; } finally { rewardsLoading = null; }
+}
+
+// Petite fete a l'ecran : un etage termine ou un nouveau trophee
+function celebrate(events) {
+  $$('[data-celebrate]').forEach(m => m.remove());
+  const lines = events.slice(0, 4).map(e => {
+    if (e.trophy) return { icon: e.trophy.icon, title: `Nouveau trophée : ${e.trophy.name}`, text: e.trophy.how };
+    const left = FLOORS - e.floor;
+    return { icon: '🏗️', title: left ? `Étage ${e.floor} terminé` : 'Dernier étage posé',
+             text: left ? `${e.project.name} : plus que ${plural(left, 'étage')} avant la fin du chantier.`
+                        : `${e.project.name} : toutes les tâches sont faites, le chantier est monté jusqu'au toit.` };
+  });
+  const colors = ['#fbbf24', '#f59e0b', '#fb7185', '#38bdf8', '#34d399', '#f8fafc'];
+  const confetti = [...Array(28)].map((_, i) =>
+    `<i style="left:${(i * 37) % 100}%;background:${colors[i % colors.length]};animation-delay:${(i % 7) * 0.12}s;animation-duration:${2.2 + (i % 5) * 0.35}s"></i>`).join('');
+  const el = document.createElement('div');
+  el.className = 'fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-5';
+  el.dataset.modal = ''; el.dataset.celebrate = '';
+  el.innerHTML = `
+    <div class="confetti" aria-hidden="true">${confetti}</div>
+    <div class="celebrate glass rounded-3xl p-6 w-full max-w-sm text-center relative" role="dialog" aria-label="Bravo l'équipe">
+      <div class="text-5xl mb-2" aria-hidden="true">${lines[0].icon}</div>
+      <div class="text-[11px] uppercase tracking-wider text-brand-400 font-bold">Bravo l'équipe !</div>
+      ${lines.map((l, i) => `
+        <div class="${i ? 'mt-4 pt-4 border-t border-ink-700/50' : 'mt-1'}">
+          <div class="${i ? 'font-bold' : 'text-2xl font-bold'}">${i ? l.icon + ' ' : ''}${escapeHtml(l.title)}</div>
+          <p class="text-sm text-slate-400 mt-1">${escapeHtml(l.text)}</p>
+        </div>`).join('')}
+      <div class="flex gap-2 mt-6">
+        ${state.page === 'rewards' ? '' : '<button type="button" data-do="see" class="flex-1 bg-ink-700 hover:bg-ink-600 font-bold py-2.5 rounded-lg transition">Voir les trophées</button>'}
+        <button type="button" data-do="ok" class="flex-1 bg-brand-500 hover:bg-brand-400 text-onbrand font-bold py-2.5 rounded-lg transition">Continuer</button>
+      </div>
+    </div>`;
+  el.addEventListener('click', e => {
+    const b = e.target.closest('[data-do]');
+    if (!b && e.target !== el) return;
+    el.remove();
+    if (b?.dataset.do === 'see') { $$('[data-modal]').forEach(m => m.remove()); navigate('rewards'); }
+  });
+  document.body.appendChild(el);
+}
+
+const WEEK_LABELS = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
+function weekDots(r, small = false) {
+  return `<div class="flex ${small ? 'gap-1' : 'gap-2 sm:gap-3'}" role="img" aria-label="Journal de la semaine : ${r.week.filter(d => d.filled).length} jours remplis">
+    ${r.week.map((d, i) => { const day = String(d.day).slice(0, 10);
+      return `<div class="day-dot ${d.filled ? 'on' : ''} ${day === r.today ? 'today' : ''} ${small ? 'sm' : ''}">${small ? '' : `<b>${d.filled ? '✓' : ''}</b><span>${WEEK_LABELS[i]}</span>`}</div>`; }).join('')}
+  </div>`;
+}
+function streakTitle(r) {
+  return r.streak >= 2 ? `${r.streak} jours d'affilée` : r.streak === 1 ? "1 jour, c'est parti" : 'La série démarre à la première note';
+}
+function building(p) {
+  const f = p.status === 'termine' ? FLOORS : floorOf(p), part = p.total ? Math.round((p.done / p.total * FLOORS - f) * 100) : 0;
+  return `<div class="bld" role="img" aria-label="Étage ${f} sur ${FLOORS}">
+    <div class="bld-roof ${f === FLOORS ? 'on' : ''}"></div>
+    ${[...Array(FLOORS)].map((_, i) => { const n = FLOORS - i;
+      return `<div class="bld-floor ${n <= f ? 'on' : ''} ${n === f + 1 && part > 0 ? 'part' : ''}" ${n === f + 1 && part > 0 ? `style="--part:${part}%"` : ''}><i></i><i></i><i></i></div>`; }).join('')}
+    <div class="bld-ground"></div>
+  </div>`;
+}
+
+async function renderRewards(host) {
+  host.innerHTML = '<div class="spinner mx-auto my-10"></div>';
+  const r = await loadRewards(true);
+  if (state.page !== 'rewards') return;
+  if (!r) { host.innerHTML = '<p class="text-sm text-slate-500">Les trophées ne sont pas disponibles pour l\'instant. Réessaie dans un instant.</p>'; return; }
+
+  const today = r.week.find(d => String(d.day).slice(0, 10) === r.today);
+  const streakHint = !today ? 'Dimanche : repos. La série ne bouge pas.'
+    : today.filled ? "C'est fait pour aujourd'hui. À demain !"
+    : r.streak ? "Pas encore de note aujourd'hui : une photo suffit pour continuer la série."
+    : "Une note ou une photo dans le journal d'un chantier, et la série démarre.";
+
+  const active = r.projects.filter(p => p.status !== 'termine');
+  const shown = [...active, ...r.projects.filter(p => p.status === 'termine').slice(0, 2)];
+  const projectCard = p => {
+    if (p.status === 'termine') return `
+      <div class="glass rounded-2xl p-4 md:p-5 flex items-center gap-4">
+        ${building(p)}
+        <div class="min-w-0 flex-1">
+          <div class="font-semibold truncate">${escapeHtml(p.name)}</div>
+          <div class="text-2xl font-bold mt-1">Chantier livré</div>
+          <div class="text-sm text-slate-400">Monté jusqu'au toit. Bravo l'équipe !</div>
+        </div>
+      </div>`;
+    const f = floorOf(p), pct = p.total ? Math.round(p.done / p.total * 100) : 0;
+    const need = p.total ? Math.ceil((f + 1) * p.total / FLOORS) - p.done : 0;
+    const hint = !p.total ? 'Pas encore de tâche sur ce chantier. Ajoutes-en dans « À prévoir » pour commencer à monter.'
+      : f === FLOORS ? 'Toutes les tâches sont faites : le chantier est monté jusqu\'au toit.'
+      : `Encore ${plural(need, 'tâche')} pour poser l'étage ${f + 1}.`;
+    return `
+      <div class="glass rounded-2xl p-4 md:p-5 flex items-center gap-4">
+        ${building(p)}
+        <div class="min-w-0 flex-1">
+          <div class="font-semibold truncate">${escapeHtml(p.name)}</div>
+          <div class="text-2xl font-bold mt-1">Étage ${f} <span class="text-base font-semibold text-slate-500">sur ${FLOORS}</span></div>
+          <div class="text-sm text-slate-400">${p.total ? `${plural(p.done, 'tâche')} ${p.done > 1 ? 'faites' : 'faite'} sur ${p.total} · ${pct} %` : 'Aucune tâche'}</div>
+          <div class="text-xs text-slate-500 mt-1.5">${hint}</div>
+        </div>
+      </div>`;
+  };
+
+  const earned = new Map(r.trophies.map(t => [t.code, t.earned_at]));
+  const tile = t => {
+    const at = earned.get(t.code), pr = at ? null : t.prog(r);
+    const isNew = at && Date.now() - new Date(at) < 3 * 86400e3;
+    return `
+      <button type="button" data-trophy="${t.code}" class="trophy ${at ? 'on' : ''}" aria-label="${escapeHtml(t.name)} : ${at ? 'gagné' : 'pas encore gagné'}">
+        <span class="trophy-ico" aria-hidden="true">${t.icon}</span>
+        <span class="trophy-name">${escapeHtml(t.name)}</span>
+        ${isNew ? '<span class="badge bg-brand-500 text-onbrand">Nouveau</span>'
+          : at ? '<span class="text-[11px] text-slate-500">Gagné</span>'
+          : pr ? `<span class="trophy-bar"><i style="width:${Math.min(t.note && t.note(r) ? 85 : 100, Math.round(pr[0] / pr[1] * 100))}%"></i></span>`
+          : '<span class="text-[11px] text-slate-500">À gagner</span>'}
+      </button>`;
+  };
+
+  host.innerHTML = `
+    <div class="anim-in space-y-6">
+      <div class="glass rounded-2xl p-5 md:p-6">
+        <div class="flex items-start justify-between gap-4 flex-wrap">
+          <div class="min-w-0">
+            <div class="text-xs uppercase tracking-wider text-slate-500 mb-1">Journal rempli</div>
+            <div class="text-2xl md:text-3xl font-bold"><span aria-hidden="true">🔥</span> ${escapeHtml(streakTitle(r))}</div>
+            <p class="text-sm text-slate-400 mt-2">${streakHint} <span class="text-slate-500">Le week-end ne casse pas la série.</span></p>
+          </div>
+          ${weekDots(r)}
+        </div>
+      </div>
+
+      <div>
+        <h2 class="text-lg font-semibold">Le chantier qui monte</h2>
+        <p class="text-sm text-slate-400 mb-3">Chaque tâche cochée pose une brique. Six étages, et le chantier est fini.</p>
+        ${shown.length ? `<div class="grid grid-cols-1 lg:grid-cols-2 gap-3">${shown.map(projectCard).join('')}</div>`
+          : '<div class="glass rounded-2xl p-5 text-sm text-slate-500">Aucun chantier en cours. Dès qu\'un chantier est planifié, son immeuble apparaît ici.</div>'}
+      </div>
+
+      <div>
+        <h2 class="text-lg font-semibold">Trophées de l'équipe · ${earned.size} sur ${TROPHIES.length}</h2>
+        <p class="text-sm text-slate-400 mb-3">Gagnés par toute l'équipe, jamais contre un collègue. Aucun classement. Appuie sur un trophée pour voir comment le gagner.</p>
+        <div class="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-3" data-bind="trophies">${TROPHIES.map(tile).join('')}</div>
+      </div>
+    </div>`;
+
+  $('[data-bind="trophies"]', host).addEventListener('click', e => {
+    const b = e.target.closest('[data-trophy]'); if (!b) return;
+    const t = TROPHIES.find(x => x.code === b.dataset.trophy), at = earned.get(t.code), pr = at ? null : t.prog(r), note = !at && t.note ? t.note(r) : '';
+    (innerWidth < 768 ? openSheet : openPanel)(t.name, `
+      <div class="text-center px-2 pb-2">
+        <div class="trophy-big ${at ? 'on' : ''}" aria-hidden="true">${t.icon}</div>
+        <p class="mt-3">${escapeHtml(t.how)}</p>
+        ${at ? `<p class="text-sm text-emerald-300 font-semibold mt-3">Gagné par l'équipe le ${fmtDate(at)}</p>`
+          : pr ? `<div class="trophy-bar lg mt-4"><i style="width:${Math.min(100, Math.round(pr[0] / pr[1] * 100))}%"></i></div>
+                  <p class="text-sm text-slate-400 mt-2">${Math.min(pr[0], pr[1])} sur ${pr[1]}</p>` : '<p class="text-sm text-slate-400 mt-3">Pas encore gagné.</p>'}
+        ${note ? `<p class="text-sm text-amber-300 mt-2">${escapeHtml(note)}</p>` : ''}
+      </div>`);
+  });
+}
+
+// Carte compacte sur l'accueil : la serie, les trophees, le chantier le plus avance
+async function paintRewardsCard(box) {
+  const r = await loadRewards();
+  if (!r) return;   // la carte peut etre remplie avant d'etre affichee : l'accueil se construit en parallele
+  const top = r.projects.filter(p => p.status !== 'termine' && p.total).sort((a, b) => b.done / b.total - a.done / a.total)[0];
+  box.hidden = false;
+  box.innerHTML = `
+    <button type="button" class="glass rounded-2xl p-4 md:p-5 w-full text-left flex items-center gap-3 md:gap-4 hover:border-brand-500/40 transition">
+      <span class="text-3xl" aria-hidden="true">🔥</span>
+      <span class="flex-1 min-w-0">
+        <span class="block font-bold truncate">Journal : ${escapeHtml(streakTitle(r).toLowerCase())}</span>
+        <span class="block text-sm text-slate-400 truncate">${plural(r.trophies.length, 'trophée')} sur ${TROPHIES.length}${top ? ` · ${escapeHtml(top.name)} : étage ${floorOf(top)} sur ${FLOORS}` : ''}</span>
+      </span>
+      <span class="hidden sm:block">${weekDots(r, true)}</span>
+      <svg class="shrink-0 text-slate-500" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+    </button>`;
+  box.firstElementChild.addEventListener('click', () => navigate('rewards'));
+}
+
+// ============================================================
+// RAPPELS : notifications sur le telephone
+// ============================================================
+// Les rappels sont prepares par la base (heure de Paris, reglages de chacun) et remis au telephone
+// par la fonction « rappels ». Ici : autoriser l'appareil, regler ses rappels, demander un essai.
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const pushFlag = () => `gc.push.${state.user?.id}`;
+const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} };
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('Délai dépassé')), ms))]);
+const b64uBytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const bytesB64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const pushRegistration = () => withTimeout(navigator.serviceWorker.ready, 6000);
+async function currentSubscription() {
+  if (!pushSupported()) return null;
+  try { return await (await pushRegistration()).pushManager.getSubscription(); } catch (e) { return null; }
+}
+// Juste le type d'appareil (pour la liste « mes appareils »), pas l'empreinte complete du navigateur
+function deviceLabel() {
+  const ua = navigator.userAgent;
+  return isIOS ? (/iPhone|iPod/.test(ua) ? 'iPhone' : 'iPad') : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'Mac' : 'Autre';
+}
+function registerSubscription(sub) {
+  const j = sub.toJSON();
+  return supa.rpc('push_subscribe', { p_endpoint: j.endpoint, p_p256dh: j.keys?.p256dh, p_auth: j.keys?.auth, p_user_agent: deviceLabel() });
+}
+// A appeler directement depuis un appui sur un bouton (exige par l'iPhone)
+async function enablePush(key) {
+  if (await Notification.requestPermission() !== 'granted') throw new Error('Notifications refusées sur cet appareil.');
+  const reg = await pushRegistration();
+  let sub = await reg.pushManager.getSubscription();
+  const subKey = sub?.options?.applicationServerKey;
+  if (sub && subKey && bytesB64u(subKey) !== key) { await sub.unsubscribe(); sub = null; }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uBytes(key) });
+  const { error } = await registerSubscription(sub);
+  if (error) throw error;
+  lsSet(pushFlag(), '1');
+}
+// keepDevice : a la deconnexion, on arrete les envois mais l'appareil reste pret pour la prochaine connexion
+async function disablePush(keepDevice = false) {
+  const sub = await currentSubscription();
+  if (sub) {
+    await supa.rpc('push_unsubscribe', { p_endpoint: sub.endpoint });
+    if (!keepDevice) await sub.unsubscribe().catch(() => {});
+  }
+  if (!keepDevice) lsSet(pushFlag(), null);
+}
+// Au demarrage : si cette personne avait active les rappels ici, on confirme l'appareil aupres de la base
+async function syncPush() {
+  if (!pushSupported() || Notification.permission !== 'granted' || lsGet(pushFlag()) !== '1') return;
+  const sub = await currentSubscription();
+  if (sub) { await registerSubscription(sub); return; }
+  const { data } = await supa.rpc('my_reminders', { p_endpoint: null });
+  if (data?.key) await enablePush(data.key).catch(() => {});
+}
+
+const IOS_STEPS = `
+  <ol class="text-sm text-slate-300 space-y-2 mt-3 list-decimal pl-5">
+    <li>Ouvre GestChantier dans <b>Safari</b>.</li>
+    <li>Appuie sur le bouton <b>Partager</b> (le carré avec une flèche vers le haut).</li>
+    <li>Choisis <b>« Sur l'écran d'accueil »</b>, puis <b>Ajouter</b>.</li>
+    <li>Ouvre GestChantier depuis sa nouvelle icône, et reviens dans <b>Plus → Rappels</b>.</li>
+  </ol>`;
+
+async function openReminders() {
+  const el = (innerWidth < 768 ? openSheet : openPanel)('Rappels', '<div class="spinner mx-auto my-8"></div>');
+  const body = $('[data-bind="body"]', el);
+  let pushKey = null;
+  const paint = async () => {
+    const sub = await currentSubscription();
+    const { data, error } = await supa.rpc('my_reminders', { p_endpoint: sub?.endpoint ?? null });
+    if (!el.isConnected) return;
+    pushKey = data?.key || null;
+    if (error || !data) { body.innerHTML = `<p class="text-sm text-rose-300 px-2 pb-4">${escapeHtml(friendly(error?.message || 'Rappels indisponibles pour le moment.'))}</p>`; return; }
+    const s = data.settings, manager = ['admin', 'chef'].includes(data.role), on = !!sub && data.this_device;
+    const others = data.devices - (on ? 1 : 0);
+
+    let device;
+    if (on) device = `
+      <div class="flex items-center gap-2 font-semibold text-emerald-300"><span aria-hidden="true">✓</span> Rappels activés sur cet appareil</div>
+      <div class="flex gap-2 mt-3">
+        <button type="button" data-do="test" class="flex-1 bg-brand-500 hover:bg-brand-400 text-onbrand text-sm font-bold py-2.5 rounded-lg transition">Recevoir un essai</button>
+        <button type="button" data-do="off" class="flex-1 bg-ink-700 hover:bg-ink-600 text-sm font-bold py-2.5 rounded-lg transition">Désactiver ici</button>
+      </div>`;
+    else if (!pushSupported() && isIOS && !isStandalone()) device = `
+      <div class="font-semibold">Sur iPhone, installe d'abord l'appli</div>
+      <p class="text-sm text-slate-400 mt-1">Les notifications n'arrivent que si GestChantier est sur ton écran d'accueil. C'est gratuit et ça prend 20 secondes :</p>${IOS_STEPS}`;
+    else if (!pushSupported()) device = `
+      <div class="font-semibold">Cet appareil ne reçoit pas les notifications</div>
+      <p class="text-sm text-slate-400 mt-1">${isIOS ? "Il faut un iPhone à jour (iOS 16.4 ou plus récent). Mets à jour ton iPhone, puis reviens ici." : 'Essaie avec Chrome, Edge, Firefox ou Safari, à jour.'}</p>`;
+    else if (Notification.permission === 'denied') device = `
+      <div class="font-semibold">Les notifications sont bloquées</div>
+      <p class="text-sm text-slate-400 mt-1">Autorise les notifications de GestChantier dans les réglages de ton ${isIOS ? 'iPhone' : 'téléphone ou de ton navigateur'}, puis reviens ici.</p>`;
+    else if (!data.key) device = '<p class="text-sm text-slate-400">Les rappels ne sont pas encore prêts. Réessaie dans un instant.</p>';
+    else device = `
+      <div class="font-semibold">Reçois tes rappels sur cet appareil</div>
+      <p class="text-sm text-slate-400 mt-1">Ton ${isIOS ? 'iPhone' : 'appareil'} va te demander l'autorisation d'afficher les notifications.</p>
+      <button type="button" data-do="on" class="w-full mt-3 bg-brand-500 hover:bg-brand-400 text-onbrand font-bold py-2.5 rounded-lg transition">Activer les rappels ici</button>`;
+
+    const hhmm = t => String(t || '').slice(0, 5);
+    const row = (name, title, sub2, checked, at) => `
+      <div class="flex items-center gap-3 p-3 rounded-xl bg-ink-900/40">
+        <div class="flex-1 min-w-0"><div class="font-medium">${title}</div><div class="text-xs text-slate-500">${sub2}</div></div>
+        ${at !== null ? `<input type="time" name="${name}_at" value="${hhmm(at)}" min="05:00" max="21:30" required aria-label="Heure : ${title}"
+          class="bg-ink-900 border border-ink-700 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:border-brand-500">` : ''}
+        <label class="switch"><input type="checkbox" name="${name}" ${checked ? 'checked' : ''}><span></span><span class="sr-only">${title}</span></label>
+      </div>`;
+
+    body.innerHTML = `
+      <div class="px-2 pb-2">
+        <div class="rounded-xl border border-ink-700/60 p-4">${device}
+          ${others > 0 ? `<p class="text-xs text-slate-500 mt-3">Tu reçois aussi les rappels sur ${others} autre${others > 1 ? 's' : ''} appareil${others > 1 ? 's' : ''}.</p>` : ''}
+        </div>
+        <form data-form="prefs" class="space-y-2 mt-5">
+          <h3 class="font-semibold mb-1">Mes rappels</h3>
+          ${row('morning', 'Le matin', 'Ton chantier du jour et tes tâches', s.morning, s.morning_at)}
+          ${row('evening', 'Le soir', 'Un mot ou une photo pour le journal du jour', s.evening, s.evening_at)}
+          ${manager ? row('weekly', 'Le vendredi', 'Ta semaine en bref : tâches, livraisons, planning', s.weekly, s.weekly_at) : ''}
+          ${manager ? row('alerts', 'Matériel à commander', 'Seulement quand une commande presse, vers 11 h 30', s.alerts, null) : ''}
+        </form>
+        <p class="text-xs text-slate-500 mt-3">3 messages au plus par jour, rien le dimanche. Un rappel ne part que s'il a quelque chose d'utile à te dire, et il ouvre directement le bon écran.</p>
+        ${data.recent.length ? `
+          <h3 class="font-semibold mt-5 mb-2">Derniers rappels</h3>
+          <div class="space-y-2">${data.recent.map(n => `
+            <div class="p-3 rounded-xl bg-ink-900/40">
+              <div class="flex items-center justify-between gap-2"><div class="font-medium text-sm truncate">${escapeHtml(n.title)}</div><div class="text-[11px] text-slate-500 shrink-0">${escapeHtml(fmtAgo(n.created_at))}</div></div>
+              <div class="text-sm text-slate-400 mt-0.5">${escapeHtml(n.body)}</div>
+            </div>`).join('')}</div>` : ''}
+      </div>`;
+
+    const form = $('form[data-form="prefs"]', body), f = form.elements;
+    form.addEventListener('submit', e => e.preventDefault());
+    form.addEventListener('change', async () => {
+      if (!form.reportValidity()) return;
+      const { error: err } = await supa.rpc('save_reminder_prefs', {
+        p_morning: f.morning.checked, p_morning_at: f.morning_at.value,
+        p_evening: f.evening.checked, p_evening_at: f.evening_at.value,
+        p_weekly: manager ? f.weekly.checked : false, p_weekly_at: manager ? f.weekly_at.value : '16:00',
+        p_alerts: manager ? f.alerts.checked : false });
+      notify(err ? err.message : 'Réglage enregistré', err ? 'error' : 'success');
+    });
+  };
+
+  body.addEventListener('click', async e => {
+    const b = e.target.closest('[data-do]'); if (!b || b.disabled) return;
+    const label = b.textContent; b.disabled = true;
+    try {
+      if (b.dataset.do === 'on') {
+        await enablePush(pushKey);
+        notify('Rappels activés sur cet appareil', 'success');
+        $$('[data-bind="push-card"]').forEach(c => { c.hidden = true; });
+        await paint();
+      } else if (b.dataset.do === 'off') {
+        await disablePush();
+        notify('Rappels désactivés sur cet appareil', 'info');
+        await paint();
+      } else if (b.dataset.do === 'test') {
+        b.textContent = 'Envoi…';
+        const { data, error } = await supa.functions.invoke('rappels', { body: { action: 'test' } });
+        let problem = '';
+        if (error) { try { problem = (await error.context.json()).error; } catch (err) {} problem = problem || "L'essai n'a pas pu partir. Réessaie dans un instant."; }
+        else if (!data?.sent && data?.removed) { await disablePush(); problem = "Cet appareil n'était plus reconnu. Active de nouveau les rappels."; await paint(); }
+        else if (!data?.sent) problem = "L'essai n'a pas pu partir. Réessaie dans un instant.";
+        notify(problem || 'Essai envoyé : regarde tes notifications.', problem ? 'error' : 'success');
+      }
+    } catch (err) {
+      notify(err?.message === 'Délai dépassé' ? "L'appareil n'a pas répondu. Ferme l'appli, rouvre-la et réessaie." : (err?.message || 'Action impossible pour le moment.'), 'error');
+    } finally { if (b.isConnected) { b.disabled = false; b.textContent = label; } }
+  });
+  await paint();
+}
+
+// Carte d'invitation sur l'accueil, tant que les rappels ne sont pas actives sur cet appareil
+async function paintPushCard(box) {
+  if (Number(lsGet('gc.push.later') || 0) > Date.now()) return;
+  const needInstall = !pushSupported() && isIOS && !isStandalone();
+  if (!needInstall && (!pushSupported() || Notification.permission === 'denied')) return;
+  if (!needInstall && await currentSubscription() && lsGet(pushFlag()) === '1') return;
+  box.hidden = false;
+  box.innerHTML = `
+    <div class="glass rounded-2xl p-4 md:p-5 flex items-center gap-3 flex-wrap">
+      <span class="text-3xl" aria-hidden="true">🔔</span>
+      <div class="flex-1 min-w-[12rem]">
+        <div class="font-bold">${needInstall ? "Installe GestChantier sur ton écran d'accueil" : 'Reçois ta journée chaque matin'}</div>
+        <div class="text-sm text-slate-400">${needInstall ? 'Tu pourras alors recevoir tes rappels, comme avec une vraie appli.' : 'Ton chantier, son adresse et tes tâches, directement sur ton téléphone.'}</div>
+      </div>
+      <div class="flex gap-2 w-full sm:w-auto">
+        <button type="button" data-do="later" class="flex-1 sm:flex-none bg-ink-700 hover:bg-ink-600 text-sm font-bold px-3.5 py-2 rounded-lg transition">Plus tard</button>
+        <button type="button" data-do="open" class="flex-1 sm:flex-none bg-brand-500 hover:bg-brand-400 text-onbrand text-sm font-bold px-3.5 py-2 rounded-lg transition">${needInstall ? 'Comment faire' : 'Activer les rappels'}</button>
+      </div>
+    </div>`;
+  box.addEventListener('click', e => {
+    const b = e.target.closest('[data-do]'); if (!b) return;
+    if (b.dataset.do === 'later') { lsSet('gc.push.later', String(Date.now() + 14 * 86400e3)); box.hidden = true; }
+    else openReminders();
+  });
+}
+
+// ============================================================
 // AUTH FLOW
 // ============================================================
 async function logout() {
+  // Plus de rappels sur cet appareil une fois deconnecte (ils reprennent a la prochaine connexion)
+  if (lsGet(pushFlag()) === '1') await withTimeout(disablePush(true), 3000).catch(() => {});
+  rewards = null; celebrated.clear();
   await supa.auth.signOut();
   state.user = state.profile = state.company = null;
   state.projects = [];
@@ -2433,6 +2890,12 @@ if (supa) {
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('sw.js').catch(() => {});
+  });
+  // Appui sur une notification alors que l'appli est deja ouverte : on va sur le bon ecran
+  navigator.serviceWorker.addEventListener('message', e => {
+    if (e.data?.type !== 'go' || !state.profile || !$('#page')) return;
+    $$('[data-modal]').forEach(m => m.remove());
+    navigate(String(e.data.page));
   });
 }
 

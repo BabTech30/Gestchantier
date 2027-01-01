@@ -10,7 +10,7 @@
 <title>GestChantier — Gestion de chantier nouvelle génération</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
-<link rel="apple-touch-icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <script src="theme.js"></script>
 <link rel="stylesheet" href="app.css">
 </head>
@@ -245,6 +245,10 @@
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
           Équipe
         </button>
+        <button data-page="rewards" data-role="admin,chef,ouvrier" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-left transition">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>
+          Trophées
+        </button>
         <button data-page="companies" data-role="super_admin" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-left transition">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01"/></svg>
           Entreprises
@@ -326,6 +330,8 @@
 <template id="tpl-page-dashboard">
   <div class="anim-in space-y-6">
     <div data-bind="notices" class="space-y-3" hidden></div>
+    <div data-bind="push-card" hidden></div>
+    <div data-bind="rewards-card" hidden></div>
     <div class="grid grid-cols-2 md:grid-cols-4 gap-4" data-bind="kpis"></div>
     <div class="grid grid-cols-2 md:grid-cols-4 gap-4" data-bind="alerts"></div>
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6" data-bind="widgets"></div>

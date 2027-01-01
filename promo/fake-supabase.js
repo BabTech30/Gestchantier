@@ -122,6 +122,43 @@ function adminOverview() {
                 { id:'u-x3', email:'contact@elec-sud.example', first_name:'Nadia', last_name:'Petit', role:'admin', status:'active', company_id:'c-4', company_name:'Elec Sud', created_at:ts(-40), last_sign_in_at:ts(-12), last_seen_at:ts(-12) });
   return { visits, users, companies: [{ id:C, name:'Dupont Plâtrerie', trade:'Plaquiste', status:'active', created_at:ts(-90), members:4, projects:5, last_activity:ts(0, 8), owner_email:'julien@dupont-platrerie.fr', owner_name:'Julien Dupont', owner_phone:'06 12 34 56 78' }, ...extraCompanies] };
 }
+// ---------- Recompenses et rappels (demo) : meme forme que les fonctions team_rewards / my_reminders de la base ----------
+const localDay = iso => { const d = new Date(iso); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+let earnedTrophies = null;
+function teamRewards() {
+  const today = day(0), noteDays = new Set(db.project_notes.map(x => localDay(x.created_at)));
+  const dow = n => (new Date(day(n) + 'T12:00:00').getDay() + 6) % 7;            // 0 = lundi
+  let streak = 0;
+  for (let n = 0; n > -400; n--) { if (noteDays.has(day(n))) streak++; else if (n !== 0 && dow(n) < 5) break; }
+  const mon = -dow(0);
+  const projects = db.projects.filter(x => ['planifie', 'en_cours', 'termine'].includes(x.status))
+    .sort((a, b) => ['en_cours', 'planifie', 'termine'].indexOf(a.status) - ['en_cours', 'planifie', 'termine'].indexOf(b.status))
+    .map(x => ({ id:x.id, name:x.name, status:x.status, total: db.todos.filter(t => t.project_id === x.id).length, done: db.todos.filter(t => t.project_id === x.id && t.done).length }));
+  const counts = { photos: db.project_notes.filter(x => x.photo_path).length, journal_days: noteDays.size, todos_done: db.todos.filter(t => t.done).length,
+    todos_late: db.todos.filter(t => !t.done && t.due_date && t.due_date < today).length, delivered: db.projects.filter(x => ['termine', 'archive'].includes(x.status)).length,
+    tools: db.tools.length, tools_ko: db.tools.filter(t => t.status !== 'ok').length, members: db.profiles.filter(x => x.company_id === C).length };
+  const should = [counts.photos >= 1 && 'premiere_photo', streak >= 5 && 'semaine_pleine', counts.todos_done >= 5 && !counts.todos_late && 'zero_retard',
+    counts.delivered >= 1 && 'chantier_livre', counts.photos >= 50 && 'cinquante_photos', counts.journal_days >= 20 && 'un_mois', counts.delivered >= 10 && 'dix_chantiers',
+    counts.tools >= 3 && !counts.tools_ko && 'outils_a_jour', counts.todos_done >= 100 && 'cent_taches', 'planning_rempli', counts.members >= 3 && 'equipe_reunie',
+    projects.some(x => x.total >= 6 && x.done === x.total) && 'chantier_complet'].filter(Boolean);
+  if (!earnedTrophies) {            // par defaut, ce qui est deja merite a ete gagne « avant » (pas de fete au premier affichage)
+    let seed = null; try { seed = JSON.parse(localStorage.getItem('fake.trophies')); } catch (e) {}
+    earnedTrophies = (seed || should).map((code, i) => ({ code, earned_at: ts(-20 + i * 3) }));
+  }
+  const fresh = should.filter(code => !earnedTrophies.some(t => t.code === code));
+  fresh.forEach(code => earnedTrophies.push({ code, earned_at: new Date().toISOString() }));
+  return { today, streak, week: [0, 1, 2, 3, 4, 5].map(i => ({ day: day(mon + i), filled: noteDays.has(day(mon + i)) })), projects, trophies: earnedTrophies.map(t => ({ ...t })), fresh, counts };
+}
+const reminders = { prefs: null, devices: [], recent: [
+  { kind:'morning', title:'Ta journée', body:"Aujourd'hui : Rénovation Villa Martin, 12 rue des Oliviers, 30000 Nîmes. 3 tâches t'attendent.", url:'dashboard', created_at: ts(0, 7), status:'sent' },
+  { kind:'evening', title:'Le journal du jour', body:'Une photo et deux lignes pour Rénovation Villa Martin, et la série continue : 2 jours d\'affilée.', url:'projects', created_at: ts(-1, 17), status:'sent' } ] };
+function myReminders(endpoint) {
+  const manager = ['admin', 'chef'].includes(ROLE), x = reminders.prefs || {};
+  return { role: ROLE, key: 'BDPn9Fjrp1gH2Clifkv2uFz61xMTw8MDM6CFTJl8Pg9J2s5weeNQ8pznX607i0InPqycpdDPumfg83iFBsgXY-s',
+    settings: { morning: x.p_morning ?? true, morning_at: (x.p_morning_at || '07:00') + ':00', evening: x.p_evening ?? manager, evening_at: (x.p_evening_at || '17:30') + ':00',
+      weekly: manager && (x.p_weekly ?? ROLE === 'admin'), weekly_at: (x.p_weekly_at || '16:00') + ':00', alerts: manager && (x.p_alerts ?? true) },
+    devices: reminders.devices.length, this_device: !!endpoint && reminders.devices.includes(endpoint), recent: reminders.recent };
+}
 export function createClient(){
   return {
     auth: { getSession: async () => ({ data:{ session:{ user:{ id:uid } } }, error:null }), onAuthStateChange(){}, signOut: async () => ({}), refreshSession: async () => ({}),
@@ -131,10 +168,16 @@ export function createClient(){
         challengeAndVerify: async ({ factorId, code }) => { if (code !== '123456') return { data:null, error:{ message:'Invalid TOTP code entered' } }; mfa.factors.find(f => f.id===factorId).status='verified'; return { data:{}, error:null }; },
         unenroll: async ({ factorId }) => { mfa.factors = mfa.factors.filter(f => f.id!==factorId); return { data:{}, error:null }; } }, updateUser: async () => ({ data:{}, error:null }), resetPasswordForEmail: async () => ({ data:{}, error:null }) },
     from: t => new Q(t),
+    functions: { invoke: async () => ({ data: { sent: reminders.devices.length ? 1 : 0, removed: 0, failed: 0, devices: reminders.devices.length }, error: null }) },
     storage: { from: () => ({ createSignedUrls: async paths => ({ data: paths.map(path => ({ path, signedUrl: PHOTO })), error:null }),
       upload: async () => ({ data:{}, error:null }), remove: async () => ({ data:[], error:null }) }) },
     rpc: async (fn, a) => {
       if (fn === 'log_visit') return { data:null, error:null };
+      if (fn === 'team_rewards') return ROLE === 'super' ? { data:null, error:{ message:'Accès refusé' } } : { data: teamRewards(), error:null };
+      if (fn === 'my_reminders') return { data: myReminders(a.p_endpoint), error:null };
+      if (fn === 'save_reminder_prefs') { if (a.p_morning_at < '05:00' || a.p_morning_at > '21:30') return { data:null, error:{ message:'Choisis une heure entre 5 h et 21 h 30.' } }; reminders.prefs = a; return { data:null, error:null }; }
+      if (fn === 'push_subscribe') { if (!reminders.devices.includes(a.p_endpoint)) reminders.devices.push(a.p_endpoint); window.__pushCalls = [...(window.__pushCalls || []), ['subscribe', a]]; return { data:null, error:null }; }
+      if (fn === 'push_unsubscribe') { reminders.devices = reminders.devices.filter(e => e !== a.p_endpoint); window.__pushCalls = [...(window.__pushCalls || []), ['unsubscribe', a]]; return { data:null, error:null }; }
       const log = (action, target) => adminLogRows.unshift({ at:new Date().toISOString(), action, target, actor_email:'contact@gestchantier.example' });
       if (fn === 'admin_recent_log') return { data: adminLogRows, error:null };
       if (fn === 'admin_send_notice') { const c = [...extraCompanies, db.companies[0]].find(x => x.id === a.p_company_id);
