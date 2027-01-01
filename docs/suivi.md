@@ -4,9 +4,9 @@ Mis à jour à chaque lot de travail. C'est la mémoire commune : ce qui n'est p
 
 ## En ce moment
 
-- **En ligne** : tout, **Comptabilité** comprise, sur **https://gestchantier.babtech.fr**, chez Hostinger depuis le 1er janvier 2027 (base : migrations 001 à 028 ; fonctions `rappels` et `intervention` ; cache `gc-v10`).
+- **En ligne** : tout, **Comptabilité** comprise, sur **https://gestchantier.babtech.fr**, chez Hostinger depuis le 1er janvier 2027 (base : migrations 001 à 028 ; fonctions `rappels` et `intervention` ; cache `gc-v11`, avec la languette et la Comptabilité en haut du village).
 - **Ancien site** : https://gestchantier-app.netlify.app reste ouvert en secours, sans la Comptabilité (`gc-v9`), sur la même base. Netlify n'accepte plus d'envoi : crédits gratuits épuisés. À fermer ou à rediriger quand tout le monde a changé d'adresse.
-- **Prêt, pas en ligne** : la **languette** (menu du bas et panneau du village repliés ensemble, bouton photo toujours là) et la **Comptabilité en haut à gauche du village**. Site seul : ni base ni fonction serveur. À la mise en ligne, cache `gc-v11`.
+- **Prêt, pas en ligne** : rien.
 - **Ensuite, ordre proposé au propriétaire le 1er janvier 2027** (chaque étape se décrit et s'accorde avant de construire) : des bâtiments à l'image de leur fonction, qui réagissent aux données ; le village aux couleurs et au logo de l'entreprise, débloqué par paliers de trophées (3, 6, 9, 12) ; le portfolio avec un bâtiment « Site internet » (publier les photos choisies, conseiller, puis gérer les sites faits par BabTech) ; l'IA du client, qui se connecte en s'identifiant plutôt qu'avec une clé, en lecture d'abord. Plus tard : plusieurs cartes de village, consolidation de la 3D.
 
 ## Décidé
