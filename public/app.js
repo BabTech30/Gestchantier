@@ -2444,7 +2444,7 @@ function openBench(host, h, village, app, start = null) {
 
   // tout le reste d'un chantier : photos, intervenants et prix, materiel, fiche
   const siteDoors = (p, m) => { const n = (cache.project_contractors || []).filter(l => l.project_id === p.id).length, buy = m.materials.filter(x => x.project_id === p.id && x.status === 'a_commander').length, door = (k, label, sub, fn) => `<button type="button" class="et-door" data-et="${on(fn)}" data-k="${k}"><b>${label}</b><span>${esc(sub)}</span></button>`, leaveTo = fn => () => { host.closest('[data-modal]')?.remove(); fn(); };
-    return `<div class="et-doors">${m.active.some(x => x.id === p.id) ? '' : door('notes', 'Photos et journal', '', () => openNotesModal(p))}${m.van ? door('crew', 'Intervenants et prix', n ? plural(n, 'intervenant') : '', () => openProjectContractors(p, () => app.refresh().then(paint).catch(() => {}))) : ''}${door('stuff', 'Matériel', buy ? `${buy} à commander` : '', leaveTo(() => { moduleFilters.materials = { ...MODULES.materials.defaultFilters, project: p.id }; navigate('materials'); }))}${manager ? door('edit', 'Modifier le chantier', 'nom, dates, client, prix', leaveTo(() => openProjectModal(proj(p.id)))) : ''}</div>`; };
+    return `<div class="et-doors">${m.active.some(x => x.id === p.id) ? '' : door('notes', 'Photos et journal', '', () => openNotesModal(p))}${m.van ? door('crew', 'Intervenants et prix', n ? plural(n, 'intervenant') : '', () => openProjectContractors(p, () => app.refresh().then(paint).catch(() => {}))) : ''}${door('stuff', 'Matériel', buy ? `${buy} à commander` : '', leaveTo(() => navigate('materials', p.id)))}${manager ? door('edit', 'Modifier le chantier', 'nom, dates, client, prix', leaveTo(() => openProjectModal(proj(p.id)))) : ''}</div>`; };
   const SHEETS = { ...PLAN_SHEETS,
     list: m => ({ title: 'Tous les bâtiments', body: [
         ['todos', 'Bureau', m.bad('todos') ? 'pas lu' : m.open.length ? `${plural(m.open.length, 'tâche')}${m.late.length ? `, ${m.late.length} en retard` : ''}` : 'rien en attente'],
@@ -2492,7 +2492,7 @@ function openBench(host, h, village, app, start = null) {
       return { title: siteTitle(p), page: 'projects', cta: 'Voir tous les chantiers', body: para(`${roughly(p) > 0 ? `<b>${esc(E.cap(E.percentWords(roughly(p))))}${roughly(p) < 100 ? ' fait' : ''}.</b> ` : ''}${esc(goalOf(p))}`) + `<div class="et-tools">${photoBtn(p)}${btn('Journal', () => openNotesModal(proj(p.id)), { k: 'notes', aria: 'Photos et journal du chantier' })}${projectAddress(p) ? link('Y aller', mapUrl(p), true) : ''}${manager && p.client_phone ? link('Appeler le client', `tel:${encodeURIComponent(p.client_phone)}`) : ''}</div>`
         + siteWork(p, m, own)
         + (m.bad('assignments') ? line('Qui vient', 'planning pas lu') : manager ? `<div class="et-row"><h3 class="et-h3">Qui vient</h3>${btn("Placer quelqu'un", () => openPlan([], p.id), { cls: 'et-btn sm go', k: 'place' })}</div>${next.slice(0, 4).map(x => passLine(x, m)).join('') || (siteRead(p.id) ? none('Personne de prévu.') : '')}${siteWait(p.id)}${next.length > 4 ? btn(`Voir les ${next.length}`, () => go({ name: 'visits', id: p.id }), { k: 'visits' }) : ''}`
-          : line("Prévus aujourd'hui", who.length ? esc(E.cap(E.list(who))) : 'Personne'))
+          : line("Prévus aujourd'hui", who.length ? esc(E.cap(E.list(who))) : 'Personne') + btn('Qui vient', () => go({ name: 'visits', id: p.id }), { k: 'visits', aria: `Qui vient sur ${p.name}` }))
         + siteDoors(p, m)
         + (way.length ? line('Attendu', esc(way.map(x => x.name + (x.needed_by ? `, ${E.dayWord(x.needed_by, m.today)}` : '')).join(' · '))) : '') + (got.length ? line('Livré', esc(got.slice(0, 6).map(x => x.name).join(' · '))) : '')
         + (projectAddress(p) ? line('Adresse', esc(projectAddress(p))) : '') }; },
@@ -2590,6 +2590,7 @@ function openBench(host, h, village, app, start = null) {
       ${s.main || more.length || s.link ? `<div class="et-foot">${s.strong ? `<p class="et-p" role="alert"><b>${esc(s.strong)}</b></p>` : ''}${s.note ? `<p class="et-none">${esc(s.note)}</p>` : ''}${s.main ? btn(s.main[0], s.main[1], { cls: 'et-main', k: 'main', more: s.main[2] ? ' disabled' : '' }) : ''}${more.length ? `<div class="et-pair">${more.map(x => btn(x.label, x.run, { aria: x.aria || '' })).join('')}</div>` : ''}${s.link ? btn(s.link.label, s.link.run, { cls: 'et-link mid' }) : ''}</div>` : ''}`;
     const body = $('.et-body', host), extra = ui.open && ui.open !== ui.opened && $('.et-line-x', host);
     if (!moved && body) body.scrollTop = top;
+    if (moved) host.closest('.sheet')?.scrollTo(0, 0);
     if (!moved && held) nudge(slideEl(ui.anchor)?.getBoundingClientRect().top - held);   // le message arrive au-dessus : « + » reste sous le doigt
     if (extra) { const low = extra.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom; if (ui.fixed && low > 0) body.scrollTop += low + 8; else if (!ui.fixed) extra.scrollIntoView({ block: 'nearest' }); }   // les choix deplies se voient en entier
     ui.opened = ui.open;
@@ -2684,7 +2685,9 @@ function pagesFor(role) {
   return ['dashboard', 'projects', 'planning', 'todos', 'materials', 'tools', 'messages', ...(role === 'ouvrier' ? [] : ['contractors', 'team']), 'rewards'];
 }
 
-function navigate(page) {
+let siteFilter = '';   // le materiel ouvert depuis un chantier est filtre ; la fois d'apres, par le menu, on revoit tout
+function navigate(page, site = '') {
+  if (page === 'materials' && (site || siteFilter)) { moduleFilters.materials = { ...MODULES.materials.defaultFilters, project: site }; siteFilter = site; }
   if (!pagesFor(state.profile.role).includes(page)) page = 'dashboard';
   const changed = state.page !== page;
   state.page = page;
@@ -3386,7 +3389,6 @@ async function renderProjects(host, force) {
     list.innerHTML = '';
     empty.classList.toggle('hidden', filtered.length > 0);
     const showFinance = ['admin','chef','super_admin'].includes(state.profile.role);
-    const canEdit     = ['admin','chef','super_admin'].includes(state.profile.role);
     filtered.forEach(p => {
       const card = document.createElement('div');
       card.className = 'glass rounded-2xl p-5 hover:border-brand-500/40 transition cursor-pointer';
@@ -3409,9 +3411,9 @@ async function renderProjects(host, force) {
         ${planLine(p)}
         ${workLine(p)}
         ${showFinance && p.budget_ht ? `<div class="mt-3 text-sm"><span class="text-slate-500">Budget HT :</span> <b class="text-brand-400">${fmtMoney(p.budget_ht)}</b></div>` : ''}
-        ${canManage() && ['planifie', 'en_cours'].includes(p.status) ? '<div class="mt-3 flex justify-end"><button type="button" class="to-planning text-sm min-h-[44px] bg-brand-500/15 hover:bg-brand-500/25 text-brand-400 font-semibold px-4 rounded-lg">Placer quelqu\'un</button></div>' : ''}
+        <div class="mt-3 flex items-center justify-between gap-3 min-h-[44px]"><span class="text-sm font-semibold text-slate-300" aria-hidden="true">Ouvrir le chantier ›</span>${canManage() && ['planifie', 'en_cours'].includes(p.status) ? '<button type="button" class="to-planning text-sm min-h-[44px] bg-brand-500/15 hover:bg-brand-500/25 text-brand-400 font-semibold px-4 rounded-lg">Placer quelqu\'un</button>' : ''}</div>
       `;
-      const again = async touched => { if (touched) { const got = await readNext(); if (got) coming = got; } if (list.isConnected) renderList(); };
+      const again = async touched => { if (touched) { const got = await readNext(); if (got) coming = got; } if (list.isConnected) renderList(); else if (touched && state.page === 'projects') await renderPage(); };   // la page a ete refaite pendant ce temps
       card.querySelector('.to-planning')?.addEventListener('click', e => { e.stopPropagation(); openVisits(p, { then: b => b.place(p.id), closed: again }); });
       card.addEventListener('click', () => openSite(p, again));
       list.appendChild(card);
@@ -3424,12 +3426,13 @@ async function renderProjects(host, force) {
 
 // Une fiche de l'établi dans un panneau, sans passer par le village. `start` : la fiche ; `then` : ce qu'on y ouvre tout de suite ; `closed(vrai si quelque chose a change)`
 async function openBenchSheet(title, start, { site = null, who = null, changed = () => {}, closed = () => {}, then = null } = {}) {
-  const el = openSheet(title, '<div class="etabli flat in-sheet"><div class="spinner mx-auto my-10"></div></div>'), host = $('.etabli', el), h = { passages: [], plan: [], at: 0, site, who }, gone = el.remove.bind(el); let bench = null, touched = false;
+  const el = openSheet(title, '<div class="etabli flat in-sheet"><div class="spinner mx-auto my-10"></div></div>'), host = $('.etabli', el), h = { passages: [], plan: [], at: 0, site, who }, gone = el.remove.bind(el), born = Date.now(); let bench = null, touched = false;
   const moved = () => { touched = true; changed(); };
   el.remove = () => { if (!el.isConnected) return; bench?.close(); gone(); closed(touched); };
   // toucher a cote ne jette pas un choix en cours : il faut la croix
-  el.addEventListener('click', e => { if (e.target === el && bench && (bench.busy() || bench.dirty())) { e.stopImmediatePropagation(); notify("Ton choix n'est pas encore enregistré. Pour le laisser tomber, touche la croix.", 'info'); } }, true);
-  el.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented) el.remove(); });
+  el.addEventListener('click', e => { if (e.target === el && Date.now() - born < 400) return e.stopImmediatePropagation();   // toucher deux fois la carte ne referme pas ce qu'on vient d'ouvrir
+    if (e.target === el && bench && (bench.busy() || bench.dirty())) { e.stopImmediatePropagation(); notify("Ton choix n'est pas encore enregistré. Pour le laisser tomber, touche la croix.", 'info'); } }, true);
+  el.addEventListener('keydown', e => { if (e.key !== 'Escape' || e.defaultPrevented) return; const last = $$('[data-modal]').pop(); if (last === el) el.remove(); else last.querySelector('[data-action="close"]')?.click(); });
   el.querySelector('[data-action="close"]').focus({ preventScroll: true });
   const van = canManage() && planCan('contractors');
   await Promise.all([loadTable('todos', true), van ? loadTable('contractors', true) : null, van ? loadTable('project_contractors', true) : null, readHome(h, false, false)]);   // des passages d'aujourd'hui avec des taches d'hier : on ne melange pas
@@ -3439,7 +3442,7 @@ async function openBenchSheet(title, start, { site = null, who = null, changed =
   $('.et-title', host)?.focus({ preventScroll: true });
 }
 const openSite = (p, closed = () => {}) => openBenchSheet('Chantier', { name: 'site', id: p.id }, { site: p.id,
-  closed: async touched => { await closed(touched); document.querySelector(`.site-open[data-site="${CSS.escape(p.id)}"]`)?.focus({ preventScroll: true }); } });   // la liste vient d'etre redessinee : on retrouve le meme chantier
+  closed: async touched => { await closed(touched); if (document.activeElement === document.body && !document.querySelector('[data-modal]')) document.querySelector(`.site-open[data-site="${CSS.escape(p.id)}"]`)?.focus({ preventScroll: true }); } });   // la liste vient d'etre redessinee : on retrouve le meme chantier, sans rien prendre a un champ deja ouvert
 const openVisits = (p, opts = {}) => openBenchSheet('Planning', { name: 'visits', id: p.id }, { site: p.id, ...opts });
 // Les jours d'un chantier (ou d'un intervenant) ; null si la base n'a pas repondu
 const passagesOf = async (site, who = null, from = todayISO()) => { const { data, error } = await askPlanning(from, addDays(todayISO(), 400), site, who); return error ? null : data || []; };
@@ -3579,6 +3582,8 @@ let writes = 0;
 const cache = new Proxy({ tools:null, materials:null, todos:null, announcements:null, members:null, contractors:null, project_contractors:null },
   { set(o, k, v) { o[k] = v; if (v === null) writes++; return true; } });
 const moduleFilters = {};
+// liste filtree sur un chantier : ce qu'on y ajoute est pour lui
+const forSite = key => { const id = moduleFilters[key]?.project; return state.projects.some(p => p.id === id) ? { project_id: id } : {}; };
 
 const canManage = () => ['admin','chef'].includes(state.profile?.role);
 
@@ -3853,7 +3858,7 @@ async function renderModule(host, mod, force) {
   const summaryEl = $('[data-bind="summary"]', node);
   function draw() {
     const rows = cache[mod.table] || [];
-    summaryEl.innerHTML = mod.summary ? mod.summary(rows) : '';
+    summaryEl.innerHTML = mod.summary ? mod.summary(f.project ? rows.filter(r => mod.match(r, { ...mod.defaultFilters, view: 'all', project: f.project })) : rows) : '';
     const visible = rows.filter(r => mod.match(r, f));
     listEl.innerHTML = '';
     if (!visible.length) {
@@ -4060,7 +4065,7 @@ const MODULES = {
     edit(row) {
       openFormModal({
         title: row ? 'Modifier le matériel' : 'Ajouter du matériel',
-        values: row || {},
+        values: row || forSite('materials'),
         fields: [
           { name: 'name', label: 'Désignation', required: true, span: 2, mic: true, placeholder: 'Ex : Plaques BA13' },
           { name: 'quantity', label: 'Quantité', type: 'number', step: '0.01', min: 0, default: 0 },
@@ -4219,7 +4224,7 @@ const MODULES = {
     edit(row) {
       openFormModal({
         title: row ? 'Modifier la tâche' : 'Nouvelle tâche',   // une tache de passage suit son passage : chantier, jour et personne se changent la-bas
-        values: row || {},
+        values: row || forSite('todos'),
         fields: [
           { name: 'title', label: 'Titre', required: true, span: 2, mic: true, placeholder: 'Ex : Commander les rails R48' },
           { name: 'details', label: 'Détails', type: 'textarea', span: 2, rows: 2 },
@@ -4238,7 +4243,8 @@ const MODULES = {
             $('[data-bind="fields"]', form)?.prepend(box); }
           const step = form.elements.step_id, fill = now => { const list = site.value ? projectSteps(site.value) : [];
             step.innerHTML = [...list.map(x => [x.id, x.name]), ['', NO_STEP]].map(([v, l]) => `<option value="${escapeHtml(v)}">${escapeHtml(l)}</option>`).join(''); step.value = list.some(x => x.id === now) ? now : ''; step.closest('div').hidden = !list.length; };
-          fill(row?.step_id); site.addEventListener('change', () => fill(row?.project_id === site.value ? row.step_id : lsGet(`gc.v.step.${site.value}`) || projectSteps(site.value).find(x => x.percent < 100)?.id)); },
+          const usual = () => lsGet(`gc.v.step.${site.value}`) || projectSteps(site.value).find(x => x.percent < 100)?.id;
+          fill(row ? row.step_id : usual()); site.addEventListener('change', () => fill(row?.project_id === site.value ? row.step_id : usual())); },
         onSubmit: p => { if (row && loadFailed.has('project_steps') && (!('project_id' in p) || (p.project_id || null) === (row.project_id || null))) delete p.step_id;   // pas lue, donc pas choisie
           if (!projectSteps(row?.passage_id ? row.project_id : p.project_id).length && !row?.step_id) delete p.step_id; else if (p.project_id && !row) lsSet(`gc.v.step.${p.project_id}`, p.step_id || '-');
           if (row) { const moved = 'project_id' in p && (p.project_id || null) !== (row.project_id || null); Object.keys(p).forEach(k => { if ((p[k] || null) === (row[k] || null) && !(k === 'step_id' && moved)) delete p[k]; }); if (!Object.keys(p).length) return true; }   // un collegue a pu la donner a quelqu'un entre-temps
