@@ -454,7 +454,7 @@ function openAccount() {
         <h3 class="font-semibold mt-7 mb-2">Conseils par e-mail</h3>
         <label class="flex items-start gap-3 text-sm text-slate-300 cursor-pointer">
           <input type="checkbox" data-bind="conseils" disabled class="mt-0.5 w-5 h-5 shrink-0 accent-brand-500">
-          <span>Recevoir les conseils et les nouveautés de GestChantier. Quelques e-mails par mois, désinscription en un clic.</span>
+          <span>Recevoir les conseils et les nouveautés de GestChantier. Quelques e-mails par mois, désinscription en un clic. <a href="mentions-legales.html#conseils" class="underline">En savoir plus</a></span>
         </label>
       </div>`}
     <h3 class="font-semibold mt-7 mb-1">Mes appareils</h3>
@@ -463,7 +463,8 @@ function openAccount() {
     ${isAdmin ? `
       <h3 class="font-semibold mt-7 mb-1">Mes données</h3>
       <p class="text-sm text-slate-400 mb-3">Télécharge une copie de toutes les données de ton entreprise : chantiers, tâches, matériel, outillage, messages, journal.</p>
-      <button type="button" data-action="export" class="w-full bg-ink-700 hover:bg-ink-600 font-bold py-2.5 rounded-lg transition">Exporter mes données</button>` : ''}`);
+      <button type="button" data-action="export" class="w-full bg-ink-700 hover:bg-ink-600 font-bold py-2.5 rounded-lg transition">Exporter mes données</button>` : ''}
+    <p class="text-xs text-slate-500 text-center mt-7"><a href="mentions-legales.html" data-legal class="underline hover:text-slate-300">Mentions légales et confidentialité</a></p>`);
   wirePasswordForm($('form[data-form="password"]', el), () => el.remove());
   $('[data-action="export"]', el)?.addEventListener('click', exportCompanyData);
   $('[data-action="reminders"]', el)?.addEventListener('click', () => { el.remove(); openReminders(); });
@@ -890,7 +891,7 @@ async function handleUnsubscribeLink() {
   setTimeout(() => openPanel('Désinscription', error
     ? `<p class="text-sm text-slate-300">La désinscription n'a pas pu être enregistrée. Réessaie dans un instant, ou décoche la case dans « Mon compte ».</p>`
     : `<p class="text-sm text-slate-300">C'est noté : tu ne recevras plus les conseils de GestChantier par e-mail.</p>
-       <p class="text-sm text-slate-400 mt-3">Tu peux changer d'avis à tout moment dans « Mon compte ». Les e-mails liés à ton compte (mot de passe, invitation) continuent d'arriver.</p>`), 500);
+       <p class="text-sm text-slate-400 mt-3">Tu peux changer d'avis à tout moment dans « Mon compte ». Les e-mails liés à ton compte (confirmation, mot de passe oublié, sécurité) continuent d'arriver. <a href="mentions-legales.html#conseils" class="underline">En savoir plus</a></p>`), 500);
 }
 
 // ---------- Super-admin : offre d'une entreprise ----------

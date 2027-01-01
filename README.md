@@ -9,7 +9,7 @@ Application SaaS de gestion de chantier pour artisans BTP (plaquistes, plombiers
 - **Supabase** : https://supabase.com/dashboard/project/btxottwdtqfqtievrwwd (Paris)
 - **Fiche à envoyer à un testeur** : [`docs/mode-emploi-testeur.md`](docs/mode-emploi-testeur.md)
 - **Vidéo de présentation** : [`docs/video/gestchantier-promo.mp4`](docs/video/gestchantier-promo.mp4) — texte de la voix off dans [`docs/video-promo.md`](docs/video-promo.md)
-- **Documents légaux (brouillons à compléter)** : [`docs/legal/`](docs/legal/LISEZ-MOI.md)
+- **Mentions légales et confidentialité** : page publiée [`public/mentions-legales.html`](public/mentions-legales.html) ; CGU/CGV encore en brouillon dans [`docs/legal/`](docs/legal/LISEZ-MOI.md)
 - **Analyse avant commercialisation** (sécurité, obligations légales, améliorations) : [`docs/audit-avant-commercialisation.md`](docs/audit-avant-commercialisation.md)
 
 Le site est publié à la main depuis la branche de travail : il n'est pas encore relié à GitHub.

@@ -7,6 +7,7 @@ const CACHE = 'gc-v3';
 const SHELL = [
   '/',
   '/app.html',
+  '/mentions-legales.html',
   '/app.css',
   '/app.js',
   '/theme.js',
