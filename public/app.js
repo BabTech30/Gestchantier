@@ -602,7 +602,7 @@ async function refreshBell() {
     // une ligne par passage, pas une par jour
     ...Object.values(Object.groupBy ? Object.groupBy(assigns.filter(a => a.created_by !== me), a => a.passage_id || a.id) : assigns.filter(a => a.created_by !== me).reduce((o, a) => { (o[a.passage_id || a.id] ||= []).push(a); return o; }, {}))
       .map(l => ({ at: l[0].created_at, page: 'planning', title: 'Tu es placé', text: E.cap(E.daysWords(l.map(a => ({ d: a.day, s: a.slot })), todayISO())), project: l[0].project_id })),
-    ...notes.filter(n => n.author_id !== me).map(n => ({ at: n.created_at, page: 'projects', title: n.photo_path ? 'Nouvelle photo de chantier' : 'Nouvelle note de chantier', text: n.content, project: n.project_id })),
+    ...notes.filter(n => n.author_id !== me).map(n => ({ at: n.created_at, page: 'projects', title: n.photo_path ? 'Nouvelle photo de chantier' : 'Nouvelle note de chantier', text: [(n.author_label || '').split(' · ')[0], n.content].filter(Boolean).join(' : '), project: n.project_id })),
   ].sort((a, b) => b.at.localeCompare(a.at));
   badge.textContent = notifs.length > 9 ? '9+' : notifs.length;
   badge.classList.toggle('hidden', !notifs.length);
@@ -2184,7 +2184,7 @@ function openBench(host, h, village, app, start = null) {
   const addBtn = (project = '') => manager ? btn('+ Ajouter des tâches', () => go({ name: 'add', project }), { k: 'add' }) : '';
 
   // ---------- le planning : qui vient, ou, quels jours, pour quoi ----------
-  const PLANS = ['board', 'visits', 'crew', 'plan', 'passage', 'again', 'last', 'swap', 'slide', 'shift', 'close'];
+  const PLANS = ['board', 'visits', 'crew', 'plan', 'passage', 'again', 'last', 'swap', 'slide', 'shift', 'close', 'link'];
   const names = new Map();   // un compagnon ne lit pas le carnet : le nom vient du passage
   const world = () => ({ passages: h.passages, todos: cache.todos || [] });
   const tasksOf = p => (cache.todos || []).filter(t => t.passage_id === p.id);
@@ -2202,6 +2202,7 @@ function openBench(host, h, village, app, start = null) {
   const visitsOf = test => h.passages.filter(p => test(p) && live(p)).sort((a, b) => firstDay(a) < firstDay(b) ? -1 : 1);
   const phoneOf = p => (cache.contractors || []).find(c => c.id === p.contractor_id)?.phone || '';
   const callBtn = p => phoneOf(p) ? link('Appeler', `tel:${encodeURIComponent(phoneOf(p).replace(/[^0-9+]/g, ''))}`) : '';
+  const linkBtn = id => btn('Envoyer son lien', () => go({ name: 'link', id }), { k: 'link' });
   const wdShort = d => dateOf(d).toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', '');
   // ouvrir un passage ; s'il est plus vieux que ce qu'on a lu, on va le chercher
   const see = async (id, site, day = null) => { if (!m0(id)) { if (locked()) return; h.site = site || h.site; wait(null); await app.refresh().catch(() => {}); free(); ui.until = 0; if (!host.isConnected) return; } go({ name: 'passage', id, day }); };
@@ -2253,14 +2254,14 @@ function openBench(host, h, village, app, start = null) {
     go({ name: 'again', id: p.id, kind, step: done ? 'tasks' : 'days', left: new Set(), came: new Set((kind === 'absent' ? past.slice(0, -1) : past).map(x => x.d)), had: new Set(p.days.map(x => x.d)), days: asMap(later), slot: slotFor(later), week: mondayOf(later[0]?.d || todayISO()) }); };
   function askDone(p, m) {
     const open = tasksOf(p).filter(t => !t.done), last = E.lastDay(p);
-    return { title: `${whoName(p)} à ${where(p.project_id)} : c'est fini\u00a0?`, detail: [p.state === 'fini' ? 'Tout est coché.' : `Prévu ${span(p.days)}.`, open.length ? `« C'est bon » coche ${open.length > 1 ? `ses ${open.length} tâches` : 'sa tâche'} : ${E.list(open.slice(0, 3).map(t => t.title))}${open.length > 3 ? '…' : ''}.` : ''].filter(Boolean).join(' '),
-      main: ["C'est bon", b => sayOk(b, p)], more: [{ label: 'Il en reste', run: () => openAgain(p, 'reste') }, ...(last ? [{ label: 'Pas venu', run: () => openAgain(p, 'absent') }] : [])] };
+    return { title: `${whoName(p)} à ${where(p.project_id)} : c'est fini\u00a0?`, detail: [p.state !== 'fini' ? `Prévu ${span(p.days)}.` : tasksOf(p).length && !open.length ? 'Tout est coché.' : "Son « J'ai fini » est arrivé.", open.length ? `« C'est bon » coche ${open.length > 1 ? `ses ${open.length} tâches` : 'sa tâche'} : ${E.list(open.slice(0, 3).map(t => t.title))}${open.length > 3 ? '…' : ''}.` : ''].filter(Boolean).join(' '),
+      main: ["C'est bon", b => sayOk(b, p)], more: [{ label: 'Il en reste', run: () => openAgain(p, 'reste') }, ...(last ? [{ label: 'Pas venu', run: () => openAgain(p, 'absent') }] : []), ...(p.state === 'fini' && p.contractor_id ? [{ label: 'Voir les photos', run: () => openNotesModal(proj(p.project_id)) }] : [])] };
   }
 
   // une ligne par passage
   function passLine(p, m, { day = null, site = false, name = true } = {}) {
     const t = m.today, all = tasksOf(p), open = all.filter(x => !x.done), slot = day && p.days.find(x => x.d === day)?.s, check = manager && E.toCheck(p, t, clock());
-    const sub = [name ? p.trade : '', site ? where(p.project_id) : '', day ? E.SLOTS[slot] || '' : E.cap(span(live(p) && upTo(p).length ? upTo(p) : p.days)), p.state === 'verifie' ? 'fini' : all.length && !open.length ? 'tout est coché' : open.slice(0, 2).map(x => x.title).join(', ') + (open.length > 2 ? ` +${open.length - 2}` : '')].filter(Boolean).join(' · ');
+    const sub = [name ? p.trade : '', site ? where(p.project_id) : '', day ? E.SLOTS[slot] || '' : E.cap(span(live(p) && upTo(p).length ? upTo(p) : p.days)), p.state === 'verifie' ? 'fini' : all.length && !open.length ? 'tout est coché' : p.state === 'fini' ? "« J'ai fini » reçu" : open.slice(0, 2).map(x => x.title).join(', ') + (open.length > 2 ? ` +${open.length - 2}` : '')].filter(Boolean).join(' · ');
     const act = check ? 'Répondre' : manager && !p.days.length && p.state !== 'verifie' ? 'Fixer' : '';
     return `<div class="et-line" data-line="pass:${esc(p.id)}"><button type="button" class="et-line-t" data-et="${on(() => see(p.id, p.project_id, day))}" data-k="pass:${esc(p.id)}"><b>${name ? fullName(p) : esc(where(p.project_id))}</b><span>${esc(sub || 'pas de tâche notée')}</span></button>${act ? `<div class="et-line-r">${btn(act, () => see(p.id, p.project_id, day), { cls: 'et-btn sm go', k: 'act:' + p.id, aria: `${act} : ${whoName(p)}` })}</div>` : ''}</div>`;
   }
@@ -2317,8 +2318,27 @@ function openBench(host, h, village, app, start = null) {
         + (old.length ? `<h3 class="et-h3">Déjà passés</h3>` + old.slice(-10).reverse().map(x => passLine(x, m)).join('') : '') }; },
     // tous les passages d'un intervenant
     crew: (m, v) => { const c = (cache.contractors || []).find(x => x.id === v.id); if (!c) return { title: "Cet intervenant n'est plus dans ton carnet.", body: '' }; const list = visitsOf(x => x.contractor_id === v.id), old = h.passages.filter(x => x.contractor_id === v.id && !live(x));
-      return { title: c.name, body: para(esc([c.trade, c.contact_name].filter(Boolean).join(' · ') || 'Métier à préciser')) + `<div class="et-tools">${callBtn({ contractor_id: c.id })}${btn('Modifier sa fiche', () => { host.closest('[data-modal]')?.remove(); MODULES.contractors.edit(c); }, { k: 'edit' })}</div><h3 class="et-h3">Ses passages</h3>` + (m.bad('assignments') ? oops('assignments') : (list.length ? list.map(x => passLine(x, m, { name: false })).join('') : none('Rien de prévu.')))
+      return { title: c.name, body: para(esc([c.trade, c.contact_name].filter(Boolean).join(' · ') || 'Métier à préciser')) + `<div class="et-tools">${callBtn({ contractor_id: c.id })}${linkBtn(c.id)}${btn('Modifier sa fiche', () => { host.closest('[data-modal]')?.remove(); MODULES.contractors.edit(c); }, { k: 'edit' })}</div><h3 class="et-h3">Ses passages</h3>` + (m.bad('assignments') ? oops('assignments') : (list.length ? list.map(x => passLine(x, m, { name: false })).join('') : none('Rien de prévu.')))
         + btn('Placer sur un chantier', () => openPlan([`c:${c.id}`]), { cls: 'et-btn go wide', k: 'place' }) + (old.length ? `<h3 class="et-h3">Déjà passés</h3>` + old.slice(-10).reverse().map(x => passLine(x, m, { name: false })).join('') : '') }; },
+    // le lien prive d'un intervenant : il l'ouvre sans compte, envoie ses photos et touche « J'ai fini »
+    link: (m, v) => { const c = (cache.contractors || []).find(x => x.id === v.id); if (!c) return { title: "Cet intervenant n'est plus dans ton carnet.", body: '' };
+      const title = `Le lien de ${c.name}`, k = v.link, rpc = (fn, more = {}) => ask(supa.rpc(fn, { p_contractor: c.id, ...more }));
+      const read = async () => { v.reading = true; v.bad = false; try { v.link = await rpc('contractor_link'); v.phone ??= v.link ? v.link.phone || '' : state.profile?.phone || ''; } catch (e) { v.bad = true; } v.reading = false; if (host.isConnected && ui.view === v) paint(); };
+      if (k === undefined && !v.reading && !v.bad) read();
+      if (k === undefined) return { title, body: v.bad ? `<div class="et-oops" role="alert"><span>Je n'ai pas pu lire son lien.</span>${btn('Réessayer', () => { read(); paint(); }, { k: 'reread' })}</div>` : '<div class="spinner mx-auto my-6"></div>' };
+      const act = async (b, word, run, done = '') => { if (locked()) return; wait(b, word); let note = done; try { await run(); } catch (e) { note = isNetError(e) ? "Ça n'est pas passé : pas assez de réseau. Réessaie." : friendly(e.message); } free(); ui.until = 0; if (!host.isConnected) return; if (note) { ui.note = { text: note }; tell(note); } paint(true); };
+      const make = async () => { v.link = await rpc('contractor_link', { p_make: true, p_phone: (v.phone || '').trim() }); v.edit = false; };
+      const field = `<label class="et-lab">Le numéro qu'il peut appeler (si tu veux)<input type="tel" maxlength="25" class="et-field pl-in" data-f="phone" data-ok="make" data-k="phone" value="${esc(v.phone || '')}" autocomplete="tel"></label>`;
+      const intro = para("Il l'ouvre sur son téléphone, sans créer de compte. Il voit ses chantiers, l'adresse, ses jours et ses tâches, <b>jamais les prix</b>. Il envoie ses photos et touche « J'ai fini » : toi, tu vérifies.");
+      if (!k) return { title, body: intro + field, main: ['Créer son lien', b => act(b, 'Je crée…', make)] };
+      const url = `${location.origin}/intervention.html#${k.token}`, text = `Bonjour, voici le lien pour les chantiers avec ${state.company?.name || 'nous'} : ${url}\nJours, adresse, tâches, photos et « J'ai fini » : tout est dessus, sans compte à créer.`;
+      const num = (c.phone || '').replace(/[^0-9+]/g, ''), wa = num.startsWith('+') ? num.slice(1) : num.startsWith('00') ? num.slice(2) : /^0[1-9]\d{8}$/.test(num) ? '33' + num.slice(1) : '', body = encodeURIComponent(text);
+      const copy = async () => { try { await navigator.clipboard.writeText(url); ui.note = { text: 'Lien copié.' }; tell('Lien copié.'); paint(); } catch (e) { prompt('Copie le lien :', url); } };
+      const cut = async b => { if (await askSheet(`Couper le lien de ${c.name} ?`, "Il ne verra plus rien et ne pourra plus rien envoyer. Ce qu'il a déjà envoyé reste. Tu pourras lui en faire un autre.", 'Couper le lien')) act(b, 'Je coupe…', async () => { await rpc('cut_contractor_link'); v.link = null; }, 'Le lien est coupé.'); };
+      return { title, body: (k.seen ? para(`Ouvert pour la dernière fois ${esc(E.dayWord(isoOf(k.seen), m.today))}.`) : para("Pas encore ouvert. Envoie-le-lui : c'est toujours le même lien, pour tous ses chantiers."))
+        + `<div class="et-tools">${link('Par SMS', `sms:${num}?&body=${body}`)}${link('Par WhatsApp', `https://wa.me/${wa}?text=${body}`, true)}${btn('Copier le lien', copy, { k: 'copy-link' })}</div>`
+        + (v.edit ? field + btn('Enregistrer', b => act(b, "J'enregistre…", make, "C'est enregistré."), { k: 'make' }) : para(k.phone ? `Il peut appeler le ${esc(k.phone)}.` : "Il n'a pas de numéro à appeler sur sa page.") + btn(k.phone ? 'Changer le numéro' : 'Ajouter un numéro', () => { v.edit = true; paint(); $('[data-f="phone"]', host)?.focus(); }, { k: 'edit-phone' }))
+        + btn('Couper ce lien', cut, { cls: 'et-link mid pl-bad', k: 'cut' }) }; },
     // placer quelqu'un : qui, ou, quels jours, pour quoi
     plan: (m, v) => {
       const t = m.today, days = asDays(v.days), first = days[0]?.d || t, team = v.only === 'c' ? [] : m.people, ext = m.van ? cache.contractors || [] : [];
@@ -2385,7 +2405,7 @@ function openBench(host, h, village, app, start = null) {
       const remove = () => { const past = all.some(x => x.d < from), r = E.dropFuture({ ...world(), p, from }), left = mine.filter(x => !x.done).length; edit(r, `${who} ${p.user_id === me ? "n'es" : "n'est"} plus prévu sur ${where(p.project_id)}.`.replace("Toi n'es plus prévu", "Tu n'es plus prévu") + (left && !past ? ` ${left > 1 ? `${mineToo ? 'Tes' : 'Ses'} tâches restent` : `${mineToo ? 'Ta' : 'Sa'} tâche reste`} sur le chantier.` : '')); };
       const body = (check ? `<div class="et-ask"><b>C'est fini\u00a0?</b>${check.detail ? `<span>${esc(check.detail)}</span>` : ''}<div class="et-pair">${btn(check.main[0], check.main[1], { cls: 'et-btn go', k: 'ok' })}${check.more.map(x => btn(x.label, x.run)).join('')}</div></div>` : '')
         + (over ? `<div class="et-ask"><b>Tout est fini pour ${esc(whoName(p))} ici\u00a0?</b><div class="et-pair">${btn('Oui, à payer', b => payNow(b, p), { cls: 'et-btn go', k: 'pay' })}${btn('Non, ça continue', () => openPlan([key], p.project_id), { k: 'more' })}</div></div>` : '') + facts
-        + (callBtn(p) ? `<div class="et-tools">${callBtn(p)}</div>` : '')
+        + (out ? `<div class="et-tools">${callBtn(p)}${p.state === 'verifie' ? '' : linkBtn(p.contractor_id)}</div>` : '')
         + (p.state === 'verifie' ? '' : daysPick(v, { who: key, except: p.id, site: p.project_id, title: mineToo ? 'Tes jours' : 'Ses jours' })) + `<h3 class="et-h3">${mineToo ? 'Tes' : 'Ses'} tâches</h3>` + list + (p.state === 'verifie' ? btn('Le faire revenir', () => openPlan([key], p.project_id), { k: 'again' }) : v.tasks ? taskPick(v, p.project_id, p) : btn('+ Ajouter des tâches', () => { v.tasks = true; paint(); }, { k: 'tasks' }))
         + (day || coming.length ? `<h3 class="et-h3">Un imprévu\u00a0?</h3><div class="et-tools">${day ? btn(out ? `Ne vient pas ${E.dayShort(day, t)}` : `Pas là ${E.dayShort(day, t)}`, absent, { k: 'absent' }) : ''}${ahead.length ? btn('Décaler', () => go({ name: 'slide', id: p.id, week: mondayOf(ahead[0].d), to: null }), { k: 'slide' }) : ''}${!out && ahead.length ? btn(mineToo ? 'Me faire remplacer' : 'Remplacer par…', () => go({ name: 'swap', id: p.id, day: v.day && v.day > from && upTo(p, v.day).length ? v.day : from }), { k: 'swap' }) : ''}</div>` : '')
         + (ahead.length || !all.length ? btn(all.some(x => x.d < from) ? 'Retirer les jours à venir' : 'Retirer du planning', remove, { cls: 'et-link mid pl-bad', k: 'remove' }) : '');
@@ -3300,7 +3320,7 @@ async function renderDashboard(host, force) {
             (m.needed_by < today ? '<span class="badge bg-rose-900/70 text-rose-300">En retard</span>' : '') + badge(MAT_STATUS[m.status]))).join('')
         : empty('Aucune commande avec une date à surveiller.'), 'Le matériel à commander ou attendu, par date de besoin.'),
       card('Dernières notes du journal', lastNotes.length
-        ? lastNotes.map(n => row((n.photo_path ? '<span class="badge bg-sky-900/60 text-sky-300 mr-1">Photo</span>' : '') + escapeHtml(n.content), `${escapeHtml(memberName(n.author_id) || 'Équipe')} · ${escapeHtml(projectName(n.project_id) || '')} · ${fmtDateTime(n.created_at)}`)).join('')
+        ? lastNotes.map(n => row((n.photo_path ? '<span class="badge bg-sky-900/60 text-sky-300 mr-1">Photo</span>' : '') + escapeHtml(n.content), `${escapeHtml(n.author_label || memberName(n.author_id) || 'Équipe')} · ${escapeHtml(projectName(n.project_id) || '')} · ${fmtDateTime(n.created_at)}`)).join('')
         : empty("Aucune note pour l'instant. Ouvre un chantier puis « Journal »."), 'Les nouvelles du terrain, tous chantiers confondus.'),
     ];
     if (showFinance) widgets.push(card('Devis à relancer', staleQuotes.length
@@ -4456,7 +4476,7 @@ async function openNotesModal(project) {
       const canDelete = canManage() || n.author_id === state.user.id;
       row.innerHTML = `
         <div class="flex items-center justify-between gap-2 mb-1">
-          <div class="text-xs text-slate-500"><b class="text-slate-300">${escapeHtml(memberName(n.author_id) || 'Membre')}</b> &middot; ${fmtDateTime(n.created_at)}</div>
+          <div class="text-xs text-slate-500"><b class="text-slate-300">${escapeHtml(n.author_label || memberName(n.author_id) || 'Membre')}</b> &middot; ${fmtDateTime(n.created_at)}</div>
           ${canDelete ? '<button type="button" class="del text-[11px] text-rose-400 hover:text-rose-300">Supprimer</button>' : ''}
         </div>
         ${n.content ? `<div class="text-sm whitespace-pre-line">${escapeHtml(n.content)}</div>` : ''}

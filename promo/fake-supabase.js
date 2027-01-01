@@ -375,9 +375,13 @@ export function createClient(){
     functions: { invoke: async () => ({ data: { sent: reminders.devices.length ? 1 : 0, removed: 0, failed: 0, devices: reminders.devices.length }, error: null }) },
     storage: { from: () => ({ createSignedUrls: async paths => ({ data: paths.map(path => ({ path, signedUrl: PHOTO })), error:null }),
       upload: async () => ({ data:{}, error:null }), remove: async () => ({ data:[], error:null }) }) },
-    rpc: (fn, a) => netFault(['write_passages', 'review_passage', 'set_todo_done', 'set_progress', 'add_steps', 'set_step_weight', 'drop_steps'].includes(fn), () => rpc(fn, a), 'rpc:' + fn, a),
+    rpc: (fn, a) => netFault(['contractor_link', 'cut_contractor_link', 'write_passages', 'review_passage', 'set_todo_done', 'set_progress', 'add_steps', 'set_step_weight', 'drop_steps'].includes(fn), () => rpc(fn, a), 'rpc:' + fn, a),
   };
   async function rpc(fn, a) {
+    if (fn === 'contractor_link') { if (!manages()) return bad('Réservé au patron et aux chefs.'); const links = (db.links ||= {}), id = a.p_contractor;
+      if (a.p_make) { if (!links[id] && myPlan()?.plan && !myPlan().plan.contractors) return bad('Les intervenants font partie des offres Pro et Équipe. Regarde « Mon offre ».'); if (a.p_phone && !/^[+0-9 .()-]{6,25}$/.test(a.p_phone)) return bad("Ce numéro de téléphone n'est pas valide."); links[id] = { ...(links[id] || { token: String(n++).padStart(40, 'a'), at: new Date().toISOString(), seen: null }), phone: a.p_phone || null }; }
+      return { data: links[id] ? { ...links[id] } : null, error: null }; }
+    if (fn === 'cut_contractor_link') { if (!manages()) return bad('Réservé au patron et aux chefs.'); delete (db.links ||= {})[a.p_contractor]; return { data: null, error: null }; }
       if (['add_steps', 'set_progress', 'set_step_weight', 'drop_steps'].includes(fn)) return progressRpc(fn, a);
       if (fn === 'planning') return (window.__ko || []).includes('assignments') ? offline : planning(a);
       if (fn === 'write_passages') return writePassages(a);

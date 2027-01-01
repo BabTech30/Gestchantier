@@ -3,7 +3,7 @@
 const vars = (name, steps) => Object.fromEntries(steps.map(n => [n, `rgb(var(--${name}-${n}) / <alpha-value>)`]));
 
 module.exports = {
-  content: ['./public/app.html', './public/app.js', './public/etabli.js', './public/mentions-legales.html'],
+  content: ['./public/app.html', './public/app.js', './public/etabli.js', './public/mentions-legales.html', './public/intervention.html', './public/intervention.js'],
   theme: {
     extend: {
       colors: {
