@@ -115,6 +115,7 @@ function friendly(msg) {
   const m = String(msg ?? '');
   if (/violates check constraint "[^"]*_len"/i.test(m)) return 'Texte trop long : raccourcis-le puis réessaie.';
   if (/row-level security|permission denied/i.test(m))  return 'Action non autorisée avec ton compte.';
+  if (/deadlock detected/i.test(m))                      return 'Vous êtes deux à modifier la même chose. Réessaie.';
   if (/duplicate key/i.test(m))                          return 'Cet élément existe déjà.';
   if (/violates (check|foreign key|not-null) constraint/i.test(m)) return 'Information manquante ou incorrecte. Vérifie le formulaire.';
   if (/failed to fetch|networkerror|load failed/i.test(m)) return 'Pas de connexion internet. Réessaie dans un instant.';
@@ -373,7 +374,7 @@ function openSheet(title, html) {
   el.innerHTML = `
     <div class="sheet glass rounded-t-3xl px-4 pt-3 w-full max-w-lg max-h-[88vh] overflow-y-auto" role="dialog" aria-label="${escapeHtml(title)}">
       <div class="w-10 h-1 rounded-full bg-ink-600 mx-auto mb-3"></div>
-      <div class="flex items-center justify-between gap-3 mb-2 px-2">
+      <div class="sheet-top flex items-center justify-between gap-3 mb-2 px-2">
         <h2 class="text-lg font-bold min-w-0 truncate">${escapeHtml(title)}</h2>
         <button type="button" data-action="close" class="text-slate-400 hover:text-white p-2 -mr-2" aria-label="Fermer">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
@@ -635,7 +636,7 @@ async function exportCompanyData() {
   ]);
   await loadProjects();
   const data = { export_du: new Date().toISOString(), entreprise: state.company, equipe: members, chantiers: state.projects,
-                 journal: notes, taches: todos, materiel: materials, outillage: tools, messages,
+                 journal: notes, taches: todos, travaux: await loadTable('project_steps', true), avancement: await loadTable('project_progress', true), materiel: materials, outillage: tools, messages,
                  planning: await supa.from('assignments').select('*').order('day', { ascending: false }).then(r => r.data || []) };
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
@@ -1529,7 +1530,7 @@ function homeModel(h) {
   const todos = cache.todos || [], materials = cache.materials || [], tools = cache.tools || [], msgs = cache.announcements || [], members = cache.members || [], plan = h.plan, day = h.day || today;
   const bad = t => loadFailed.has(t);
   const active = state.projects.filter(p => ['en_cours', 'planifie'].includes(p.status))
-    .map(p => ({ ...p, ...progressOf((r?.projects || []).find(x => x.id === p.id) || { id: p.id }) }))
+    .map(p => ({ ...p, ...progressOf((r?.projects || []).find(x => x.id === p.id) || { id: p.id }), steps: projectSteps(p.id) }))
     .sort((a, b) => (a.status === 'en_cours' ? 0 : 1) - (b.status === 'en_cours' ? 0 : 1) || b.floor - a.floor);
   // les deux immeubles dessines gardent leur place tant que l'accueil est ouvert
   h.siteIds = (h.siteIds || []).filter(id => active.some(p => p.id === id));
@@ -1576,7 +1577,7 @@ function villageLabels(m) {
       aria: nDone ? `Chantiers livrés : ${nDone}, ${T.rue}${done[0] ? `. Dernier livré : ${done[0].name}` : ''}` : 'Chantiers livrés : aucun pour l\'instant. Ton premier chantier livré aura sa maison ici' },
     plate: nDone ? { label: T.rue, plate: true, to: 'delivered' } : null,
   };
-  m.sites.forEach((p, i) => { b[`site:${p.id}`] = { label: vShort(p.name, i ? 13 : 17), sub: p.status === 'planifie' && !p.floor ? 'planifié' : `étage ${p.floor} sur ${FLOORS}`, aria: `Chantier ${p.name} : étage ${p.floor} sur ${FLOORS}` }; });
+  m.sites.forEach((p, i) => { b[`site:${p.id}`] = { label: vShort(p.name, i ? 13 : 17), sub: p.status === 'planifie' && !begun(p) ? 'planifié' : floorWords(p), aria: `Chantier ${p.name} : ${floorWords(p)}${begun(p) ? `, ${E.percentWords(roughly(p)).replace(/%$/, '% fait')}` : ''}` }; });
   return b;
 }
 
@@ -1585,8 +1586,8 @@ async function readHome(h, force, withRewards = true) {
   const today = todayISO();
   await Promise.all([
     withRewards ? loadRewards(force && !!rewards).catch(() => null) : null, force || loadFailed.has('projects') ? loadProjects() : null,
-    loadTable('todos', force), loadTable('materials', force), loadTable('tools', force), loadTable('announcements', force), loadMembers(force),
-    readTable('assignments', () => supa.from('assignments').select('*').gte('day', addDays(today, -14)).lte('day', addDays(today, 8)), h.at ? h.plan : null).then(rows => { h.plan = rows; }),
+    loadTable('todos', force), loadTable('materials', force), loadTable('tools', force), loadTable('announcements', force), loadTable('project_steps', force), loadTable('project_progress', force), loadMembers(force),
+    readTable('assignments', () => supa.from('assignments').select('*').gte('day', addDays(today, -14)).lte('day', addDays(today, 8)), () => h.at ? h.plan : null).then(rows => { h.plan = rows; }),
   ]);
   if (!force && h.plan.some(a => !state.projects.some(p => p.id === a.project_id))) await loadProjects();   // un chantier cree entre-temps
   h.at = Date.now();
@@ -1655,7 +1656,7 @@ async function openHome(node, { village, force }) {
   await readHome(h, force);
   const host = $('[data-bind="etabli"]', node), hintBox = $('[data-bind="home-hint"]', node), manager = canManage();
   const hint = () => { if (!village) return;
-    const m = homeModel(h), n = bench.count(), off = E.offName(m.today), mine = m.own.length, lost = ['projects', 'todos', 'materials', 'assignments', 'announcements', 'members'].some(m.bad);
+    const m = homeModel(h), n = bench.count(), off = E.offName(m.today), mine = m.own.length, lost = ['projects', 'todos', 'materials', 'assignments', 'announcements', 'members', 'project_progress'].some(m.bad);
     const line = lost ? "Je n'ai pas tout pu lire" : manager ? (off ? `C'est ${off}` : n ? `${plural(n, 'chose')} à régler` : 'Rien à régler') : mine ? `${plural(mine, 'tâche')} pour toi` : 'Rien de noté pour toi';
     hintBox.innerHTML = `<div class="text-xs text-slate-400 leading-tight truncate">${E.cap(E.fullDay(m.today))}</div><div class="font-bold text-slate-200 leading-tight mt-0.5" data-bind="to-see">${line}</div>`; };
   const api = {
@@ -1706,12 +1707,14 @@ const laterKey = () => `gc.v.later.${state.user.id}`;
 function laterCards() { let all = {}; try { all = JSON.parse(lsGet(laterKey()) || '{}') || {}; } catch (e) {} const today = todayISO(); return Object.fromEntries(Object.entries(all).filter(([, d]) => d === today)); }
 function setLater(key, on) { const all = laterCards(); if (on) all[key] = todayISO(); else delete all[key]; lsSet(laterKey(), JSON.stringify(all)); }
 
-function openBench(host, h, village, app) {
-  const manager = canManage(), me = state.user.id, calm = { name: manager ? 'queue' : 'day' };
-  const ui = { view: calm, back: [], done: 0, later: 0, bar: null, note: null, busy: false, until: 0, split: new Set(), rows: {}, ids: {}, open: null, full: null,
+// `start` : ouvert sur une fiche precise, dans un panneau (page Chantiers) ; sinon la file du jour
+function openBench(host, h, village, app, start = null) {
+  const manager = canManage(), me = state.user.id, calm = start || { name: manager ? 'queue' : 'day' };
+  const ui = { view: calm, back: [], done: 0, later: 0, bar: null, note: null, busy: false, until: 0, split: new Set(), rows: {}, ids: {}, open: null, full: null, slides: new Map(), sending: null, drag: null, owed: false, anchor: '', step: undefined, stepOf: '',
     get draft() { return draftKeep.who === me ? draftKeep.text : ''; }, set draft(text) { draftKeep = { who: me, text, ids: draftKeep.who === me ? draftKeep.ids : new Map() }; }, fold: lsGet('gc.v.fold') === '1', still: false };
-  let acts = [], painted = '', frame = 0, shown = false;
-  host.hidden = !manager && !village;   // en presentation classique, le compagnon a deja « Ma journée »
+  let acts = [], painted = '', frame = 0, shown = false, slideTimer = 0;
+  const bars = new Map();   // les curseurs affiches
+  host.hidden = !manager && !village && !start;   // en presentation classique, le compagnon a deja « Ma journée »
   host.classList.toggle('flat', !village);
 
   const clock = () => new Date().getHours(), esc = escapeHtml;
@@ -1741,56 +1744,62 @@ function openBench(host, h, village, app) {
   const undoLine = key => { const u = ui.rows[key]; return u ? btn('Annuler', b => undo(u, b), { cls: 'et-btn sm', k: 'undo:' + key, aria: `Annuler. ${u.text}` }) : ''; };
 
   // ---------- naviguer dans l'établi ----------
-  const go = (view, push = true) => { if (push) ui.back.push(ui.view); ui.view = view; ui.rows = {}; ui.ids = {}; ui.open = null; ui.sure = null; ui.still = false; ui.nav = true; paint(true); };
-  const back = () => { const from = ui.view; ui.view = ui.back.pop() || calm; ui.rows = {}; ui.ids = {}; ui.open = null; ui.sure = null; paint(true); if (ui.view === calm && from.key) village?.focus(from.key); };
+  const go = (view, push = true) => { flush(); ui.anchor = ''; if (push) ui.back.push(ui.view); ui.view = view; ui.rows = {}; ui.ids = {}; ui.open = null; ui.sure = null; ui.still = false; ui.nav = true; paint(true); };
+  const back = () => { flush(); ui.anchor = ''; const from = ui.view; ui.view = ui.back.pop() || calm; ui.rows = {}; ui.ids = {}; ui.open = null; ui.sure = null; paint(true); if (ui.view === calm && from.key) village?.focus(from.key); };
   const setFold = v => { ui.fold = v; lsSet('gc.v.fold', v ? '1' : null); };
   const sheetOf = key => key.startsWith('site:') ? { name: 'site', id: key.slice(5), key } : { name: key, key };
   // le batiment dont parle l'ecran en cours
   const target = () => { const v = ui.view; if (v.name === 'queue') return ui.card?.b || null; if (v.name === 'day') { const p = model().mine(todayISO()); return p ? `site:${p.id}` : null; }
-    return v.key || (v.name === 'add' ? (v.project ? `site:${v.project}` : 'todos') : ['place'].includes(v.name) ? 'planning' : v.name === 'give' ? 'todos' : null); };
+    return v.key || (['works', 'where', 'steps', 'drop', 'sort'].includes(v.name) ? `site:${v.id}` : v.name === 'add' ? (v.project ? `site:${v.project}` : 'todos') : ['place'].includes(v.name) ? 'planning' : v.name === 'give' ? 'todos' : null); };
 
   // ---------- un geste : ecrire, verifier, montrer ----------
-  const wait = (b, word) => { ui.busy = true; ui.note = null; writes++; host.setAttribute('aria-busy', 'true'); $$('textarea, select', host).forEach(x => { if (x.matches('select')) x.disabled = true; else x.readOnly = true; }); if (b) { b.textContent = word; b.classList.add('wait'); } };
+  // `soft` : un curseur part tout seul, la saisie en cours n'est pas bloquee
+  const wait = (b, word, soft = false) => { ui.busy = true; ui.note = null; writes++; host.setAttribute('aria-busy', 'true'); if (!soft) $$('textarea, select', host).forEach(x => { if (x.matches('select')) x.disabled = true; else x.readOnly = true; }); if (b) { b.textContent = word; b.classList.add('wait'); } };
   const free = () => { ui.busy = false; writes++; ui.until = performance.now() + 600; host.removeAttribute('aria-busy'); $$('textarea, select', host).forEach(x => { x.disabled = x.readOnly = false; }); };
   const locked = () => ui.busy || performance.now() < ui.until;
   const tell = text => { ui.say = text; };
   // g = { run, probe, apply, undo, revert, row, name, blind } — `blind` : apres une coupure, rien ne prouve que l'ecriture est de nous, donc pas d'« Annuler » ; run rend 'same' ou 'moved' si rien n'a ete ecrit, sinon le resultat ; probe dit si l'ecriture etait passee malgre la coupure
   async function gesture(b, g) {
-    if (locked()) return;
-    const inQueue = ui.view.name === 'queue' || !!g.queued, card = ui.card;
-    wait(b, 'On enregistre…');
+    if (!g.slide && (ui.sending || ui.slides.size) && !(await flush())) return;   // un curseur attendait : il part d'abord, et s'il echoue c'est lui qu'on montre
+    if (ui.busy || (!g.slide && locked())) return;
+    const inQueue = !g.slide && (ui.view.name === 'queue' || !!g.queued), card = ui.card;
+    wait(b, 'On enregistre…', g.slide);
     let res = null, note = null, stale = false, blind = false;
     try {
       res = await g.run();
       if (res === 'same' || res === 'moved') { note = { text: res === 'same' ? "C'était déjà fait." : "Ça vient de changer. Voici où ça en est." }; res = null; stale = true; }
     } catch (e) {
-      if (!isNetError(e)) note = { text: friendly(e.message) };
+      if (!isNetError(e)) { note = { text: g.says?.(e) || friendly(e.message) }; stale = !!g.site; }   // refuse : l'ecran montrait peut-etre un avancement depasse
       else {
         let through; try { through = await g.probe(); } catch (x) { through = undefined; }   // la reponse s'est peut-etre perdue, pas l'ecriture
         if (through) { res = through; blind = !!g.blind; }
         else note = { text: through === undefined ? 'Pas de réseau. Réessaie quand ça capte.' : /délai/i.test(e.message) ? "Le réseau est lent. Je ne sais pas si c'est enregistré." : "Pas de réseau. Ce n'est pas enregistré.", retry: x => gesture(x, g) };
       }
     }
-    free();
+    free(); g.done?.(!!res, note);
     if (state.user?.id !== me) return;                                     // quelqu'un d'autre s'est connecte
     if (!host.isConnected) {                                              // l'ecran a change pendant l'envoi : on garde le resultat, et un echec se dit quand meme
-      if (res) { g.apply(res); settle(); } else notify(g.name ? `${note.text.replace(/\.$/, '')} : ${g.name}.` : note.text, 'error');
+      if (res) { g.apply(res); settle(); app.gone?.(); } else notify(g.name ? `${note.text.replace(/\.$/, '')} : ${g.name}.` : note.text, 'error');
       return;
     }
     if (res) {
       const text = g.apply(res), u = { text, queued: inQueue, row: g.row, undo: g.undo && !blind && (() => g.undo(res)), revert: () => g.revert(res), show: g.show };
       ui.bar = u; if (g.row) ui.rows[g.row] = u; if (inQueue) ui.done++;
-      tell(text); settle();
+      tell(text + (g.also?.() || '')); settle();
       app.patch();
       if (g.after) return g.after();
     } else {
       ui.note = note; tell(note.text);
       if (stale) await app.refresh().catch(() => {});
     }
+    if (g.slide && typing()) return drawBar();
     paint(!!res && card !== ui.card);
   }
+  const typing = () => host.contains(document.activeElement) && document.activeElement.matches('input:not([type="range"]), textarea');
   async function undo(u, b) {
-    if (locked()) return;
+    if (ui.sending) { const last = u === ui.bar; if (!(await ui.sending)) return; if (last) u = ui.bar; }   // « Annuler » pendant l'envoi : c'est ce dernier reglage qu'on annule
+    if (ui.slides.size) { clearTimeout(slideTimer); ui.slides.clear(); ui.anchor = ''; tell('Annulé.'); return paint(); }   // pas encore envoye : il suffit de l'oublier
+    if (!u || locked()) return;
     wait(b, 'On annule…');
     try {
       let r;
@@ -1819,13 +1828,58 @@ function openBench(host, h, village, app) {
   const later = c => local('Mis de côté jusqu\'à demain', () => E.laterKeys(c).forEach(k => setLater(k, true)), () => E.laterKeys(c).forEach(k => setLater(k, false)), true);
 
   // ---------- les gestes ----------
+  // l'avancement d'un chantier apres une ecriture ; s'il ne se relit pas, le geste reste valable et la lecture suivante remet tout d'aplomb
+  const reading = async id => { if (!id) return null; try { return await readProgress(id); } catch (e) { reread(); return null; } };
+  const landed = (id, got) => { if (got) putProgress(id, got); };
+  // l'ecriture est passee mais pas la relecture : on part de ce que la base vient de repondre
+  const reckon = async (site, out, change) => (await reading(site)) || { steps: change((cache.project_steps || []).filter(x => x.project_id === site).map(x => ({ ...x }))), row: out.total == null ? null : { project_id: site, percent: out.total, floor: out.floor } };
   const G = {
-    todo: t => { const old = { done: t.done, done_at: t.done_at, done_by: t.done_by }; return { row: `todo:${t.id}`, name: t.title,
-      run: async () => { const r = await readRow('todos', t.id); if (!r) return 'moved'; if (r.done) return 'same'; await ask(supa.rpc('set_todo_done', { p_todo_id: t.id, p_done: true })); return 'ok'; },
-      probe: async () => { const r = await readRow('todos', t.id); return !!r?.done && r.done_by === me; },
-      apply: () => floorAfter(t.project_id, () => putLocal(cache.todos, t.id, todoState(true))) || `Fait : ${t.title}`,
-      undo: async () => { const r = await readRow('todos', t.id); if (!r || (r.done && r.done_by !== me)) return 'moved'; if (r.done) await ask(supa.rpc('set_todo_done', { p_todo_id: t.id, p_done: false })); return 'ok'; },
-      revert: () => putLocal(cache.todos, t.id, { ...old, done: false, done_at: null, done_by: null }) }; },
+    todo: t => { const old = { done: t.done, done_at: t.done_at, done_by: t.done_by }, site = hasSteps(t.project_id) ? t.project_id : null; let after = null; return { row: `todo:${t.id}`, name: t.title,
+      run: async () => { const r = await readRow('todos', t.id); if (!r) return 'moved'; if (r.done) return 'same'; await ask(supa.rpc('set_todo_done', { p_todo_id: t.id, p_done: true })); return { got: await reading(site) }; },
+      probe: async () => { const r = await readRow('todos', t.id); return !!r?.done && r.done_by === me && { got: await reading(site) }; },
+      apply: ({ got }) => floorAfter(t.project_id, () => { putLocal(cache.todos, t.id, todoState(true)); landed(site, got); }) || `Fait : ${t.title}`,
+      also: () => { const x = manager && t.step_id && projectSteps(t.project_id).find(y => y.id === t.step_id); return x?.ready && !laterCards()[`fin:${x.id}`] ? ` Tout est coché en ${x.name}. C'est fini ?` : ''; },
+      undo: async () => { const r = await readRow('todos', t.id); if (!r || (r.done && r.done_by !== me)) return 'moved'; if (r.done) await ask(supa.rpc('set_todo_done', { p_todo_id: t.id, p_done: false })); after = await reading(site); return 'ok'; },
+      revert: () => { putLocal(cache.todos, t.id, { ...old, done: false, done_at: null, done_by: null }); landed(site, after); } }; },
+    // un curseur : la valeur qu'on avait sous les yeux (`seen`) part avec la nouvelle, donc rien n'est ecrase si quelqu'un est passe entre-temps
+    step: (site, id, name, value, seen) => { let keep = 0, at = null, after = null;
+      const row = () => (cache.project_steps || []).find(x => x.project_id === site && (id ? x.id === id : x.whole));
+      const send = (to, from, floor = null, date = null) => ask(supa.rpc('set_progress', { p_project: site, p_step: id, p_percent: to, p_seen: from, p_keep: floor, p_at: date }));
+      const is = (got, v) => { const x = got.steps.find(y => id ? y.id === id : y.whole); return v == null ? !x : !!x && Math.abs(x.percent - v) < .01; };
+      const put = (out, v) => list => v == null ? list.filter(x => !x.whole) : list.some(x => x.id === out.step) ? list.map(x => x.id === out.step ? { ...x, percent: v } : x) : [...list, { id: out.step, project_id: site, name, whole: true, weight: 2, position: 0, percent: v }];
+      return { site, row: `step:${id || site}`, name: `${name}, ${where(site)}`,
+        run: async () => { keep = floorOf(proj(site)); at = row()?.set_at || null; const out = await send(value, seen);
+          if (out.moved) { const got = await readProgress(site); return is(got, value) ? { got } : 'moved'; }   // un renvoi dont la premiere fois etait passee
+          at = out.was_at; return { got: await reckon(site, out, put(out, value)) }; },
+        probe: async () => { const got = await readProgress(site); return is(got, value) && { got }; },
+        apply: ({ got }) => floorAfter(site, () => landed(site, got)) || `${name} : ${value >= 100 ? "c'est fini" : E.percentWords(value)}.`,
+        undo: async () => { const out = await send(seen, value, seen == null ? null : keep, at); if (out.moved) { after = await readProgress(site); return is(after, seen) ? 'ok' : 'moved'; } after = await reckon(site, out, put(out, seen)); return 'ok'; },
+        revert: () => landed(site, after) }; },
+    works: (site, list) => { let after = null, keep = 0; const names = list.map(x => x.name), ids = got => got.steps.filter(x => names.some(n => E.sameName(n, x.name))).map(x => x.id);
+      return { site, name: names.length > 1 ? plural(names.length, 'partie') : names[0], says: e => /duplicate key/i.test(e.message) && 'Un de ces travaux est déjà sur ce chantier.',
+        run: async () => { keep = floorOf(proj(site)); const made = await ask(supa.rpc('add_steps', { p_project: site, p_steps: list })); return { made, got: await readProgress(site).catch(() => null) }; },
+        probe: async () => { const got = await readProgress(site); return ids(got).length === names.length && { made: ids(got), got }; },
+        apply: ({ got }) => { const more = projectSteps(site).length > 0; if (got) landed(site, got); else reread(); const p = progressOf(proj(site)); return `${names.length > 1 ? `${names.length} parties ajoutées` : `Ajouté : ${names[0]}`}.${more && p.floor ? ' Les étages déjà posés restent.' : ''}`; },
+        undo: async ({ made }) => { const out = await ask(supa.rpc('drop_steps', { p_project: site, p_steps: made, p_keep: keep })); after = await reckon(site, out, l => l.filter(x => !made.includes(x.id))); return 'ok'; },
+        revert: ({ made }) => { (cache.todos || []).forEach(t => { if (made.includes(t.step_id)) t.step_id = null; }); landed(site, after); } }; },
+    weight: (site, x, to) => { let after = null, keep = 0;
+      const put = async (from, v, floor = null) => { const out = await ask(supa.rpc('set_step_weight', { p_step: x.id, p_weight: v, p_seen: from, p_keep: floor })); if (!out.moved) return { got: await reckon(site, out, l => l.map(y => y.id === x.id ? { ...y, weight: v } : y)) };
+        return holds(await readRow('project_steps', x.id), { weight: v }) ? 'same' : 'moved'; };
+      return { site, row: `weight:${x.id}`, name: x.name, blind: true,
+        run: () => { keep = floorOf(proj(site)); return put(x.weight, to); }, probe: async () => holds(await readRow('project_steps', x.id), { weight: to }) && { got: await reading(site) },
+        apply: ({ got }) => { landed(site, got); return `${x.name} : ${WEIGHTS[to].toLowerCase()}.`; }, undo: async () => { const r = await put(to, x.weight, keep); if (r === 'moved') return r; after = r.got || await reading(site); return 'ok'; }, revert: () => landed(site, after) }; },
+    drop: (site, x) => ({ site, name: x.name, run: async () => ({ got: await reckon(site, await ask(supa.rpc('drop_steps', { p_project: site, p_steps: [x.id] })), l => l.filter(y => y.id !== x.id)) }),
+      probe: async () => !(await readRow('project_steps', x.id)) && { got: await reading(site) },
+      apply: ({ got }) => { (cache.todos || []).forEach(t => { if (t.step_id === x.id) t.step_id = null; }); if (got) landed(site, got); else cache.project_steps = (cache.project_steps || []).filter(y => y.id !== x.id);
+        return `Retiré : ${x.name}.${projectSteps(site).length ? '' : ' On revient à un seul curseur pour tout le chantier.'}`; }, after: () => { ui.view = ui.back.pop() || calm; if (ui.view.name === 'steps' && !projectSteps(site).length) ui.view = ui.back.pop() || calm; paint(true); } }),
+    // ranger des taches dans une partie : seulement celles qui sont encore sans nature
+    sortIn: (ids, x) => { const set = (from, to, list) => { const q = supa.from('todos').update({ step_id: to }).in('id', list); return ask((from ? q.eq('step_id', from) : q.is('step_id', null)).select('id')); }; return { name: x.name, blind: true,
+      run: async () => { const got = (await set(null, x.id, ids)).map(r => r.id); return got.length ? got : 'moved'; }, probe: async () => { const got = (await ask(supa.from('todos').select('*').in('id', ids))).filter(r => r.step_id === x.id).map(r => r.id); return got.length ? got : null; },
+      apply: got => { got.forEach(id => putLocal(cache.todos, id, { step_id: x.id })); if (got.length < ids.length) reread(); return `${plural(got.length, 'tâche')} rangée${got.length > 1 ? 's' : ''} : ${x.name}`; },
+      undo: async got => (await set(x.id, null, got)).length ? 'ok' : 'moved', revert: got => got.forEach(id => putLocal(cache.todos, id, { step_id: null })) }; },
+    finish: p => ({ name: p.name, run: () => swapRow('projects', p.id, { status: p.status }, { status: 'termine' }), probe: async () => holds(await readRow('projects', p.id), { status: 'termine' }),
+      apply: () => { putLocal(state.projects, p.id, { status: 'termine', updated_at: new Date().toISOString() }); return `${p.name} est terminé.`; }, undo: () => swapRow('projects', p.id, { status: 'termine' }, { status: p.status }), revert: () => putLocal(state.projects, p.id, { status: p.status }),
+      after: () => { ui.back = []; ui.view = { name: 'delivered', key: 'delivered' }; paint(true); } }),
     // echeance ou personne : une seule colonne change, et seulement si elle est encore comme affichee
     todoSet: (t, col, value, text) => { const from = { [col]: t[col] ?? null }, to = { [col]: value }; return { row: `set:${t.id}`, name: t.title, blind: true,
       run: () => swapRow('todos', t.id, { ...from, done: false }, to), probe: async () => holds(await readRow('todos', t.id), to), apply: () => { putLocal(cache.todos, t.id, to); return text; },
@@ -1871,9 +1925,9 @@ function openBench(host, h, village, app) {
         if ((await ask(supa.from('assignments').upsert([{ id, company_id, project_id, user_id, day, created_at, created_by: created_by ?? null }], { onConflict: 'user_id,day', ignoreDuplicates: true }).select('id'))).length) return 'ok';
         return holds(await readRow('assignments', id), { project_id }) ? 'ok' : 'moved'; },
       revert: () => { if (!h.plan.some(x => x.id === copy.id)) h.plan.push(copy); } }; },
-    add: (titles, projectId, rest = []) => { const at = new Date().toISOString(), nth = {}, keep = draftKeep.ids;
+    add: (titles, projectId, rest = [], step = '') => { const at = new Date().toISOString(), nth = {}, keep = draftKeep.ids;
       const idOf = title => { const k = `${projectId || ''}|${title}|${nth[title] = (nth[title] || 0) + 1}`; if (!keep.has(k)) keep.set(k, crypto.randomUUID()); return keep.get(k); };
-      const rows = titles.map(title => ({ id: idOf(title), company_id: state.company.id, project_id: projectId || null, title, category: projectId ? 'Chantier' : null, priority: 'normale' })), ids = rows.map(r => r.id);
+      const rows = titles.map(title => ({ id: idOf(title), company_id: state.company.id, project_id: projectId || null, title, category: projectId ? 'Chantier' : null, priority: 'normale', ...(step ? { step_id: step } : {}) })), ids = rows.map(r => r.id);
       let last = '';
       const there = async () => { const got = await ask(supa.from('todos').select('*').in('id', ids)); last = got.map(r => r.updated_at || '').sort().pop() || ''; return got.length ? got.map(r => r.id) : null; };
       return { name: titles.length > 1 ? plural(titles.length, 'tâche') : titles[0],
@@ -1886,7 +1940,89 @@ function openBench(host, h, village, app) {
           const left = await ask(supa.from('todos').select('*').in('id', got)); if (left.length) reread(); return !left.length ? 'ok' : n ? 'Annulé, sauf ce qui a changé entre-temps.' : 'moved'; },
         revert: got => { cache.todos = (cache.todos || []).filter(t => !got.includes(t.id)); }, after: () => rest.length ? paint(true) : back() }; },
   };
-  const submitAdd = (b, v) => { const all = E.splitTasks(ui.draft); if (all.length) gesture(b, G.add(all.slice(0, E.BATCH), v.project, all.slice(E.BATCH))); };
+  const submitAdd = (b, v) => { const all = E.splitTasks(ui.draft); if (all.length) gesture(b, G.add(all.slice(0, E.BATCH), v.project, all.slice(E.BATCH), stepFor(v))); };
+
+  // ---------- les curseurs ----------
+  // Le chiffre change tout de suite ; l'envoi part une seconde apres le dernier appui, ou des qu'on quitte la fiche.
+  const WEIGHTS = { 1: 'Petit', 2: 'Moyen', 4: 'Gros' };
+  const lastStep = id => `gc.v.step.${id}`;
+  // la nature proposee pour une nouvelle tache : la derniere utilisee ici, sinon la premiere partie pas finie
+  function stepFor(v) { const list = v.project ? projectSteps(v.project) : []; if (v.step !== undefined && (!v.step || list.some(x => x.id === v.step))) return v.step; const last = lsGet(lastStep(v.project));
+    return last === '-' ? '' : (list.find(x => x.id === last) || list.find(x => x.percent < 100) || { id: '' }).id; }
+  // `seen` : le chiffre affiche au premier appui. Il ne change qu'apres un envoi reussi, meme si une relecture passe entre-temps.
+  function slideTo(key, value) {
+    const x = bars.get(key), now = ui.slides.get(key); if (!x) return;
+    if (value === (now || x).value) return drawSlide(key);
+    ui.slides.set(key, { ...x, seen: now ? now.seen : x.seen, value }); ui.anchor = key; drawSlide(key); arm();
+  }
+  const arm = (ms = 1000) => { clearTimeout(slideTimer); slideTimer = setTimeout(() => flush(), ms); };
+  // rend faux si un reglage n'est pas passe
+  function flush() {
+    clearTimeout(slideTimer);
+    if (ui.sending) return ui.sending;
+    if (!ui.slides.size || state.user?.id !== me) { ui.slides.clear(); return Promise.resolve(true); }
+    if (ui.busy || ui.drag) { arm(250); return Promise.resolve(true); }
+    return ui.sending = (async () => {
+      for (const [key, x] of [...ui.slides]) {
+        if (x.value === x.seen) { ui.slides.delete(key); continue; }   // revenu a la valeur de depart : rien a envoyer
+        const sent = x.value; let ok = false;
+        await gesture(null, { ...G.step(x.site, x.id, x.name, sent, x.seen), slide: true, done: (good, note) => {
+          const now = ui.slides.get(key); ui.until = 0; ok = good;
+          if (good) { if (now && now.value !== sent) now.seen = sent; else ui.slides.delete(key); return; }
+          const left = new Map(ui.slides); if (!now) left.set(key, x);
+          if (note?.retry) { ui.slides.clear(); note.retry = () => { left.forEach((v, k) => ui.slides.set(k, v)); flush(); }; }   // « Réessayer » renvoie la derniere valeur choisie, et les curseurs qui attendaient
+          else ui.slides.delete(key); } });
+        if (!ok) return false;
+      }
+      return true;
+    })().finally(() => { ui.sending = null; if (ui.slides.size) arm(400); else repaint(); });
+  }
+  const slideEl = key => $$('[data-sl]', host).find(x => x.dataset.sl === key);
+  function drawSlide(key) {
+    const el = slideEl(key), x = ui.slides.get(key) || bars.get(key); if (!el || !x) return;
+    const words = E.percentWords(x.value), range = $('input', el); $('output', el).textContent = words; range.value = x.value;
+    range.style.setProperty('--v', `${x.value}%`); range.setAttribute('aria-valuetext', words);
+  }
+  // id vide = « Tout le chantier »
+  function slider(p, step) {
+    const key = step?.id || `tout:${p.id}`, name = step?.name || 'Tout le chantier', own = step ? null : (cache.project_steps || []).find(x => x.project_id === p.id && x.whole), saved = step ? step.percent : own ? Number(own.percent) : roughly(p);
+    bars.set(key, { site: p.id, id: step?.id || null, name, value: saved, seen: step || own ? saved : null });
+    const v = (ui.slides.get(key) || bars.get(key)).value, pm = (dir, sign, word) => `<button type="button" class="et-btn et-pm" data-by="${dir}" data-k="sl${sign}:${esc(key)}" aria-label="${esc(name)} : 10 de ${word}">${sign}</button>`;
+    return `<div class="et-sl" data-sl="${esc(key)}">${pm(-1, '−', 'moins')}<div class="et-sl-m"><output>${E.percentWords(v)}</output><input type="range" min="0" max="100" step="any" value="${v}" data-k="sl:${esc(key)}" aria-label="Avancement : ${esc(name)}" aria-valuetext="${E.percentWords(v)}" style="--v:${v}%"></div>${pm(1, '+', 'plus')}</div>`;
+  }
+  const meter = v => `<i class="et-meter" style="--v:${v <= 0 ? 0 : Math.max(4, Math.min(100, v))}%" aria-hidden="true"></i>`;
+  const doneBtn = (p, step, label = "C'est fini", cls = 'et-btn go wide', k = 'fin:' + (step?.id || p.id)) => btn(label, b => { const key = step?.id || `tout:${p.id}`, x = bars.get(key), now = ui.slides.get(key); if (ui.sending) return slideTo(key, 100);   // un reglage part : celui-ci le suit
+    ui.slides.delete(key); ui.anchor = ''; gesture(b, G.step(p.id, step?.id || null, step?.name || 'Tout le chantier', 100, now ? now.seen : x.seen)); }, { cls, k, aria: `${label} : ${step?.name || p.name}` });
+  const seg = (label, options, now, pick, k) => `<div class="et-seg" role="group" aria-label="${esc(label)}">${options.map(([v, word]) => `<button type="button" aria-pressed="${v === now}" data-et="${on(b => pick(b, v))}" data-k="${esc(k)}:${v}">${esc(word)}</button>`).join('')}</div>`;
+  // une partie : une ligne, qui s'ouvre sur place avec son curseur et ses taches
+  function stepLine(p, x, m, own) {
+    const opened = ui.step === x.id, mine = own.filter(t => t.step_id === x.id), ask = x.ready && !laterCards()[`fin:${x.id}`];
+    return `<div class="et-line et-part${x.percent >= 100 ? ' full' : ''}" data-line="part:${esc(x.id)}"><button type="button" class="et-line-t" data-et="${on(() => { flush(); ui.anchor = ''; ui.step = opened ? null : x.id; paint(); })}" data-k="part:${esc(x.id)}" aria-expanded="${opened}"><b>${esc(x.name)}</b><span>${esc(opened && manager ? (x.left ? `${plural(x.left, 'tâche')} à faire` : x.count ? 'tout est coché' : 'aucune tâche notée') : E.stepWords(x))}</span>${opened && manager ? '' : meter(x.percent)}</button>
+      ${opened ? `<div class="et-part-x">${manager ? slider(p, x) + (x.percent < 100 ? doneBtn(p, x) : '') : ''}
+        ${todoLines('part:' + x.id, mine, m, 15, false)}${manager && ask ? `<div class="et-ask"><b>Tout est coché en ${esc(x.name)}. C'est fini\u00a0?</b><div class="et-pair">${doneBtn(p, x, "Oui, c'est fini", 'et-btn go', 'oui:' + x.id)}${btn('Pas encore', () => { setLater(`fin:${x.id}`, true); app.patch(); paint(); }, { k: 'pas:' + x.id })}</div></div>` : ''}${!mine.length && !manager ? none('Rien à cocher ici.') : ''}${manager ? btn('+ Ajouter des tâches', () => go({ name: 'add', project: p.id, step: x.id }), { k: 'add:' + x.id }) : ''}</div>` : ''}</div>`;
+  }
+  // l'avancement dans la fiche d'un chantier, puis les taches
+  function siteWork(p, m, own) {
+    if (m.bad('project_steps') || m.bad('project_progress')) return oops(m.bad('project_steps') ? 'project_steps' : 'project_progress') + (m.bad('todos') ? oops('todos') : todoLines('site', own, m, 15, false)) + addBtn(p.id);
+    if (ui.stepOf !== p.id) { ui.stepOf = p.id; ui.step = (p.steps.find(x => x.ready) || p.steps.find(x => x.percent > 0 && x.percent < 100) || {}).id; }
+    const loose = own.filter(t => !p.steps.some(x => x.id === t.step_id)), all = p.percent >= 100, tasks = m.bad('todos') ? oops('todos') : todoLines('site', loose, m, 15, false);
+    const finish = all && manager ? btn('Passer le chantier en Terminé', b => gesture(b, G.finish(p)), { cls: 'et-btn go wide', k: 'finish' }) : '';
+    if (p.steps.length) return finish + p.steps.map(x => stepLine(p, x, m, own)).join('')
+      + (loose.length || ui.ids.site?.length ? `<h3 class="et-h3">Sans nature</h3>${loose.length ? none('Ces tâches ne font pas monter la maison.') : ''}${tasks}` + (manager && loose.length ? btn(loose.length > 1 ? 'Les ranger' : 'La ranger', () => go({ name: 'sort', id: p.id, n: 0, pick: new Set() }), { k: 'sort' }) : '') : '')
+      + (manager ? `<div class="et-tools">${addBtn(p.id)}${btn('Modifier les travaux', () => go({ name: 'steps', id: p.id }), { k: 'steps' })}</div>` : '') + para("<small>Estimation à l'œil. Ne sert pas pour une facture.</small>");
+    return (manager ? `<div class="et-part-x solo"><h3 class="et-h3">Tout le chantier</h3>${slider(p, null)}${all ? finish : doneBtn(p, null)}</div>` : '') + tasks + addBtn(p.id)
+      + (manager ? btn('Ranger par nature de travaux', () => go({ name: 'works', id: p.id, pick: new Map(), text: '' }), { k: 'works' }) + none('Démolition, cloisons, peinture… Tu sais où en est chaque partie.') + para("<small>Estimation à l'œil. Ne sert pas pour une facture.</small>") : '');
+  }
+  // revenir a la fiche du chantier, d'ou qu'on soit dans ses reglages
+  const toSite = id => { while (ui.view.name !== 'site' && ui.back.length) ui.view = ui.back.pop(); if (ui.view.name !== 'site') ui.view = { name: 'site', id, key: `site:${id}` }; ui.ids = {}; ui.rows = {}; };
+  const looseOf = (m, id) => m.open.filter(t => t.project_id === id && !projectSteps(id).some(x => x.id === t.step_id));
+  const saveWorks = (b, v) => gesture(b, { ...G.works(v.id, [...v.pick].map(([name, weight]) => ({ name, weight, percent: v.at?.[name] || 0 }))), after: () => { toSite(v.id); ui.stepOf = ''; if (looseOf(model(), v.id).length) go({ name: 'sort', id: v.id, n: 0, pick: new Set(), fresh: true }); else paint(true); } });
+  const full = () => { const text = `${E.MAX_STEPS} travaux au plus par chantier.`; ui.note = { text }; tell(text); };
+  const pickWork = (v, name, weight) => { if (v.pick.has(name)) return true; if (v.pick.size + projectSteps(v.id).length >= E.MAX_STEPS) { full(); return false; } v.pick.set(name, weight); return true; };
+  // le nom ecrit a la main ; rend faux s'il n'est pas pris, et dit pourquoi
+  const typed = v => { const name = (v.text || '').trim().replace(/\s+/g, ' ').slice(0, 60); ui.note = null; if (!name) return true; const twin = projectSteps(v.id).find(x => E.sameName(x.name, name));
+    if (twin) { ui.note = { text: `${twin.name} est déjà sur ce chantier.` }; tell(ui.note.text); return false; }
+    if ([...v.pick.keys()].some(n => E.sameName(n, name)) || pickWork(v, E.cap(name), 2)) { v.text = ''; return true; } return false; };
 
   // ---------- les mots ----------
   const needs = (d, t) => d < t ? `Il le fallait le ${E.dayMonth(d, t)}.` : `Il le faut ${E.dayWord(d, t)}.`;
@@ -1900,7 +2036,7 @@ function openBench(host, h, village, app) {
   function fact(m) {
     const d = nextDay(m.today), team = m.placed(d);
     if (team.length) return `${dayLabel(d, m.today)} : ${plural(team.length, 'personne')} sur ${plural(new Set(team.map(a => a.project_id)).size, 'chantier')}.`;
-    const p = m.active.find(x => x.total && x.done < x.total); return p ? `${p.name} : ${E.goal(p).replace(/^Encore/, 'encore')}` : '';
+    const p = m.active.find(x => x.total && x.done < x.total); return p ? `${p.name} : ${goalOf(p).replace(/^./, c => c.toLowerCase())}` : '';
   }
 
   // ---------- les cartes de la file ----------
@@ -1961,7 +2097,7 @@ function openBench(host, h, village, app) {
       ${opened && a.status === 'commande' ? `<div class="et-line-x">${btn('Au dépôt', b => gesture(b, gotAt(a, false)), { k: 'depot:' + a.id })}${btn('Sur le chantier', b => gesture(b, gotAt(a, true)), { k: 'site:' + a.id })}</div>` : ''}</div>`;
   }
   const msgLine = (x, m) => line(esc(x.title), `<span class="et-clamp">${esc(x.content)}</span>`, m.fresh.includes(x) ? btn("J'ai lu", () => local(`Lu : ${x.title}`, () => markRead(x.id, true), () => markRead(x.id, false)), { cls: 'et-btn sm go', k: 'msg:' + x.id, aria: `J'ai lu : ${x.title}` }) : '');
-  const siteTitle = p => `${p.name} · étage\u00a0${p.floor}\u00a0sur\u00a0${FLOORS}`;
+  const siteTitle = p => `${p.name} · ${floorWords(p).replace(/ /g, '\u00a0')}`;
   const addBtn = (project = '') => manager ? btn('+ Ajouter des tâches', () => go({ name: 'add', project }), { k: 'add' }) : '';
 
   const SHEETS = {
@@ -1970,7 +2106,7 @@ function openBench(host, h, village, app) {
         ['materials', 'Dépôt', m.bad('materials') ? 'pas lu' : m.toOrder.length ? `${m.toOrder.length} à commander` : m.ordered.length ? `${m.ordered.length} en commande` : 'rien à commander'],
         ['tools', 'Atelier', m.bad('tools') ? 'pas lu' : m.broken.length ? `${m.broken.length} à réparer` : 'tout est en état'],
         ['planning', 'Planning', m.bad('assignments') ? 'pas lu' : manager ? `${m.placed(m.today).length || 'personne'} ${m.placed(m.today).length > 1 ? 'placés ' : m.placed(m.today).length ? 'placé ' : ''}aujourd'hui` : m.mine(m.today)?.name || "rien pour toi aujourd'hui"],
-        ...m.active.map(p => [`site:${p.id}`, p.name, `étage ${p.floor} sur ${FLOORS}`]),
+        ...m.active.map(p => [`site:${p.id}`, p.name, floorWords(p)]),
         ...(m.active.length ? [] : [['projects', 'Chantiers', 'aucun en cours']]),
         ['messages', 'Messages', m.fresh.length ? `${m.fresh.length} ${m.fresh.length > 1 ? 'nouveaux' : 'nouveau'}` : 'rien de nouveau'], ['rewards', 'Trophées', m.r ? `${m.r.trophies.length} sur ${TROPHIES.length}` : ''],
         ...(manager ? [['team', 'Équipe', plural(m.members.length, 'personne')]] : []), ...(m.van ? [['contractors', 'Intervenants', 'sous-traitants et prix']] : []), ['delivered', 'Chantiers livrés', String(m.nDone || 'aucun')],
@@ -2013,17 +2149,39 @@ function openBench(host, h, village, app) {
         + btn('Personne en particulier', b => give(b, null), { k: 'nobody' }) }; },
     site: (m, v) => { const p = m.active.find(x => x.id === v.id); if (!p) return { title: 'Ce chantier n\'est plus en cours.', page: 'projects', cta: 'Voir les chantiers', body: '' };
       const own = m.open.filter(t => t.project_id === p.id), who = m.placed(m.today).filter(a => a.project_id === p.id).map(a => a.user_id === me ? 'toi' : firstName(a.user_id)), way = m.ordered.filter(x => x.project_id === p.id), got = m.materials.filter(x => x.project_id === p.id && x.status === 'livre');
-      return { title: siteTitle(p), page: 'projects', cta: 'Ouvrir la page complète', body: para(esc(E.goal(p))) + `<div class="et-tools">${photoBtn(p)}${projectAddress(p) ? link('Y aller', mapUrl(p), true) : ''}${manager && p.client_phone ? link('Appeler', `tel:${encodeURIComponent(p.client_phone)}`) : ''}</div>`
-        + (m.bad('todos') ? oops('todos') : todoLines('site', own, m, 15, false)) + addBtn(p.id)
+      return { title: siteTitle(p), page: 'projects', cta: 'Ouvrir la page complète', body: para(`${roughly(p) > 0 ? `<b>${esc(E.cap(E.percentWords(roughly(p))))}${roughly(p) < 100 ? ' fait' : ''}.</b> ` : ''}${esc(goalOf(p))}`) + `<div class="et-tools">${photoBtn(p)}${projectAddress(p) ? link('Y aller', mapUrl(p), true) : ''}${manager && p.client_phone ? link('Appeler', `tel:${encodeURIComponent(p.client_phone)}`) : ''}</div>`
+        + siteWork(p, m, own)
         + line("Prévus aujourd'hui", m.bad('assignments') ? 'planning pas lu' : who.length ? esc(E.cap(E.list(who))) : 'Personne')
         + (way.length ? line('Attendu', esc(way.map(x => x.name + (x.needed_by ? `, ${E.dayWord(x.needed_by, m.today)}` : '')).join(' · '))) : '') + (got.length ? line('Livré', esc(got.slice(0, 6).map(x => x.name).join(' · '))) : '')
         + (projectAddress(p) ? line('Adresse', esc(projectAddress(p))) : '') }; },
     add: (m, v) => ({ title: v.project ? `À faire sur ${where(v.project)}` : 'Ajouter des tâches', body: `
+        <div class="et-dict"><textarea data-add="text" data-k="add-text" rows="3" class="et-field" aria-label="Les tâches, une par ligne" placeholder="Une tâche par ligne. Ou dicte : rails du salon, plaques du couloir, bandes">${esc(ui.draft)}</textarea><div data-add="mic"></div></div><div data-add="seen"></div>
         ${v.fixed ? '' : `<label class="et-lab">Chantier<select data-add="project" data-k="add-project" class="et-field">${m.active.map(p => `<option value="${esc(p.id)}"${p.id === v.project ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}<option value=""${v.project ? '' : ' selected'}>Tâche générale</option></select></label>`}
-        <div class="et-dict"><textarea data-add="text" data-k="add-text" rows="3" class="et-field" aria-label="Les tâches, une par ligne" placeholder="Une tâche par ligne. Ou dicte : rails du salon, plaques du couloir, bandes">${esc(ui.draft)}</textarea><div data-add="mic"></div></div><div data-add="seen"></div>`,
+        ${v.project && projectSteps(v.project).length ? `<label class="et-lab">Nature des travaux<select data-add="step" data-k="add-step" class="et-field">${projectSteps(v.project).map(x => `<option value="${esc(x.id)}"${x.id === stepFor(v) ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}<option value=""${stepFor(v) ? '' : ' selected'}>Aucune (administratif, commande…)</option></select></label>` : ''}`,
       main: [addLabel(), b => submitAdd(b, v)], more: [] }),
-    projects: m => ({ title: 'Chantiers', page: 'projects', cta: 'Ouvrir les chantiers', body: para(m.active.length ? `${plural(m.active.length, 'chantier')} en cours ou planifié${m.active.length > 1 ? 's' : ''}. Chaque tâche cochée fait monter l'immeuble.` : 'Aucun chantier en cours. Le terrain est libre.')
-        + m.active.map(p => `<button type="button" class="et-door" data-et="${on(() => go(sheetOf(`site:${p.id}`)))}" data-k="door:${esc(p.id)}"><b>${esc(p.name)}</b><span>étage ${p.floor} sur ${FLOORS}</span></button>`).join('') + (manager ? btn('Créer un chantier', () => openProjectModal(), { k: 'new' }) : '') }),
+    // choisir les natures de travaux
+    works: (m, v) => { const p = m.active.find(x => x.id === v.id); if (!p) return { title: 'Ce chantier n\'est plus en cours.', body: '' };
+      const has = p.steps.map(x => x.name), c = E.stepChoices(p.trade || state.company?.trade, has), room = E.MAX_STEPS - has.length, known = [...c.trade, ...c.all].map(x => x[0]), extra = [...v.pick].filter(([n]) => !known.includes(n));
+      const pill = ([n, w]) => `<button type="button" class="et-pill" aria-pressed="${v.pick.has(n)}" data-et="${on(() => { ui.note = null; if (!v.pick.delete(n)) pickWork(v, n, w); paint(); })}" data-k="w:${esc(n)}">${esc(n)}</button>`;
+      const group = (title, list, k) => list.length ? `<div class="et-head"><h3 class="et-h3">${title}</h3>${btn('Prendre toute la liste', () => { ui.note = null; list.every(([n, w]) => pickWork(v, n, w)); paint(); }, { cls: 'et-link', k: 'all-' + k, aria: `Prendre toute la liste : ${title}` })}</div><div class="et-pills">${list.map(pill).join('')}</div>` : '';
+      return { title: has.length ? `Quels travaux ajouter sur ${p.name}\u00a0?` : `Quels travaux sur ${p.name}\u00a0?`, body: (room <= 0 ? para('12 travaux au plus par chantier.') : group('Ton métier', c.trade, 'trade') + group('Tous travaux', c.all, 'every') + (extra.length ? `<h3 class="et-h3">Ajoutés</h3><div class="et-pills">${extra.map(pill).join('')}</div>` : '')
+          + `<label class="et-lab">Autre : écris ou dicte<span class="et-dict"><input type="text" maxlength="60" class="et-field" data-works="text" data-k="works-text" value="${esc(v.text || '')}" autocomplete="off"><span data-works="mic"></span>${btn('Ajouter', () => { typed(v); paint(); }, { k: 'works-add' })}</span></label>`),
+        main: [v.pick.size ? `C'est bon (${v.pick.size})` : "C'est bon", b => { if (locked()) return; if (!typed(v)) return paint(); if (!v.pick.size) return; if (!has.length && (p.status === 'en_cours' || begun(p))) { ui.until = performance.now() + 600; return go({ name: 'where', id: v.id, pick: v.pick, at: {} }); } saveWorks(b, v); }, !v.pick.size && !(v.text || '').trim()] }; },
+    // un chantier deja commence : ou en est chaque partie
+    where: (m, v) => ({ title: 'Où en est chaque partie\u00a0?', body: para(`Ce que tu ne touches pas reste «\u00a0Pas commencé\u00a0».${m.active.find(x => x.id === v.id)?.floor ? ' Les étages déjà posés restent.' : ''}`) + [...v.pick.keys()].map(n => `<div class="et-line col"><b>${esc(n)}</b>${seg(n, [[0, 'Pas commencé'], [50, 'En cours'], [100, 'Fini']], v.at[n], (b, x) => { v.at[n] = x; paint(); }, 'at:' + n)}</div>`).join(''),
+      main: ['Enregistrer', b => saveWorks(b, v), !Object.keys(v.at).length] }),
+    steps: (m, v) => { const p = m.active.find(x => x.id === v.id), list = p?.steps || [];
+      return { title: 'Modifier les travaux', body: para("Un gros morceau compte deux fois plus qu'un moyen.") + list.map(x => `<div class="et-line col"><span class="et-row"><b>${esc(x.name)}</b>${btn('Retirer', () => go({ name: 'drop', id: v.id, user: x.id }), { cls: 'et-link', k: 'drop:' + x.id, aria: `Retirer ${x.name}` })}</span>${seg(`Taille : ${x.name}`, [[1, 'Petit'], [2, 'Moyen'], [4, 'Gros']], x.weight, (b, w) => { if (w !== x.weight) gesture(null, G.weight(v.id, x, w)); }, 'size:' + x.id)}</div>`).join('')
+        + (p && list.length < E.MAX_STEPS ? btn('+ Ajouter des travaux', () => go({ name: 'works', id: v.id, pick: new Map(), text: '' }), { k: 'more' }) : '') }; },
+    drop: (m, v) => { const x = projectSteps(v.id).find(y => y.id === v.user); if (!x) return { title: 'Cette partie n\'existe plus.', body: '' };
+      return { title: `Retirer ${x.name}\u00a0?`, body: para(`${x.count ? `${x.count > 1 ? `Ses ${x.count} tâches restent` : 'Sa tâche reste'}, sans nature. ` : ''}${projectSteps(v.id).length === 1 ? 'On revient à un seul curseur pour tout le chantier.' : 'Son avancement ne compte plus.'}`), main: ['Retirer', b => gesture(b, G.drop(v.id, x))], more: [{ label: 'Garder', run: back }] }; },
+    // ranger les taches sans nature, une partie apres l'autre
+    sort: (m, v) => { const list = projectSteps(v.id), x = list[v.n], loose = looseOf(m, v.id); if (!x || !loose.length) return { title: loose.length ? `${loose.length > 1 ? `${loose.length} tâches restent` : 'Une tâche reste'} sans nature.` : 'Tout est rangé.', body: '', main: ['Revenir au chantier', () => { toSite(v.id); paint(true); }] };
+      const next = () => { ui.until = performance.now() + 600; ui.view = { ...v, n: v.n + 1, pick: new Set() }; paint(true); };   // un double appui ne saute pas une nature
+      return { title: `Touche les tâches de : ${x.name}`, detail: v.n ? '' : `${plural(loose.length, 'tâche')} à ranger.`, body: `<div class="et-pills col">${loose.slice(0, 60).map(t => `<button type="button" class="et-pill" aria-pressed="${v.pick.has(t.id)}" data-et="${on(() => { if (!v.pick.delete(t.id)) v.pick.add(t.id); paint(); })}" data-k="t:${esc(t.id)}">${esc(t.title)}</button>`).join('')}</div>${rest(loose.length - 60, 'autre')}${btn('Le reste plus tard', () => { toSite(v.id); paint(true); }, { cls: 'et-link mid', k: 'sort-later' })}`,
+        main: [v.pick.size ? `Ranger ${v.pick.size > 1 ? `ces ${v.pick.size} tâches` : 'cette tâche'}` : 'Aucune, nature suivante', b => v.pick.size ? gesture(b, { ...G.sortIn([...v.pick], x), after: next }) : locked() || next()] }; },
+    projects: m => ({ title: 'Chantiers', page: 'projects', cta: 'Ouvrir les chantiers', body: para(m.active.length ? `${plural(m.active.length, 'chantier')} en cours ou planifié${m.active.length > 1 ? 's' : ''}. Chaque tâche cochée et chaque avancée notée font monter l'immeuble.` : 'Aucun chantier en cours. Le terrain est libre.')
+        + m.active.map(p => `<button type="button" class="et-door" data-et="${on(() => go(sheetOf(`site:${p.id}`)))}" data-k="door:${esc(p.id)}"><b>${esc(p.name)}</b><span>${floorWords(p)}</span></button>`).join('') + (manager ? btn('Créer un chantier', () => openProjectModal(), { k: 'new' }) : '') }),
     messages: m => ({ title: 'Messages', page: 'messages', cta: 'Lire les messages', body: m.bad('announcements') ? oops('announcements')
         : para(m.fresh.length ? `${m.fresh.length} ${m.fresh.length > 1 ? 'nouveaux messages' : 'nouveau message'}.` : 'Rien de nouveau sur le panneau.') + keep('msgs', m.fresh.length ? sortMessages(m.fresh) : sortMessages(m.msgs).slice(0, 3)).map(id => m.msgs.find(x => x.id === id)).filter(Boolean).map(x => msgLine(x, m)).join('') }),
     rewards: m => ({ title: 'Salle des trophées', page: 'rewards', cta: 'Voir les trophées', body: m.r ? para(`${esc(journalTitle(m.r))}.`) + line("Trophées de l'équipe", 'Gagnés ensemble, sans classement', vTag(`${m.r.trophies.length} sur ${TROPHIES.length}`, 'amber'))
@@ -2073,40 +2231,54 @@ function openBench(host, h, village, app) {
     const c = all[0]; ui.card = c;
     return { ...card(c, m), step: `${handled + 1} sur ${Math.min(E.PASS, handled + all.length)} · ${c.b.startsWith('site:') ? where(c.b.slice(5)) : PLACES[c.b]}`, short: `${plural(all.length, 'chose')} à régler` };
   }
+  const barHtml = () => ui.note ? `<div class="et-bar note"><span>${esc(ui.note.text)}</span>${ui.note.retry ? btn('Réessayer', b => ui.note.retry(b), { cls: 'et-link', k: 'retry' }) : ''}</div>`
+    : ui.bar ? `<div class="et-bar"><span>${esc(ui.bar.text)}</span>${ui.bar.undo ? btn('Annuler', b => undo(ui.bar, b), { cls: 'et-link', k: 'undo', aria: `Annuler. ${ui.bar.text}` }) : ''}</div>` : '';
+  const speak = () => { if (!ui.say) return; const live = $('#say'); if (live) live.textContent = live.textContent === ui.say ? ui.say + ' ' : ui.say; ui.say = null; };
+  // pendant une saisie, seule la barre change : le champ et le clavier restent en place
+  function drawBar() { const head = $('.et-head', host); if (!head) return; $('.et-bar', host)?.remove(); head.insertAdjacentHTML('beforebegin', barHtml()); speak(); measure(); }
   function paint(fresh = false) {
     if (host.hidden || state.user?.id !== me) return;
-    const now = todayISO();
+    if (ui.drag) { ui.owed = true; return; }   // un doigt tient le curseur : on repeindra quand il le lache
+    const now = todayISO(), held = ui.anchor && slideEl(ui.anchor)?.getBoundingClientRect().top;
     if (ui.today && ui.today !== now) { Object.assign(ui, { done: 0, later: 0, still: false, split: new Set(), bar: null, note: null, rows: {}, ids: {}, full: null, sure: null }); if (ui.view.name === 'place') { ui.view = calm; ui.back = []; } }   // un nouveau jour : on repart de zero
     ui.today = now; ui.fixed = fixed();
-    acts = [];
+    acts = []; bars.clear();
     const m = model(), v = ui.view, was = host.contains(document.activeElement), k = document.activeElement?.dataset?.k, top = $('.et-body', host)?.scrollTop || 0;
-    const s = screen(m), id = v.name + (v.key || '') + (v.id || '') + (v.user || '') + (v.day || '') + (ui.sure ? '?' : '') + (ui.card?.key || ''), moved = fresh || id !== painted;
+    const s = screen(m), id = v.name + (v.key || '') + (v.id || '') + (v.user || '') + (v.day || '') + (v.n ?? '') + (ui.sure ? '?' : '') + (ui.card?.key || ''), moved = fresh || id !== painted;
     if (v.name === 'add') v.fixed ??= false;
     // le planning montre le jour choisi jusque dans le village
     const day = s.day || (ui.bar?.show ?? null); if ((h.day || null) !== (day === m.today ? null : day)) { h.day = day === m.today ? null : day; village?.refresh(); }
-    const more = s.more || [], bar = ui.note ? `<div class="et-bar note"><span>${esc(ui.note.text)}</span>${ui.note.retry ? btn('Réessayer', b => ui.note.retry(b), { cls: 'et-link', k: 'retry' }) : ''}</div>`
-      : ui.bar ? `<div class="et-bar"><span>${esc(ui.bar.text)}</span>${ui.bar.undo ? btn('Annuler', b => undo(ui.bar, b), { cls: 'et-link', k: 'undo', aria: `Annuler. ${ui.bar.text}` }) : ''}</div>` : '';
+    const more = s.more || [], bar = barHtml();
     const all = village && v.name !== 'list' ? btn('Tous les bâtiments', () => go({ name: 'list' }), { cls: 'et-link', k: 'all' }) : '', folded = ui.fold && fixed() && !s.sheet;
     const grip = village ? `<button type="button" class="et-grip" data-et="${on(() => { setFold(!ui.fold); paint(); })}" data-k="fold" aria-expanded="${!folded}" aria-label="${folded ? "Ouvrir l'établi" : "Réduire l'établi"}"><i></i>${folded ? `<b>${esc(s.short || s.title)}</b>` : ''}</button>` : '';
     host.dataset.view = v.name; host.classList.toggle('folded', folded); host.classList.toggle('sheet-mode', !!s.sheet);
     host.innerHTML = folded ? grip : `${s.sheet ? '' : grip}${bar}
-      <div class="et-head">${s.sheet && v !== calm ? btn('‹ Retour', back, { cls: 'et-link', k: 'back', aria: 'Retour' }) : `<span class="et-step">${esc(s.step || (v.name === 'day' ? E.cap(E.fullDay(m.today)) : ''))}</span>`}${all}</div>
+      <div class="et-head"${start && v === calm ? ' hidden' : ''}>${s.sheet && v !== calm ? btn('‹ Retour', back, { cls: 'et-link', k: 'back', aria: 'Retour' }) : `<span class="et-step">${esc(s.step || (v.name === 'day' ? E.cap(E.fullDay(m.today)) : ''))}</span>`}${all}</div>
       <div class="et-body"${s.sheet ? ` data-village-sheet="${esc(v.key || v.name)}"` : ''}><h2 class="et-title" tabindex="-1">${esc(s.title)}</h2>${s.detail ? `<p class="et-detail${s.lines ? ' et-3' : ''}">${esc(s.detail)}</p>` : ''}${s.body || ''}
-        ${s.sheet && s.page ? `<button type="button" class="et-btn wide" data-enter data-et="${on(() => navigate(s.page))}" data-k="enter">${esc(s.cta || 'Ouvrir la page complète')}</button>` : ''}</div>
-      ${s.main || more.length || s.link ? `<div class="et-foot">${s.main ? btn(s.main[0], s.main[1], { cls: 'et-main', k: 'main' }) : ''}${more.length ? `<div class="et-pair">${more.map(x => btn(x.label, x.run, { aria: x.aria || '' })).join('')}</div>` : ''}${s.link ? btn(s.link.label, s.link.run, { cls: 'et-link mid' }) : ''}</div>` : ''}`;
+        ${s.sheet && s.page && !start ? `<button type="button" class="et-btn wide" data-enter data-et="${on(() => navigate(s.page))}" data-k="enter">${esc(s.cta || 'Ouvrir la page complète')}</button>` : ''}</div>
+      ${s.main || more.length || s.link ? `<div class="et-foot">${s.main ? btn(s.main[0], s.main[1], { cls: 'et-main', k: 'main', more: s.main[2] ? ' disabled' : '' }) : ''}${more.length ? `<div class="et-pair">${more.map(x => btn(x.label, x.run, { aria: x.aria || '' })).join('')}</div>` : ''}${s.link ? btn(s.link.label, s.link.run, { cls: 'et-link mid' }) : ''}</div>` : ''}`;
     const body = $('.et-body', host), extra = ui.open && ui.open !== ui.opened && $('.et-line-x', host);
     if (!moved && body) body.scrollTop = top;
+    if (!moved && held) nudge(slideEl(ui.anchor)?.getBoundingClientRect().top - held);   // le message arrive au-dessus : « + » reste sous le doigt
     if (extra) { const low = extra.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom; if (ui.fixed && low > 0) body.scrollTop += low + 8; else if (!ui.fixed) extra.scrollIntoView({ block: 'nearest' }); }   // les choix deplies se voient en entier
     ui.opened = ui.open;
     if (v.name === 'add' && !folded) wireAdd(v);
+    if (v.name === 'works' && !folded) wireWorks(v);
     if (was && document.activeElement !== host && !host.contains(document.activeElement)) ((!moved && k && [k, `undo:${k}`, k.replace(/^undo:/, '')].map(key => $$('[data-k]', host).find(x => x.dataset.k === key)).find(Boolean)) || $('.et-title', host) || $('[data-k="fold"]', host))?.focus({ preventScroll: true });
-    if (ui.say) { const live = $('#say'); if (live) live.textContent = live.textContent === ui.say ? ui.say + ' ' : ui.say; ui.say = null; }
+    speak();
     measure();
     if (moved && shown) follow(ui.nav); else if (shown) village?.mark(target(), false);
     ui.nav = false; painted = id;
   }
   // apres une relecture : jamais pendant un geste ou une saisie, et un doigt deja en route ne tombe pas sur une autre carte
-  function repaint() { if (!host.isConnected || ui.busy || ui.view.name === 'add' || host.contains(document.activeElement) && document.activeElement.matches('input, textarea, select')) return;
+  function nudge(d) { if (!d) return; const box = [$('.et-body', host), host.closest('.sheet')].find(x => x && x.scrollHeight > x.clientHeight + 1 && getComputedStyle(x).overflowY === 'auto'); if (box) box.scrollTop += d; else if (!fixed()) scrollBy(0, d); }
+  function wireWorks(v) {
+    const input = $('[data-works="text"]', host); if (!input) return;
+    const mic = micButton(input); if (mic) $('[data-works="mic"]', host).appendChild(mic);
+    input.addEventListener('input', () => { v.text = input.value; $('.et-main', host).disabled = !v.pick.size && !v.text.trim(); });
+    input.addEventListener('keydown', e => { if (e.key !== 'Enter') return; e.preventDefault(); typed(v); paint(); $('[data-works="text"]', host)?.focus(); });
+  }
+  function repaint() { if (!host.isConnected || ui.busy || ui.slides.size || ui.view.name === 'add' || host.contains(document.activeElement) && document.activeElement.matches('input:not([type="range"]), textarea, select')) return;
     const was = ui.card?.key; paint(); if (ui.card?.key !== was) ui.until = performance.now() + 600; }
   const fixed = () => getComputedStyle(host).position === 'fixed';
   function follow(nav) { village?.mark(target()); cancelAnimationFrame(frame); frame = requestAnimationFrame(() => { if (!village || !host.isConnected) return;
@@ -2122,14 +2294,16 @@ function openBench(host, h, village, app) {
     const clean = () => { if (ui.note) { ui.note = null; $('.et-bar.note', host)?.remove(); } };   // le texte a change : « Réessayer » enverrait l'ancien
     area.addEventListener('input', () => { ui.draft = area.value; clean(); preview(); });
     seen.addEventListener('click', e => { const b = e.target.closest('[data-drop]'); if (!b || ui.busy) return; ui.draft = E.splitTasks(ui.draft).filter((_, i) => i !== Number(b.dataset.drop)).join('\n'); area.value = ui.draft; clean(); preview(); area.focus(); });
-    $('[data-add="project"]', host)?.addEventListener('change', e => { v.project = e.target.value; ui.note = null; paint(); });
+    $('[data-add="project"]', host)?.addEventListener('change', e => { v.project = e.target.value; v.step = undefined; ui.note = null; paint(); });
+    $('[data-add="step"]', host)?.addEventListener('change', e => { v.step = e.target.value; lsSet(lastStep(v.project), v.step || '-'); ui.note = null; });
     preview();
   }
 
   // ---------- place a l'ecran ----------
   const rootCss = document.documentElement.style;
   // un clavier : un champ de l'établi est actif et la page n'est pas agrandie a deux doigts
-  function measure() { if (!shown) return; const bar = $('.tabbar'), tab = bar && getComputedStyle(bar).display !== 'none' ? bar.offsetHeight : 0, vv = window.visualViewport, a = document.activeElement,
+  function measure() { if (!shown && !start) return;
+    rootCss.setProperty('--head-h', `${Math.max(0, Math.round($('#page')?.previousElementSibling?.getBoundingClientRect().bottom || 0))}px`); if (!shown) return; const bar = $('.tabbar'), tab = bar && getComputedStyle(bar).display !== 'none' ? bar.offsetHeight : 0, vv = window.visualViewport, a = document.activeElement,
       typing = vv && vv.scale < 1.05 && host.contains(a) && a.matches('textarea, input, select'), kb = typing ? Math.max(0, innerHeight - vv.height - vv.offsetTop) : 0;
     rootCss.setProperty('--tab-h', `${kb > 120 ? kb : tab}px`); if (kb > 120) rootCss.setProperty('--et-max', `${vv.height - 8}px`); else rootCss.removeProperty('--et-max');
     rootCss.setProperty('--et-h', village && fixed() ? `${host.offsetHeight}px` : '0px'); }
@@ -2137,7 +2311,18 @@ function openBench(host, h, village, app) {
   const onSize = () => { if (shown && ui.fold && fixed() !== ui.fixed) paint(); else measure(); };   // telephone tourne : l'établi reduit se rouvre
   const views = ['resize', 'scroll']; views.forEach(t => window.visualViewport?.addEventListener(t, measure)); addEventListener('resize', onSize);
 
-  host.addEventListener('click', e => { const b = e.target.closest('[data-et]'); if (b && !ui.busy && !b.disabled) acts[Number(b.dataset.et)]?.(b); });
+  host.addEventListener('click', e => { const b = e.target.closest('[data-et]'); if (b && (!ui.busy || ui.sending) && !b.disabled) acts[Number(b.dataset.et)]?.(b); });
+  // les curseurs : « - » et « + » ne sont jamais bloques par l'anti double-appui
+  const slideKey = e => e.target.closest?.('[data-sl]')?.dataset.sl;
+  host.addEventListener('click', e => { const b = e.target.closest('[data-by]'), key = b && slideKey(e); if (key) slideTo(key, E.stepBy((ui.slides.get(key) || bars.get(key)).value, Number(b.dataset.by))); });
+  host.addEventListener('input', e => { if (e.target.type === 'range') slideTo(slideKey(e), Math.round(Number(e.target.value) / 10) * 10); });
+  const KEYS = { ArrowRight: 1, ArrowUp: 1, PageUp: 1, ArrowLeft: -1, ArrowDown: -1, PageDown: -1 };   // au clavier, comme « + » et « - »
+  host.addEventListener('keydown', e => { if (e.target.type !== 'range' || !(KEYS[e.key] || e.key === 'Home' || e.key === 'End')) return; e.preventDefault(); const key = slideKey(e); slideTo(key, e.key === 'Home' ? 0 : e.key === 'End' ? 100 : E.stepBy((ui.slides.get(key) || bars.get(key)).value, KEYS[e.key])); });
+  host.addEventListener('pointerdown', e => { if (e.target.type === 'range') { const key = slideKey(e); ui.drag = { key, was: ui.slides.get(key) }; } });
+  // le doigt voulait faire defiler la page, pas bouger le curseur : on remet la valeur d'avant
+  const drop = e => { const d = ui.drag; if (!d) return; ui.drag = null; if (e.type === 'pointercancel') { if (d.was) ui.slides.set(d.key, d.was); else ui.slides.delete(d.key); drawSlide(d.key); } if (ui.owed) { ui.owed = false; paint(); } if (ui.slides.size) arm(); };
+  const away = () => { if (document.visibilityState === 'hidden') { ui.drag = null; flush(); } };
+  ['pointerup', 'pointercancel'].forEach(t => addEventListener(t, drop)); document.addEventListener('visibilitychange', away);
   host.addEventListener('keydown', e => { if (e.key === 'Escape' && ui.view !== calm && !ui.busy) { e.preventDefault(); back(); } });
   pick.addEventListener('change', () => { const f = pick.files[0], id = pick.dataset.photo; if (!f) return; pick.value = '';
     openQuickPhoto(f, { projectId: id, stay: p => { ui.note = null; ui.bar = { text: `Photo ajoutée au journal : ${p.name}.` }; tell(ui.bar.text); app.patch(); if (host.isConnected) paint(); } }); });
@@ -2145,10 +2330,10 @@ function openBench(host, h, village, app) {
   paint(true);
   return {
     paint, repaint, count: () => queue().length, busy: () => ui.busy,
-    tap(key, keys) { if (ui.busy) return;
+    tap(key, keys) { if (ui.busy && !ui.sending) return;
       if (ui.view.name === 'place' && !ui.sure && key.startsWith('site:')) return choose(null, key.slice(5));   // on peut aussi toucher l'immeuble
       ui.back = []; go(sheetOf(key), false); if (keys) $('.et-title', host)?.focus({ preventScroll: true }); },
-    close() { sizes.disconnect(); views.forEach(t => window.visualViewport?.removeEventListener(t, measure)); removeEventListener('resize', onSize); rootCss.removeProperty('--et-max'); cancelAnimationFrame(frame); rootCss.removeProperty('--et-h'); },
+    close() { ui.drag = null; flush(); ['pointerup', 'pointercancel'].forEach(t => removeEventListener(t, drop)); document.removeEventListener('visibilitychange', away); sizes.disconnect(); views.forEach(t => window.visualViewport?.removeEventListener(t, measure)); removeEventListener('resize', onSize); rootCss.removeProperty('--et-max'); cancelAnimationFrame(frame); rootCss.removeProperty('--et-h'); },
   };
 }
 // ============================================================
@@ -2809,7 +2994,7 @@ async function renderDashboard(host, force) {
 async function loadProjects() {
   // Ouvriers : on lit la VIEW (sans budget)
   const target = state.profile.role === 'ouvrier' ? 'projects_safe' : 'projects';
-  const who = state.user?.id, rows = await readTable('projects', () => supa.from(target).select('*').order('created_at', { ascending: false }), state.projects.length ? state.projects : null);
+  const who = state.user?.id, rows = await readTable('projects', () => supa.from(target).select('*').order('created_at', { ascending: false }), () => state.projects.length ? state.projects : null);
   if (who === state.user?.id) state.projects = rows;
 }
 
@@ -2822,6 +3007,7 @@ async function renderProjects(host, force) {
     loadMembers(force),
     supa.from('assignments').select('project_id, user_id, day').gte('day', thisWeek).lte('day', addDays(thisWeek, 6)),
     canManage() ? loadTable('project_contractors', force) : null,
+    loadTable('todos', force), loadTable('project_steps', force), loadTable('project_progress', force),
   ]);
   const weekPlan = plan.data || [];
 
@@ -2857,6 +3043,9 @@ async function renderProjects(host, force) {
       if (who.length) return `<div class="mt-2 text-xs text-slate-500">Au planning cette semaine : <span class="text-slate-300">${escapeHtml(who.join(', '))}</span></div>`;
       return canManage() && p.status === 'en_cours' ? '<div class="mt-2 text-xs text-amber-400">Personne au planning cette semaine</div>' : '';
     };
+    // l'avancement des chantiers ouverts ; rien si on n'a pas pu le lire
+    const workLine = p => { if (!['planifie', 'en_cours'].includes(p.status) || loadFailed.has('project_progress') || loadFailed.has('todos')) return ''; const g = progressOf(p), v = roughly(g);
+      return `<div class="mt-3 text-xs text-slate-400">${E.cap(floorWords(g))}${begun(g) ? ` · ${E.percentWords(v)}` : ''}<i class="et-meter" style="--v:${v <= 0 ? 0 : Math.max(4, v)}%" aria-hidden="true"></i></div>`; };
     list.innerHTML = '';
     empty.classList.toggle('hidden', filtered.length > 0);
     const showFinance = ['admin','chef','super_admin'].includes(state.profile.role);
@@ -2881,8 +3070,10 @@ async function renderProjects(host, force) {
           <span class="badge ${PRIO_COLORS[p.priority]}">${escapeHtml(p.priority)}</span>
         </div>
         ${planLine(p)}
+        ${workLine(p)}
         ${showFinance && p.budget_ht ? `<div class="mt-3 text-sm"><span class="text-slate-500">Budget HT :</span> <b class="text-brand-400">${fmtMoney(p.budget_ht)}</b></div>` : ''}
         <div class="mt-3 flex flex-wrap justify-end gap-2">
+          ${['planifie', 'en_cours'].includes(p.status) ? `<button type="button" data-site="${escapeHtml(p.id)}" class="progress-open text-sm min-h-[44px] bg-brand-500/15 hover:bg-brand-500/25 text-brand-400 font-semibold px-4 rounded-lg">Avancement</button>` : ''}
           <button type="button" class="to-planning text-xs bg-ink-700 hover:bg-ink-600 text-slate-200 px-3 py-1.5 rounded-lg">Planning</button>
           ${canManage() && planCan('contractors') ? `<button type="button" class="contractors text-xs bg-ink-700 hover:bg-ink-600 text-slate-200 px-3 py-1.5 rounded-lg">Intervenants${lineCount(p) ? ` · ${lineCount(p)}` : ''}</button>` : ''}
           <button type="button" class="journal text-xs bg-ink-700 hover:bg-ink-600 text-slate-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5">
@@ -2895,6 +3086,7 @@ async function renderProjects(host, force) {
         e.stopPropagation();
         openNotesModal(p);
       });
+      card.querySelector('.progress-open')?.addEventListener('click', e => { e.stopPropagation(); openProgress(p, () => { if (list.isConnected) renderList(); }); });
       card.querySelector('.to-planning').addEventListener('click', e => {
         e.stopPropagation();
         // Ouvre le planning sur la semaine ou le chantier commence (ou cette semaine s'il a deja commence)
@@ -2915,6 +3107,18 @@ async function renderProjects(host, force) {
 
   host.appendChild(node);
   renderList();
+}
+
+// La fiche de l'établi dans un panneau : curseurs et taches d'un chantier, sans passer par le village
+async function openProgress(p, changed) {
+  const el = openSheet('Avancement', '<div class="etabli flat in-sheet"><div class="spinner mx-auto my-10"></div></div>'), host = $('.etabli', el), h = { plan: [] }, gone = el.remove.bind(el); let bench = null;
+  el.remove = () => { bench?.close(); gone(); changed(); document.querySelector(`.progress-open[data-site="${CSS.escape(p.id)}"]`)?.focus({ preventScroll: true }); };   // la liste vient d'etre redessinee : on retrouve le bouton du meme chantier
+  el.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented) el.remove(); });
+  el.querySelector('[data-action="close"]').focus({ preventScroll: true });
+  await readHome(h, false, false);
+  if (!el.isConnected) return;
+  bench = openBench(host, h, null, { patch: changed, gone: changed, refresh: () => readHome(h, true, false).then(changed) }, { name: 'site', id: p.id });
+  $('.et-title', host)?.focus({ preventScroll: true });
 }
 
 function openProjectModal(p) {
@@ -3042,20 +3246,23 @@ const TABLE_ORDER = {
   announcements: ['created_at', false],
   contractors:   ['name', true],
   project_contractors: ['created_at', true],
+  project_steps:    ['created_at', false],
+  project_progress: ['updated_at', false],
 };
 // Une lecture ratee rend une liste vide, mais on s'en souvient : « je n'ai pas pu lire » n'est jamais montre comme « rien a faire »,
 // et la lecture suivante reessaie.
 const loadFailed = new Set();
 const loadingNow = {};
-const TABLE_WORDS = { tools: 'les outils', materials: 'le matériel', todos: 'les tâches', announcements: 'les messages', contractors: 'les intervenants', project_contractors: 'les intervenants', projects: 'les chantiers', assignments: 'le planning', members: "l'équipe" };
-// `query` : une fonction qui lance la lecture. `old` : ce qu'on avait deja ; sans reseau, on le garde plutot que de vider l'ecran.
+const TABLE_WORDS = { tools: 'les outils', materials: 'le matériel', todos: 'les tâches', announcements: 'les messages', contractors: 'les intervenants', project_contractors: 'les intervenants', projects: 'les chantiers', assignments: 'le planning', members: "l'équipe", project_steps: "l'avancement", project_progress: "l'avancement" };
+// `query` : une fonction qui lance la lecture. `held` : rend ce qu'on a deja, au moment de l'echec (un geste a pu passer pendant la lecture) ; sans reseau, on le garde plutot que de vider l'ecran.
 let staleAt = 0;
-async function readTable(key, query, old = null) {
+async function readTable(key, query, held = () => null) {
   const who = state.user?.id;
   for (let tries = 0; ; tries++) {
     const at = writes, { data, error } = await query();
     if (who !== state.user?.id) return [];          // quelqu'un d'autre s'est connecte entre-temps
-    if (error && old && !loadFailed.has(key)) {
+    const old = error && held();
+    if (old && !loadFailed.has(key)) {
       if (Date.now() - staleAt > 10000) { staleAt = Date.now(); notify("Je n'ai pas pu tout relire. Tu vois ce que j'avais déjà.", 'info'); }
       return old;
     }
@@ -3069,7 +3276,7 @@ async function loadTable(table, force=false) {
   if (!force && cache[table] && !loadFailed.has(table)) return cache[table];
   if (!force && loadingNow[table]) return loadingNow[table];
   const [col, asc] = TABLE_ORDER[table];
-  const who = state.user?.id, job = (async () => { const rows = await readTable(table, () => supa.from(table).select('*').order(col, { ascending: asc }), cache[table]); return who === state.user?.id ? (cache[table] = rows) : rows; })();
+  const who = state.user?.id, job = (async () => { const rows = await readTable(table, () => supa.from(table).select('*').order(col, { ascending: asc }), () => cache[table]); return who === state.user?.id ? (cache[table] = rows) : rows; })();
   loadingNow[table] = job;
   try { return await job; } finally { if (loadingNow[table] === job) delete loadingNow[table]; }
 }
@@ -3078,7 +3285,7 @@ async function loadMembers(force=false) {
   if (!state.company) { cache.members = []; return []; }
   const who = state.user?.id, co = state.company.id, rows = await readTable('members', () => supa.from('profiles')
     .select('id, first_name, last_name, email, role, status')
-    .eq('company_id', co).not('role', 'is', null), cache.members);
+    .eq('company_id', co).not('role', 'is', null), () => cache.members);
   return who === state.user?.id ? (cache.members = rows) : rows;
 }
 function memberName(id) {
@@ -3121,6 +3328,8 @@ const MSG_PRIO = {
 };
 
 const sortTodos = E.sortTodos;
+const NO_STEP = 'Aucune (administratif, commande…)';
+const stepName = t => t.step_id ? (cache.project_steps || []).find(x => x.id === t.step_id)?.name || '' : '';
 function sortMessages(list) {
   return [...list].sort((a, b) => (b.pinned - a.pinned) || (new Date(b.created_at) - new Date(a.created_at)));
 }
@@ -3179,7 +3388,7 @@ function fieldHtml(f, value) {
   return `<div class="${f.span === 2 ? 'md:col-span-2' : ''}"><label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">${escapeHtml(f.label)}${f.required ? ' *' : ''}</label>${input}</div>`;
 }
 
-function openFormModal({ title, fields, values = {}, onSubmit, onDelete }) {
+function openFormModal({ title, fields, values = {}, onSubmit, onDelete, onOpen }) {
   const node = tpl('tpl-modal-form');
   bind(node, 'title', title);
   const resolved = fields.map(f => ({ ...f, options: typeof f.options === 'function' ? f.options() : f.options }));
@@ -3194,6 +3403,7 @@ function openFormModal({ title, fields, values = {}, onSubmit, onDelete }) {
   const modalEl = document.body.lastElementChild;
   const close = () => modalEl.remove();
   $$('[data-action="close"]', modalEl).forEach(b => b.addEventListener('click', close));
+  onOpen?.(form);
 
   if (onDelete) {
     const del = document.createElement('button');
@@ -3624,7 +3834,7 @@ const MODULES = {
 
   // ---------------- A PREVOIR ----------------
   todos: {
-    key: 'todos', table: 'todos', newLabel: 'Nouvelle tâche',
+    key: 'todos', table: 'todos', extra: ['project_steps', 'project_progress'], newLabel: 'Nouvelle tâche',
     empty: 'Aucune tâche. Note ici tout ce qu\'il ne faut pas oublier.',
     defaultFilters: { view: 'open', who: '', project: '' },
     filters: [
@@ -3661,6 +3871,7 @@ const MODULES = {
               ${dueBadge(t)}
               ${t.category ? `<span class="badge bg-ink-700 text-slate-400">${escapeHtml(t.category)}</span>` : ''}
               ${t.project_id ? `<span class="badge bg-ink-700 text-slate-300">&#127959; ${escapeHtml(projectName(t.project_id))}</span>` : ''}
+              ${stepName(t) ? `<span class="badge bg-ink-700 text-slate-300">${escapeHtml(stepName(t))}</span>` : ''}
               ${t.assigned_to ? `<span class="badge bg-ink-700 text-slate-300">&#128100; ${escapeHtml(memberName(t.assigned_to))}</span>` : ''}
               ${t.done && t.done_by ? `<span class="text-[11px] text-slate-500">fait par ${escapeHtml(memberName(t.done_by) || '?')} le ${fmtDate(t.done_at)}</span>` : ''}
             </div>
@@ -3668,12 +3879,15 @@ const MODULES = {
         `;
         row.querySelector('.check').addEventListener('click', async e => {
           e.stopPropagation();
-          const { error } = await supa.rpc('set_todo_done', { p_todo_id: t.id, p_done: !t.done });
-          if (error) { notify(error.message, 'error'); return; }
-          // Mise a jour locale, sans recharger toute la liste
-          const up = floorAfter(t.project_id, () => Object.assign(t, todoState(!t.done)));
-          if (t.done) notify(up || 'Tâche terminée', 'success');
-          redraw();
+          const b = e.currentTarget, done = !t.done; if (b.disabled) return; b.disabled = true;
+          const { error } = await supa.rpc('set_todo_done', { p_todo_id: t.id, p_done: done });
+          if (error) { b.disabled = false; notify(error.message, 'error'); return; }
+          // La coche se voit tout de suite ; l'avancement du chantier est relu juste apres, c'est la base qui le calcule
+          const p = state.projects.find(x => x.id === t.project_id), was = p ? floorOf(p) : 0;
+          Object.assign(t, todoState(done)); redraw();
+          const got = hasSteps(t.project_id) ? await readProgress(t.project_id).catch(() => null) : null; if (got) putProgress(t.project_id, got);
+          const now = p ? floorOf(p) : 0;
+          if (done) notify(now > was ? `Étage ${now} posé : ${p.name}.` : 'Tâche terminée', 'success');
           settle();   // un trophee ? on regarde quand c'est calme
         });
         if (canManage()) row.addEventListener('click', () => MODULES.todos.edit(t));
@@ -3692,9 +3906,14 @@ const MODULES = {
           { name: 'due_date', label: 'Échéance', type: 'date' },
           { name: 'category', label: 'Catégorie', type: 'select', options: [['', '-- Aucune --'], ...TODO_CATEGORIES.map(c => [c, c])] },
           { name: 'project_id', label: 'Chantier', type: 'select', options: projectOptions('Tâche générale') },
+          { name: 'step_id', label: 'Nature des travaux', type: 'select', span: 2, options: [['', NO_STEP]] },
           { name: 'assigned_to', label: 'Confiée à', type: 'select', span: 2, options: memberOptions },
         ],
-        onSubmit: p => saveRow('todos', p, row),
+        // les natures sont celles du chantier choisi ; sans travaux sur ce chantier, le champ disparait
+        onOpen: form => { const site = form.elements.project_id, step = form.elements.step_id, fill = now => { const list = site.value ? projectSteps(site.value) : [];
+            step.innerHTML = [...list.map(x => [x.id, x.name]), ['', NO_STEP]].map(([v, l]) => `<option value="${escapeHtml(v)}">${escapeHtml(l)}</option>`).join(''); step.value = list.some(x => x.id === now) ? now : ''; step.closest('div').hidden = !list.length; };
+          fill(row?.step_id); site.addEventListener('change', () => fill(row?.project_id === site.value ? row.step_id : lsGet(`gc.v.step.${site.value}`) || projectSteps(site.value).find(x => x.percent < 100)?.id)); },
+        onSubmit: p => { if (!projectSteps(p.project_id).length && !row?.step_id) delete p.step_id; else if (p.project_id && !row) lsSet(`gc.v.step.${p.project_id}`, p.step_id || '-'); return saveRow('todos', p, row); },
         onDelete: row && (() => deleteRow('todos', row, row.title)),
       });
     },
@@ -4269,8 +4488,24 @@ let rewards = null;              // derniere reponse de la base
 let rewardsLoading = null;
 // Avancement d'un chantier { done, total, floor, part }. Avec la liste des taches, l'etage le plus haut atteint est garde :
 // ajouter du travail ne fait jamais redescendre l'immeuble. Sans elle (pas lue, ou 1000 lignes : liste coupee), calcul direct.
-const progressOf = p => E.progress({ done: p.done || 0, total: p.total || 0 },
-  cache.todos && !loadFailed.has('todos') && cache.todos.length < 1000 ? cache.todos.filter(t => t.project_id === p.id) : null);
+// Des que quelqu'un a touche a un curseur, c'est la base qui donne le pourcentage et l'etage (project_progress) : un seul calcul pour toute l'appli.
+const progressRow = p => cache.project_progress && !loadFailed.has('project_progress') ? cache.project_progress.find(x => x.project_id === p.id) || null : p.percent != null ? p : null;
+const projectSteps = id => E.stepList((cache.project_steps || []).filter(x => x.project_id === id && !x.whole), (cache.todos || []).filter(t => t.project_id === id));
+const progressOf = p => { const row = progressRow(p), put = row && laterCards();
+  return { ...E.progress({ done: p.done || 0, total: p.total || 0 },
+    cache.todos && !loadFailed.has('todos') && cache.todos.length < 1000 ? cache.todos.filter(t => t.project_id === p.id) : null, row),
+    ready: row ? projectSteps(p.id).find(x => x.ready && !put[`fin:${x.id}`])?.name || '' : '' }; };
+const goalOf = p => canManage() ? E.goal(p) : E.goal(p).replace(/ Tu peux passer.*$| C'est fini.\?$/, '');
+const begun = p => p.floor > 0 || p.part > 0 || p.percent > 0;
+const floorWords = p => p.floor || !begun(p) ? `étage ${p.floor} sur ${FLOORS}` : 'étage 1 en cours';
+const roughly = p => p.percent ?? (p.floor + p.part) * 100 / FLOORS;      // sans curseur : ce que disent les taches
+// Apres une coche ou un reglage : relire l'avancement d'un seul chantier
+const hasSteps = id => !!id && (cache.project_steps || []).some(x => x.project_id === id);
+const readProgress = async id => { const [steps, row] = await Promise.all([ask(supa.from('project_steps').select('*').eq('project_id', id)), ask(supa.from('project_progress').select('*').eq('project_id', id).maybeSingle())]); return { steps: steps || [], row }; };
+function putProgress(id, { steps, row }) {
+  cache.project_steps = [...(cache.project_steps || []).filter(x => x.project_id !== id), ...steps];
+  cache.project_progress = [...(cache.project_progress || []).filter(x => x.project_id !== id), ...(row ? [row] : [])];
+}
 const floorOf = p => progressOf(p).floor;
 // « Étage 4 posé : Villa Martin. » si ce que fait `change` vient de finir un etage ; sinon ''
 function floorAfter(projectId, change) {
@@ -4291,7 +4526,7 @@ function settle(ms = 12000) {
   }, ms);
 }
 // Rien en cours : pas de fenetre ouverte, pas de saisie, pas d'enregistrement
-const allCalm = () => !$('[data-modal]') && !document.activeElement?.matches?.('input, textarea, select') && !home?.busy();
+const allCalm = () => !$('[data-modal]') && !document.activeElement?.matches?.('input:not([type="range"]), textarea, select') && !home?.busy();
 const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
 
 async function loadRewards(force = false) {
@@ -4367,7 +4602,7 @@ function building(p) {
 
 async function renderRewards(host) {
   host.innerHTML = '<div class="spinner mx-auto my-10"></div>';
-  const [r] = await Promise.all([loadRewards(true), loadTable('todos', true)]);
+  const [r] = await Promise.all([loadRewards(true), loadTable('todos', true), loadTable('project_steps', true), loadTable('project_progress', true)]);
   if (state.page !== 'rewards') return;
   if (!r) { host.innerHTML = '<p class="text-sm text-slate-500">Les trophées ne sont pas disponibles pour l\'instant. Réessaie dans un instant.</p>'; return; }
 
@@ -4393,8 +4628,8 @@ async function renderRewards(host) {
         <div class="min-w-0 flex-1">
           <div class="font-semibold truncate">${escapeHtml(p.name)}</div>
           <div class="text-2xl font-bold mt-1">Étage ${f} <span class="text-base font-semibold text-slate-500">sur ${FLOORS}</span></div>
-          <div class="text-sm text-slate-400">${g.total ? `${plural(g.done, 'tâche')} ${g.done > 1 ? 'faites' : 'faite'} sur ${g.total} · ${Math.round(g.done / g.total * 100)} %` : 'Aucune tâche'}</div>
-          <div class="text-xs text-slate-500 mt-1.5">${escapeHtml(E.goal(g))}</div>
+          <div class="text-sm text-slate-400">${g.percent != null ? `${E.cap(E.percentWords(g.percent))}${g.percent > 0 && g.percent < 100 ? ' fait' : ''}${g.total ? ` · ${plural(g.done, 'tâche')} ${g.done > 1 ? 'faites' : 'faite'} sur ${g.total}` : ''}` : g.total ? `${plural(g.done, 'tâche')} ${g.done > 1 ? 'faites' : 'faite'} sur ${g.total} · ${Math.round(g.done / g.total * 100)} %` : 'Aucune tâche'}</div>
+          <div class="text-xs text-slate-500 mt-1.5">${escapeHtml(goalOf(g))}</div>
         </div>
       </div>`;
   };
@@ -4429,7 +4664,7 @@ async function renderRewards(host) {
 
       <div>
         <h2 class="text-lg font-semibold">Le chantier qui monte</h2>
-        <p class="text-sm text-slate-400 mb-3">Chaque tâche cochée fait monter l'immeuble. Six étages, comptés sur 6 tâches au moins. Ajouter des tâches ne fait jamais redescendre.</p>
+        <p class="text-sm text-slate-400 mb-3">Chaque tâche cochée et chaque avancée notée font monter le chantier. Ajouter du travail ne fait jamais redescendre.</p>
         ${shown.length ? `<div class="grid grid-cols-1 lg:grid-cols-2 gap-3">${shown.map(projectCard).join('')}</div>`
           : '<div class="glass rounded-2xl p-5 text-sm text-slate-500">Aucun chantier en cours. Dès qu\'un chantier est planifié, son immeuble apparaît ici.</div>'}
       </div>
@@ -4460,14 +4695,14 @@ async function renderRewards(host) {
 async function paintRewardsCard(box) {
   const r = await loadRewards();
   if (!r) return;   // la carte peut etre remplie avant d'etre affichee : l'accueil se construit en parallele
-  const top = r.projects.filter(p => p.status !== 'termine' && p.total).sort((a, b) => b.done / b.total - a.done / a.total)[0];
+  const top = r.projects.filter(p => p.status !== 'termine' && (p.total || p.percent != null)).map(p => ({ ...p, ...progressOf(p) })).sort((a, b) => b.floor + b.part - a.floor - a.part)[0];
   box.hidden = false;
   box.innerHTML = `
     <button type="button" class="glass rounded-2xl p-4 md:p-5 w-full text-left flex items-center gap-3 md:gap-4 hover:border-brand-500/40 transition">
       <span class="text-3xl" aria-hidden="true">📔</span>
       <span class="flex-1 min-w-0">
         <span class="block font-bold truncate">${escapeHtml(journalTitle(r))}</span>
-        <span class="block text-sm text-slate-400 truncate">${plural(r.trophies.length, 'trophée')} sur ${TROPHIES.length}${top ? ` · ${escapeHtml(top.name)} : étage ${floorOf(top)} sur ${FLOORS}` : ''}</span>
+        <span class="block text-sm text-slate-400 truncate">${plural(r.trophies.length, 'trophée')} sur ${TROPHIES.length}${top ? ` · ${escapeHtml(top.name)} : ${floorWords(top)}` : ''}</span>
       </span>
       <span class="hidden sm:block">${weekDots(r, true)}</span>
       <svg class="shrink-0 text-slate-500" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>

@@ -85,21 +85,65 @@ export function peakFloor(todos) {
   });
   return best;
 }
-// { done, total, floor, part } : `part` = ce qui est déjà posé de l'étage en cours (0 à 1)
-export function progress({ done, total }, todos = null) {
+// { done, total, floor, part } : `part` = ce qui est déjà posé de l'étage en cours (0 à 1).
+// `row` = l'avancement calculé par la base ({ percent, floor }), dès que quelqu'un a touché à un curseur : il remplace le compte des tâches.
+export function progress({ done, total }, todos = null, row = null) {
   if (todos) { total = todos.length; done = todos.filter(t => t.done).length; }
+  if (row) { const percent = Number(row.percent), floor = Number(row.floor); return { done, total, floor, percent, part: floor < FLOORS ? Math.max(0, Math.min(1, percent * FLOORS / 100 - floor)) : 0 }; }
   const exact = total ? done / Math.max(total, FLOORS) * FLOORS : 0, now = floorNow(done, total), floor = todos ? Math.max(now, peakFloor(todos)) : now;
   return { done, total, floor, part: floor < FLOORS ? Math.max(0, Math.min(1, exact - floor)) : 0 };
 }
 // Le seul but proche d'un chantier, en une phrase
-export function goal({ done, total, floor }) {
+// `ready` : la première partie dont tout est coché mais pas encore confirmée
+export function goal({ done, total, floor, percent = null, ready = '' }) {
   const left = total - done;
+  if (percent != null) {
+    if (percent >= 100) return left ? `Les travaux sont finis. Il reste ${left} tâche${s(left)} notée${s(left)}.` : 'Tout est fini. Tu peux passer le chantier en Terminé.';
+    if (ready) return `Tout est coché en ${ready}. C'est fini\u00a0?`;
+    return `${floor < FLOORS ? `Étage ${floor + 1} en cours.` : 'Tous les étages sont posés.'}${left ? ` Encore ${left} tâche${s(left)} notée${s(left)}.` : ''}`;
+  }
   if (!total) return 'Pas encore de tâche sur ce chantier.';
   if (!left) return 'Tout ce qui est noté est fait.';
   const need = Math.ceil((floor + 1) * Math.max(total, FLOORS) / FLOORS - 1e-9) - done;
   if (total < FLOORS || floor >= FLOORS || need > left || need < 1) return `Encore ${left} tâche${s(left)} à faire.`;
   return `Encore ${need} tâche${s(need)} et l'étage ${floor + 1} est posé.`;
 }
+
+// ---------- Avancement par travaux ----------
+// Ce qu'on affiche : au 5 le plus proche, jamais 0 si c'est commencé, jamais 100 si ce n'est pas fini
+export const shownPercent = v => v <= 0 ? 0 : v >= 100 ? 100 : Math.max(5, Math.min(95, Math.round(v / 5) * 5));
+export const percentWords = v => v <= 0 ? 'pas commencé' : v >= 100 ? 'fini' : `environ\u00a0${shownPercent(v)}\u00a0%`;
+// « + » depuis 67 va à 70, « - » à 60
+export const stepBy = (v, dir) => Math.max(0, Math.min(100, dir > 0 ? Math.floor(v / 10 + 1e-6) * 10 + 10 : Math.ceil(v / 10 - 1e-6) * 10 - 10));
+// Chaque partie avec ses tâches. `ready` : tout est coché (au moins une tâche), il reste à confirmer.
+export function stepList(steps, todos) {
+  return [...steps].sort((a, b) => a.position - b.position || String(a.created_at).localeCompare(String(b.created_at))).map(x => {
+    const mine = todos.filter(t => t.step_id === x.id), left = mine.filter(t => !t.done).length, percent = Number(x.percent);
+    return { ...x, percent, count: mine.length, left, ready: percent < 100 && mine.length > 0 && !left };
+  });
+}
+export const stepWords = x => x.percent >= 100 ? 'fini' : x.ready ? 'tout est coché, à confirmer' : percentWords(x.percent) + (x.left ? ` · ${x.left}\u00a0tâche${s(x.left)} à faire` : '');
+// Les travaux proposés, par métier : 1 = petit, 2 = moyen, 4 = gros
+export const ALL_STEPS = [['Démolition', 2], ['Gros œuvre', 4], ['Cloisons', 4], ['Plomberie', 2], ['Électricité', 2], ['Sols', 2], ['Peinture', 2], ['Finitions', 1]];
+const TRADE_STEPS = [
+  [/plaqu|platr|placo|cloison/, [['Préparation', 1], ['Rails et montants', 2], ['Isolation', 2], ['Plaques', 4], ['Bandes et joints', 4], ['Finitions', 1]]],
+  [/chauff|clim/, [['Dépose', 1], ['Tuyaux', 4], ['Chaudière ou pompe à chaleur', 4], ['Radiateurs', 2], ['Mise en service', 1]]],
+  [/plomb/, [['Dépose', 1], ["Arrivées d'eau", 4], ['Évacuations', 2], ['Appareils sanitaires', 4], ['Essais', 1]]],
+  [/elec/, [['Saignées et gaines', 4], ['Câbles', 2], ['Tableau', 2], ['Prises et interrupteurs', 2], ['Essais', 1]]],
+  [/macon|gros.?oeuvre/, [['Terrassement', 2], ['Fondations', 4], ['Murs', 4], ['Dalle', 2], ['Enduits', 2]]],
+  [/menuis|charpent|ebenis/, [['Prise de cotes', 1], ['Fabrication', 4], ['Pose', 4], ['Réglages', 1], ['Finitions', 1]]],
+  [/couvr|toit|zing/, [['Dépose', 2], ['Charpente', 4], ['Écran et liteaux', 2], ['Couverture', 4], ['Zinguerie', 2]]],
+  [/carrel/, [['Dépose', 2], ['Préparation du sol', 2], ['Étanchéité', 1], ['Pose', 4], ['Joints', 1]]],
+  [/peint/, [['Protection', 1], ['Préparation des murs', 4], ['Sous-couche', 2], ['Peinture', 4], ['Retouches', 1]]],
+];
+const plain = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/œ/g, 'oe').trim();
+export const sameName = (a, b) => plain(a) === plain(b);
+// Deux groupes : le métier, puis tous travaux ; un nom n'apparaît qu'une fois, et pas s'il est déjà sur le chantier
+export function stepChoices(trade, taken = []) {
+  const own = TRADE_STEPS.find(([re]) => re.test(plain(trade)))?.[1] || [], free = list => list.filter(([n]) => !taken.some(t => sameName(t, n)));
+  return { trade: free(own), all: free(ALL_STEPS.filter(([n]) => !own.some(([o]) => sameName(o, n)))) };
+}
+export const MAX_STEPS = 12;
 
 // ---------- Équipe ----------
 export const inDates = (p, d) => (!p.start_date || d >= p.start_date) && (!p.end_date || d <= p.end_date);

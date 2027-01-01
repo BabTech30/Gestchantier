@@ -102,7 +102,52 @@ db.contractors = [
 db.project_contractors = [
   { id:'pc-1', company_id:C, project_id:'p-1', contractor_id:'ct-1', role:'Tableau et prises', price_ht:4200, status:'en_cours', start_date:null, end_date:null, notes:null, created_at:ts(-10) },
 ];
+db.project_steps = []; db.project_progress = [];
 let n = 100;
+// ---------- Avancement : memes regles que sql/024 ----------
+const near = x => Math.round(x * 1000) / 1000, tasksFloor = id => { const ts2 = db.todos.filter(t => t.project_id === id), ev = ts2.flatMap(t => [Date.parse(t.created_at), ...(t.done ? [Math.max(Date.parse(t.created_at), Date.parse(t.done_at))] : [])]);
+  return Math.max(0, ...ev.map(at => Math.floor(ts2.filter(t => t.done && Math.max(Date.parse(t.created_at), Date.parse(t.done_at)) <= at).length * 6 / Math.max(6, ts2.filter(t => Date.parse(t.created_at) <= at).length)))); };
+const real = v => Math.floor(v * 6 / 100 + 5e-4);
+function refreshProgress(id, lower = false) {
+  const all = db.project_steps.filter(s => s.project_id === id), parts = all.filter(s => !s.whole), use = parts.length ? parts : all, old = db.project_progress.find(x => x.project_id === id);
+  if (!use.length) { if (old) db.project_progress.splice(db.project_progress.indexOf(old), 1); return; }
+  const v = near(use.reduce((a, s) => a + s.weight * s.percent, 0) / use.reduce((a, s) => a + s.weight, 0)), r = real(v), now = new Date().toISOString();
+  if (!old) return void db.project_progress.push({ project_id:id, company_id:C, percent:v, floor:Math.max(r, tasksFloor(id)), kept_at:v, updated_at:now });
+  const kept = old.kept_at ?? old.percent;
+  Object.assign(old, r >= old.floor ? { floor:r, kept_at:v } : lower && v < kept ? { floor:Math.max(r, old.floor - (real(kept) - r)), kept_at:v } : { kept_at:Math.min(kept, v) }, { percent:v, updated_at:now });
+}
+function stepsGone(rows) { rows.forEach(s => { db.todos.forEach(t => { if (t.step_id === s.id) t.step_id = null; if (t.pushed_step === s.id) t.pushed_step = null; }); refreshProgress(s.project_id);
+  if (!s.whole && !db.project_steps.some(x => x.project_id === s.project_id && !x.whole)) { const g = db.project_progress.find(x => x.project_id === s.project_id); if (g) { g.floor = real(g.percent); g.kept_at = g.percent; } } }); }
+function tick(t, done) {
+  const from = done ? t.project_id : db.project_steps.find(x => x.id === t.pushed_step)?.project_id || t.project_id;
+  if (t.done === done || !from) return;
+  const here = db.project_steps.filter(s => s.project_id === from);
+  if (done) { const s = here.find(x => x.id === t.step_id) || (!t.step_id && !here.some(x => !x.whole) && here[0]); if (s && t.pushed_step === s.id) return; if (t.pushed_step) { t.pushed = 0; t.pushed_step = null; } if (!s || s.percent >= 90) return;
+    const mates = db.todos.filter(x => x.project_id === t.project_id && x !== t && (s.whole || x.step_id === s.id)), left = mates.filter(x => !x.done).length, before = s.percent;
+    s.percent = near(before + (90 - before) / Math.max(left + 1, (s.whole ? 6 : 3) - (mates.length - left))); t.pushed = near(s.percent - before); t.pushed_step = s.id; refreshProgress(t.project_id);
+  } else { const s = here.find(x => x.id === t.pushed_step); if (s && t.pushed > 0 && (!s.set_at || t.done_at >= s.set_at)) { s.percent = near(Math.max(0, s.percent - t.pushed)); t.pushed_step = null; refreshProgress(from, true); } if (t.pushed) t.pushed = 0; }
+}
+function progressRpc(fn, a) {
+  const no = message => ({ data:null, error:{ message } }), p = db.projects.find(x => x.id === (a.p_project || db.project_steps.find(s => s.id === a.p_step)?.project_id));
+  if (!['admin', 'chef'].includes(ROLE) || !p) return no('Non autorisé');
+  if (!['planifie', 'en_cours'].includes(p.status)) return no("Ce chantier n'est pas en cours.");
+  const here = db.project_steps.filter(s => s.project_id === p.id), now = new Date().toISOString();
+  if (fn === 'add_steps') { const list = a.p_steps, names = [...here.filter(s => !s.whole).map(s => s.name), ...list.map(x => x.name.trim())].map(x => x.toLowerCase());
+    if (!list.length || names.length > 12) return no('12 travaux au plus par chantier.'); if (new Set(names).size < names.length) return no('duplicate key value violates unique constraint');
+    const rows = list.map((x, i) => ({ id:'st-' + (n++), company_id:C, project_id:p.id, name:x.name.trim(), whole:false, weight:x.weight || 2, percent:x.percent || 0, position:here.length + i + 1, set_at:now, set_by:uid, created_at:now, updated_at:now }));
+    db.project_steps.push(...rows); refreshProgress(p.id); return { data: rows.map(r => r.id), error:null }; }
+  const g = () => db.project_progress.find(x => x.project_id === p.id), out = more => { if (a.p_keep != null && g()) { g().floor = Math.max(real(g().percent), Math.min(6, a.p_keep)); g().kept_at = g().percent; } return { data:{ ...more, total:g()?.percent ?? null, floor:g()?.floor ?? null }, error:null }; };
+  if (fn === 'set_step_weight') { const x = here.find(y => y.id === a.p_step); if (x.weight !== a.p_seen) return { data:{ moved:true }, error:null }; x.weight = a.p_weight; refreshProgress(p.id); return out({ step:x.id }); }
+  if (fn === 'drop_steps') { const gone = here.filter(x => a.p_steps.includes(x.id) && !x.whole); gone.forEach(x => db.project_steps.splice(db.project_steps.indexOf(x), 1)); stepsGone(gone); return out({ gone:gone.length }); }
+  const s = a.p_step ? here.find(x => x.id === a.p_step) : here.find(x => x.whole);
+  if (a.p_step && !s) return no("Cette partie n'existe plus."); if (Math.abs((s ? s.percent : -1) - (a.p_seen ?? -1)) > .01) return { data:{ moved:true }, error:null };
+  let id = s?.id ?? null; const was_at = s?.set_at ?? null;
+  if (!s && a.p_percent != null && here.length) return no('Ce chantier est réglé partie par partie.');
+  if (a.p_percent == null) { if (s) { db.project_steps.splice(db.project_steps.indexOf(s), 1); refreshProgress(p.id); } }
+  else if (!s) { id = 'st-' + (n++); db.project_steps.push({ id, company_id:C, project_id:p.id, name:'Tout le chantier', whole:true, weight:2, position:0, percent:a.p_percent, set_at:now, set_by:uid, created_at:now, updated_at:now }); refreshProgress(p.id); g().floor = real(g().percent); g().kept_at = g().percent; }
+  else { const low = a.p_percent < s.percent; Object.assign(s, { percent:a.p_percent, set_at:a.p_at || now, set_by:uid }); db.todos.forEach(t => { if (t.pushed_step === s.id && !t.done) t.pushed_step = null; }); refreshProgress(p.id, low); }
+  return out({ step:id, percent:a.p_percent, was_at });
+}
 const offline = { data:null, error:{ message:'TypeError: Failed to fetch' } };
 const netFault = async (write, run, name) => { (window.__calls ||= []).push(name); await window.__before?.(name);
   const m = window.__net; if (m === 'tout' || (write && m === 'avant')) return offline;
@@ -127,6 +172,7 @@ class Q {
     const tbl = db[this.t] || (db[this.t]=[]);
     if (this.op === 'select' && (window.__ko || []).includes(this.t)) return offline;
     // Comme la vraie base : un compagnon ne change ni les taches, ni le materiel, ni les outils, ni le planning
+    if (this.op !== 'select' && ['project_steps','project_progress'].includes(this.t)) return { data:null, error:{ code:'42501', message:'permission denied for table ' + this.t } };   // tout passe par les fonctions
     if (this.op !== 'select' && ['todos','materials','tools','assignments'].includes(this.t) && !['admin','chef'].includes(ROLE)) { window.__refus = (window.__refus||0)+1;
       return ['insert','upsert'].includes(this.op) ? { data:null, error:{ code:'42501', message:'new row violates row-level security policy' } } : { data:[], error:null }; }
     const out = rows => ({ data: this.back ? (this.one ? rows[0] || null : rows.map(r => ({ ...r }))) : null, error:null });
@@ -181,7 +227,8 @@ function teamRewards() {
   const mon = -dow(0);
   const projects = db.projects.filter(x => ['planifie', 'en_cours', 'termine'].includes(x.status))
     .sort((a, b) => ['en_cours', 'planifie', 'termine'].indexOf(a.status) - ['en_cours', 'planifie', 'termine'].indexOf(b.status))
-    .map(x => ({ id:x.id, name:x.name, status:x.status, total: db.todos.filter(t => t.project_id === x.id).length, done: db.todos.filter(t => t.project_id === x.id && t.done).length }));
+    .map(x => ({ id:x.id, name:x.name, status:x.status, total: db.todos.filter(t => t.project_id === x.id).length, done: db.todos.filter(t => t.project_id === x.id && t.done).length,
+      ...(({ percent = null, floor = null } = {}) => ({ percent, floor }))(db.project_progress.find(g => g.project_id === x.id)) }));
   const counts = { photos: db.project_notes.filter(x => x.photo_path).length, journal_days: noteDays.size, todos_done: db.todos.filter(t => t.done).length,
     todos_late: db.todos.filter(t => !t.done && t.due_date && t.due_date < today).length, delivered: db.projects.filter(x => ['termine', 'archive'].includes(x.status)).length,
     tools: db.tools.length, tools_ko: db.tools.filter(t => t.status !== 'ok').length, members: db.profiles.filter(x => x.company_id === C).length };
@@ -245,9 +292,10 @@ export function createClient(){
     functions: { invoke: async () => ({ data: { sent: reminders.devices.length ? 1 : 0, removed: 0, failed: 0, devices: reminders.devices.length }, error: null }) },
     storage: { from: () => ({ createSignedUrls: async paths => ({ data: paths.map(path => ({ path, signedUrl: PHOTO })), error:null }),
       upload: async () => ({ data:{}, error:null }), remove: async () => ({ data:[], error:null }) }) },
-    rpc: (fn, a) => netFault(fn === 'set_todo_done', () => rpc(fn, a), 'rpc:' + fn),
+    rpc: (fn, a) => netFault(['set_todo_done', 'set_progress', 'add_steps', 'set_step_weight', 'drop_steps'].includes(fn), () => rpc(fn, a), 'rpc:' + fn),
   };
   async function rpc(fn, a) {
+      if (['add_steps', 'set_progress', 'set_step_weight', 'drop_steps'].includes(fn)) return progressRpc(fn, a);
       if (fn === 'log_visit') return { data:null, error:null };
       if (fn === 'team_rewards') return ROLE === 'super' ? { data:null, error:{ message:'Accès refusé' } } : { data: teamRewards(), error:null };
       if (fn === 'my_reminders') return { data: myReminders(a.p_endpoint), error:null };
@@ -297,6 +345,7 @@ export function createClient(){
         members: db.profiles.filter(p => p.company_id === C).map(p => ({ ...p, phone: p.id === 'u-admin' ? '06 12 34 56 78' : null, last_seen_at: ts(0, 8), last_sign_in_at: ts(0, 7) })),
         projects: db.projects, counts:{ todos_open:7, todos_done:1, materials:7, tools:6, messages:3, notes:3, invitations:0 } }, error:null };
       if (fn === 'admin_overview') return { data: adminOverview(), error:null };
-      if (fn === 'approve_company') { const c = extraCompanies.find(c => c.id === a.p_company_id); c.status = 'active'; log('Entreprise approuvée', c.name); return { data:null, error:null }; } if (fn==='set_todo_done') { const t=db.todos.find(x=>x.id===a.p_todo_id); t.done=a.p_done; t.done_by=a.p_done?uid:null; t.done_at=a.p_done?new Date().toISOString():null; } return { data:null, error:null }; }
+      if (fn === 'approve_company') { const c = extraCompanies.find(c => c.id === a.p_company_id); c.status = 'active'; log('Entreprise approuvée', c.name); return { data:null, error:null }; } if (fn==='set_todo_done') { const t=db.todos.find(x=>x.id===a.p_todo_id); if (t.done && a.p_done) return { data:null, error:null }; tick(t, a.p_done); t.done=a.p_done; t.done_by=a.p_done?uid:null; t.done_at=a.p_done?new Date().toISOString():null; } return { data:null, error:null }; }
 }
+window.__progress = refreshProgress;
 window.__seed?.(db, { day, ts });   // les tests preparent leurs donnees ici

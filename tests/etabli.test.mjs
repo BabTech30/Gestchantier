@@ -113,3 +113,20 @@ test('mis de côté : article par article, et seules les choses cachées sont co
 test("l'année seulement quand elle évite une confusion", () => {
   assert.equal(E.dayMonth('2026-03-08', day), '8 mars 2026'); assert.equal(E.dayMonth('2026-12-28', '2027-01-04'), '28 décembre'); assert.equal(E.dayMonth('2027-03-08', day), '8 mars');
 });
+test('avancement par travaux', () => {
+  assert.deepEqual([0, 1, 33, 67.5, 97.6, 99, 100].map(E.shownPercent), [0, 5, 35, 70, 95, 95, 100]);
+  assert.deepEqual([[67, 1], [67, -1], [70, 1], [70, -1], [100, 1], [0, -1], [66.667, 1]].map(([v, d]) => E.stepBy(v, d)), [70, 60, 80, 60, 100, 0, 70]);
+  assert.equal(E.percentWords(0), 'pas commencé'); assert.equal(E.percentWords(100), 'fini'); assert.equal(E.percentWords(43), 'environ\u00a045\u00a0%');
+  // la base décide : l'étage gardé peut dépasser le pourcentage
+  const kept = E.progress({ done: 1, total: 2 }, null, { percent: 24, floor: 3 }); assert.equal(kept.floor, 3); assert.equal(kept.part, 0);
+  const on = E.progress({ done: 1, total: 6 }, null, { percent: '45.000', floor: 2 }); assert.equal(Math.round(on.part * 10), 7); assert.equal(E.goal(on), 'Étage 3 en cours. Encore 5 tâches notées.');
+  assert.match(E.goal({ ...on, ready: 'Peinture' }), /^Tout est coché en Peinture/); assert.match(E.goal({ ...on, percent: 100 }), /^Les travaux sont finis\. Il reste \d+ tâches? notée/); assert.match(E.goal({ ...on, percent: 100, done: on.total }), /^Tout est fini/);
+  const list = E.stepList([{ id: 'b', position: 2, percent: 90 }, { id: 'a', position: 1, percent: '60.000' }], [{ step_id: 'b', done: true }, { step_id: 'a', done: false }, { step_id: null, done: false }]);
+  assert.deepEqual(list.map(x => [x.id, x.left, x.ready]), [['a', 1, false], ['b', 0, true]]);
+  assert.deepEqual(list.map(E.stepWords), ['environ\u00a060\u00a0% · 1\u00a0tâche à faire', 'tout est coché, à confirmer']);
+});
+test('travaux proposés par métier', () => {
+  for (const t of ['Plaquiste', 'Plombier', 'Électricien', 'Maçon', 'Menuisier', 'Couvreur', 'Carreleur', 'Peintre', 'Chauffagiste']) { const c = E.stepChoices(t); assert.ok(c.trade.length >= 5, t); assert.equal(new Set([...c.trade, ...c.all].map(x => x[0])).size, c.trade.length + c.all.length, t); }
+  assert.equal(E.stepChoices('Autre').trade.length, 0); assert.equal(E.stepChoices(null).all.length, 8); assert.equal(E.stepChoices('plâtrerie peinture').trade[3][0], 'Plaques'); assert.equal(E.stepChoices('Chauffagiste plombier').trade[1][0], 'Tuyaux');
+  const left = E.stepChoices('Peintre', ['peinture ', 'Sols']); assert.ok(!left.trade.some(x => x[0] === 'Peinture') && !left.all.some(x => ['Peinture', 'Sols'].includes(x[0])));
+});
