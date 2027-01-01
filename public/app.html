@@ -78,12 +78,16 @@
         <form data-form="login" class="space-y-3">
           <div>
             <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Email</label>
-            <input name="email" type="email" required class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2.5 focus:outline-none focus:border-brand-500">
+            <input name="email" type="email" required autocomplete="username" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2.5 focus:outline-none focus:border-brand-500">
           </div>
           <div>
             <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Mot de passe</label>
-            <input name="password" type="password" required class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2.5 focus:outline-none focus:border-brand-500">
+            <input name="password" type="password" required autocomplete="current-password" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2.5 focus:outline-none focus:border-brand-500">
           </div>
+          <label class="flex items-center gap-2 text-sm text-slate-300 select-none">
+            <input type="checkbox" name="remember" checked class="rounded bg-ink-900 border-ink-700 text-brand-500">
+            Retenir mon adresse e-mail sur cet appareil
+          </label>
           <button type="submit" class="w-full bg-brand-500 hover:bg-brand-400 text-onbrand font-bold py-2.5 rounded-lg transition">Se connecter</button>
           <button type="button" data-action="forgot" class="block mx-auto text-xs text-slate-400 hover:text-slate-200 underline">Mot de passe oublié ?</button>
         </form>
@@ -101,7 +105,7 @@
           </div>
           <div>
             <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Email</label>
-            <input name="email" type="email" required class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2.5 focus:outline-none focus:border-brand-500">
+            <input name="email" type="email" required autocomplete="username" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2.5 focus:outline-none focus:border-brand-500">
           </div>
           <div>
             <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Mot de passe</label>
@@ -240,6 +244,10 @@
         <button data-page="messages" data-role="admin,chef,ouvrier" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-left transition">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
           Messages
+        </button>
+        <button data-page="contractors" data-role="admin,chef" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-left transition">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+          Intervenants
         </button>
         <button data-page="team" data-role="admin,chef" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-left transition">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
@@ -519,105 +527,91 @@
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>
       </div>
-      <form data-form="project" class="space-y-4">
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div class="md:col-span-2">
+      <form data-form="project" class="space-y-3">
+        <div class="grid grid-cols-2 gap-x-3 gap-y-3">
+          <div class="col-span-2">
             <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Nom du chantier *</label>
-            <input name="name" required class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
+            <input name="name" required maxlength="160" placeholder="Ex : Salle de bain Martin" class="w-full min-w-0 bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
           </div>
-          <div>
-            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Référence</label>
-            <input name="reference" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
+          <div class="min-w-0">
+            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Client</label>
+            <input name="client_name" autocomplete="off" class="w-full min-w-0 bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
           </div>
-          <div>
-            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Statut</label>
-            <select name="status" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
-              <option value="devis">Devis</option>
-              <option value="planifie">Planifié</option>
-              <option value="en_cours">En cours</option>
-              <option value="termine">Terminé</option>
-              <option value="archive">Archivé</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Priorité</label>
-            <select name="priority" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
-              <option value="basse">Basse</option>
-              <option value="normale" selected>Normale</option>
-              <option value="haute">Haute</option>
-              <option value="urgente">Urgente</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Corps de métier</label>
-            <input name="trade" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
-          </div>
-          <div class="md:col-span-2 mt-2 pt-4 border-t border-ink-700/50">
-            <h3 class="text-xs uppercase tracking-wider text-slate-500 mb-3">Client</h3>
-          </div>
-          <div>
-            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Nom du client</label>
-            <input name="client_name" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
-          </div>
-          <div>
+          <div class="min-w-0">
             <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Téléphone</label>
-            <input name="client_phone" type="tel" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
+            <input name="client_phone" type="tel" inputmode="tel" autocomplete="off" class="w-full min-w-0 bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
           </div>
-          <div class="md:col-span-2">
-            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Email client</label>
-            <input name="client_email" type="email" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
+          <div class="col-span-2">
+            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Adresse du chantier</label>
+            <input name="address" autocomplete="off" placeholder="N° et rue" class="w-full min-w-0 bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
           </div>
-          <div class="md:col-span-2">
-            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Adresse</label>
-            <input name="address" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
-          </div>
-          <div>
+          <div class="min-w-0">
             <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Code postal</label>
-            <input name="zip_code" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
+            <input name="zip_code" inputmode="numeric" autocomplete="off" class="w-full min-w-0 bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
           </div>
-          <div>
+          <div class="min-w-0">
             <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Ville</label>
-            <input name="city" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
+            <input name="city" autocomplete="off" class="w-full min-w-0 bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
           </div>
-
-          <div class="md:col-span-2 mt-2 pt-4 border-t border-ink-700/50">
-            <h3 class="text-xs uppercase tracking-wider text-slate-500 mb-3">Planning</h3>
+          <div class="min-w-0">
+            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Début</label>
+            <input name="start_date" type="date" class="w-full min-w-0 bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
           </div>
-          <div>
-            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Date début</label>
-            <input name="start_date" type="date" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
+          <div class="min-w-0">
+            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Fin prévue</label>
+            <input name="end_date" type="date" class="w-full min-w-0 bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
           </div>
-          <div>
-            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Date fin</label>
-            <input name="end_date" type="date" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
+          <div class="col-span-2">
+            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Statut</label>
+            <select name="status" class="w-full min-w-0 bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500"><option value="devis">Devis</option><option value="planifie">Planifié</option><option value="en_cours">En cours</option><option value="termine">Terminé</option><option value="archive">Archivé</option></select>
           </div>
-          <div class="md:col-span-2">
+        </div>
+        <p data-bind="quick-hint" class="text-xs text-slate-500">Seul le nom est obligatoire. Avec les dates, le chantier se place tout seul au planning.</p>
+        <details data-more class="rounded-xl border border-ink-700/60">
+          <summary class="cursor-pointer select-none px-4 py-3 text-sm font-semibold">Plus d'infos <span class="font-normal text-slate-500">· budget, notes… (facultatif)</span></summary>
+          <div class="grid grid-cols-2 gap-x-3 gap-y-4 px-4 pb-4 pt-1">
+          <div class="min-w-0">
+            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Priorité</label>
+            <select name="priority" class="w-full min-w-0 bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500"><option value="basse">Basse</option><option value="normale" selected>Normale</option><option value="haute">Haute</option><option value="urgente">Urgente</option></select>
+          </div>
+          <div class="min-w-0">
+            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Référence</label>
+            <input name="reference" autocomplete="off" class="w-full min-w-0 bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
+          </div>
+          <div class="col-span-2 sm:col-span-1">
+            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Corps de métier</label>
+            <input name="trade" autocomplete="off" class="w-full min-w-0 bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
+          </div>
+          <div class="col-span-2 sm:col-span-1">
+            <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Email du client</label>
+            <input name="client_email" type="email" autocomplete="off" class="w-full min-w-0 bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
+          </div>
+          <div class="col-span-2">
             <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Heures estimées</label>
-            <input name="estimated_hours" type="number" step="0.5" min="0" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
+            <input name="estimated_hours" type="number" step="0.5" min="0" inputmode="decimal" class="w-full min-w-0 bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
           </div>
-
-          <div data-finance class="md:col-span-2 mt-2 pt-4 border-t border-ink-700/50">
+          <div data-finance class="col-span-2 pt-4 border-t border-ink-700/50">
             <h3 class="text-xs uppercase tracking-wider text-slate-500 mb-3 flex items-center gap-2">
               Financier
               <span class="badge bg-slate-700 text-slate-300">CONFIDENTIEL</span>
             </h3>
-            <div class="grid grid-cols-2 gap-4">
-              <div>
+            <div class="grid grid-cols-2 gap-3">
+              <div class="min-w-0">
                 <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Budget HT (EUR)</label>
-                <input name="budget_ht" type="number" step="0.01" min="0" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
+                <input name="budget_ht" type="number" step="0.01" min="0" inputmode="decimal" class="w-full min-w-0 bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
               </div>
-              <div>
+              <div class="min-w-0">
                 <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Budget TTC (EUR)</label>
-                <input name="budget_ttc" type="number" step="0.01" min="0" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
+                <input name="budget_ttc" type="number" step="0.01" min="0" inputmode="decimal" class="w-full min-w-0 bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500">
               </div>
             </div>
           </div>
-
-          <div class="md:col-span-2">
+          <div class="col-span-2">
             <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Notes</label>
-            <textarea name="notes" rows="3" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500"></textarea>
+            <textarea name="notes" rows="3" class="w-full min-w-0 bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-500"></textarea>
           </div>
-        </div>
+          </div>
+        </details>
         <div class="flex items-center justify-end gap-3 pt-2">
           <button type="button" data-action="close" class="px-4 py-2 text-sm font-medium text-slate-400 hover:text-white">Annuler</button>
           <button type="submit" class="bg-brand-500 hover:bg-brand-400 text-onbrand font-bold px-5 py-2 rounded-lg text-sm transition">Enregistrer</button>

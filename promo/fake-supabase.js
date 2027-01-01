@@ -78,6 +78,14 @@ const adminLogRows = [
 ];
 const mfa = { factors: [] };
 db.projects_safe = db.projects;
+// Intervenants et sous-traitants (patron et chefs uniquement)
+db.contractors = [
+  { id:'ct-1', company_id:C, name:'Martin Électricité', kind:'sous_traitant', trade:'Électricien', contact_name:'Paul Martin', phone:'06 22 33 44 55', email:null, rate:380, rate_unit:'jour', notes:null, created_at:ts(-30) },
+  { id:'ct-2', company_id:C, name:'Atelier Lemoine', kind:'intervenant', trade:'Architecte', contact_name:null, phone:null, email:'contact@atelier-lemoine.example', rate:null, rate_unit:'forfait', notes:null, created_at:ts(-20) },
+];
+db.project_contractors = [
+  { id:'pc-1', company_id:C, project_id:'p-1', contractor_id:'ct-1', role:'Tableau et prises', price_ht:4200, status:'en_cours', start_date:null, end_date:null, notes:null, created_at:ts(-10) },
+];
 let n = 100;
 class Q {
   constructor(t){ this.t=t; this.op='select'; this.filters=[]; this.payload=null; this.one=false; }
@@ -94,6 +102,8 @@ class Q {
   then(res, rej){ return Promise.resolve(this.run()).then(res, rej); }
   run(){
     const tbl = db[this.t] || (db[this.t]=[]);
+    // Comme la vraie base : un compagnon ne lit ni le carnet d'intervenants ni les prix (et on note toute tentative)
+    if (['contractors','project_contractors'].includes(this.t) && !['admin','chef'].includes(ROLE)) { window.__refus = (window.__refus||0)+1; return { data: this.op==='select' ? [] : null, error: this.op==='select' ? null : { message:'refusé' } }; }
     const match = r => this.filters.every(f => f(r));
     const mk = p => ({ id:'x-'+(n++), created_at:new Date().toISOString(), author_id:uid, created_by:uid, ...p });
     if (this.op==='upsert') { const p=this.payload, old=tbl.find(r => r.user_id===p.user_id && r.day===p.day); if (old) Object.assign(old, p); else tbl.push(mk(p)); return { data:null, error:null }; }
@@ -161,7 +171,9 @@ function myReminders(endpoint) {
 }
 export function createClient(){
   return {
-    auth: { getSession: async () => ({ data:{ session:{ user:{ id:uid } } }, error:null }), onAuthStateChange(){}, signOut: async () => ({}), refreshSession: async () => ({}),
+    auth: { getSession: async () => ({ data:{ session: localStorage.getItem('fake.out') === '1' ? null : { user:{ id:uid } } }, error:null }), onAuthStateChange(){},
+      signOut: async () => { localStorage.setItem('fake.out', '1'); return {}; },
+      signInWithPassword: async c => { window.__login = c.email; localStorage.removeItem('fake.out'); return { data:{}, error:null }; }, refreshSession: async () => ({}),
       mfa: { getAuthenticatorAssuranceLevel: async () => ({ data:{ currentLevel:'aal1', nextLevel:'aal1' }, error:null }),
         listFactors: async () => ({ data:{ all:mfa.factors, totp:mfa.factors.filter(f => f.status==='verified') }, error:null }),
         enroll: async () => { const f={ id:'f-'+(n++), status:'unverified' }; mfa.factors.push(f); return { data:{ id:f.id, totp:{ qr_code:PHOTO, secret:'JBSWY3DPEHPK3PXP', uri:'otpauth://totp/GestChantier?secret=JBSWY3DPEHPK3PXP' } }, error:null }; },

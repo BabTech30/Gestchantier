@@ -215,6 +215,11 @@ function showAuth() {
   tabs.forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
   setTab(localStorage.getItem(TAB_KEY) || 'login');
 
+  // Adresse e-mail retenue sur cet appareil. Le mot de passe, lui, n'est jamais garde par l'appli :
+  // c'est le telephone ou le navigateur qui propose de l'enregistrer (trousseau, Face ID...).
+  const savedEmail = lsGet('gc.email');
+  if (savedEmail) formLogin.elements.email.value = savedEmail;
+
   formLogin.addEventListener('submit', async e => {
     e.preventDefault();
     const f = new FormData(e.target);
@@ -226,6 +231,7 @@ function showAuth() {
     });
     btn.disabled = false; btn.textContent = 'Se connecter';
     if (error) { notify(authError(error), 'error'); return; }
+    lsSet('gc.email', f.get('remember') ? f.get('email').trim() : null);
     await boot();
     if (data && data.weakPassword) notify('Ton mot de passe ne respecte plus les règles de sécurité. Change-le dans « Mon compte ».', 'info');
   });
@@ -384,6 +390,7 @@ const MORE_ICONS = {
   tools:     '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
   messages:  '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   team:      '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+  contractors: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>',
   rewards:   '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>',
   bell:      '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
   account:   '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
@@ -613,6 +620,8 @@ function showPending(title, message) {
 // ============================================================
 function showApp() {
   const node = tpl('tpl-app');
+  // Demande au navigateur de ne pas effacer la session quand il fait de la place
+  try { navigator.storage?.persist?.().catch(() => {}); } catch (e) {}
   bind(node, 'company-name', state.company?.name || (state.profile.role === 'super_admin' ? 'Super-admin' : ''));
   bind(node, 'full-name',    `${state.profile.first_name || ''} ${state.profile.last_name || ''}`.trim() || state.profile.email);
   bind(node, 'role-label',   ROLE_LABELS[state.profile.role] || '-');
@@ -683,14 +692,14 @@ const PRIO_COLORS = {
 // NAVIGATION
 // ============================================================
 const PAGE_TITLES = { dashboard:'Tableau de bord', projects:'Chantiers', planning:'Planning', todos:'À prévoir', materials:'Matériel', tools:'Outillage',
-                      messages:'Messages', team:'Équipe', rewards:'Trophées', companies:'Entreprises', users:'Utilisateurs', notices:'Annonces', log:'Journal' };
+                      messages:'Messages', contractors:'Intervenants', team:'Équipe', rewards:'Trophées', companies:'Entreprises', users:'Utilisateurs', notices:'Annonces', log:'Journal' };
 // Pages rangees dans « Plus » sur telephone
-const MORE_PAGES = ['todos', 'materials', 'tools', 'messages', 'team', 'rewards'];
+const MORE_PAGES = ['todos', 'materials', 'tools', 'messages', 'contractors', 'team', 'rewards'];
 const ADMIN_PAGES = ['dashboard', 'companies', 'users', 'notices', 'log'];
 // Chaque role a son propre menu : le super-admin ne voit pas les ecrans d'artisan, et inversement
 function pagesFor(role) {
   if (role === 'super_admin') return ADMIN_PAGES;
-  return ['dashboard', 'projects', 'planning', 'todos', 'materials', 'tools', 'messages', ...(role === 'ouvrier' ? [] : ['team']), 'rewards'];
+  return ['dashboard', 'projects', 'planning', 'todos', 'materials', 'tools', 'messages', ...(role === 'ouvrier' ? [] : ['contractors', 'team']), 'rewards'];
 }
 
 function navigate(page) {
@@ -1302,7 +1311,15 @@ async function loadProjects() {
 
 async function renderProjects(host, force) {
   const node = tpl('tpl-page-projects');
-  if (force || !state.projects.length) await loadProjects();
+  // Avec les chantiers : qui est au planning cette semaine, et (patron, chefs) les intervenants
+  const thisWeek = mondayOf(todayISO());
+  const [, , plan] = await Promise.all([
+    (force || !state.projects.length) ? loadProjects() : null,
+    loadMembers(force),
+    supa.from('assignments').select('project_id, user_id, day').gte('day', thisWeek).lte('day', addDays(thisWeek, 6)),
+    canManage() ? loadTable('project_contractors', force) : null,
+  ]);
+  const weekPlan = plan.data || [];
 
   // Hide create button for ouvrier
   $$('[data-role]', node).forEach(el => {
@@ -1330,6 +1347,12 @@ async function renderProjects(host, force) {
       if (!q) return true;
       return [p.name, p.client_name, p.city, p.address, p.reference].some(v => v && String(v).toLowerCase().includes(q));
     });
+    const lineCount = p => canManage() ? (cache.project_contractors || []).filter(l => l.project_id === p.id).length : 0;
+    const planLine = p => {
+      const who = [...new Set(weekPlan.filter(a => a.project_id === p.id).map(a => a.user_id))].map(memberName).filter(Boolean);
+      if (who.length) return `<div class="mt-2 text-xs text-slate-500">Au planning cette semaine : <span class="text-slate-300">${escapeHtml(who.join(', '))}</span></div>`;
+      return canManage() && p.status === 'en_cours' ? '<div class="mt-2 text-xs text-amber-400">Personne au planning cette semaine</div>' : '';
+    };
     list.innerHTML = '';
     empty.classList.toggle('hidden', filtered.length > 0);
     const showFinance = ['admin','chef','super_admin'].includes(state.profile.role);
@@ -1353,8 +1376,11 @@ async function renderProjects(host, force) {
           </div>
           <span class="badge ${PRIO_COLORS[p.priority]}">${escapeHtml(p.priority)}</span>
         </div>
+        ${planLine(p)}
         ${showFinance && p.budget_ht ? `<div class="mt-3 text-sm"><span class="text-slate-500">Budget HT :</span> <b class="text-brand-400">${fmtMoney(p.budget_ht)}</b></div>` : ''}
-        <div class="mt-3 flex justify-end">
+        <div class="mt-3 flex flex-wrap justify-end gap-2">
+          <button type="button" class="to-planning text-xs bg-ink-700 hover:bg-ink-600 text-slate-200 px-3 py-1.5 rounded-lg">Planning</button>
+          ${canManage() ? `<button type="button" class="contractors text-xs bg-ink-700 hover:bg-ink-600 text-slate-200 px-3 py-1.5 rounded-lg">Intervenants${lineCount(p) ? ` · ${lineCount(p)}` : ''}</button>` : ''}
           <button type="button" class="journal text-xs bg-ink-700 hover:bg-ink-600 text-slate-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15z"/><path d="M6.5 17A2.5 2.5 0 0 0 4 19.5 2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>
             Journal
@@ -1364,6 +1390,17 @@ async function renderProjects(host, force) {
       card.querySelector('.journal').addEventListener('click', e => {
         e.stopPropagation();
         openNotesModal(p);
+      });
+      card.querySelector('.to-planning').addEventListener('click', e => {
+        e.stopPropagation();
+        // Ouvre le planning sur la semaine ou le chantier commence (ou cette semaine s'il a deja commence)
+        const t = todayISO();
+        state.week = mondayOf(p.start_date && p.start_date > t ? p.start_date : t);
+        navigate('planning');
+      });
+      card.querySelector('.contractors')?.addEventListener('click', e => {
+        e.stopPropagation();
+        openProjectContractors(p);
       });
       if (canEdit) {
         card.addEventListener('click', () => openProjectModal(p));
@@ -1387,6 +1424,16 @@ function openProjectModal(p) {
   }
 
   const form = $('form[data-form="project"]', node);
+  // L'essentiel est toujours visible ; le reste s'ouvre seulement s'il y a deja quelque chose dedans
+  const more = $('[data-more]', node);
+  if (p) {
+    more.open = p.priority !== 'normale' || ['reference', 'trade', 'client_email', 'estimated_hours', 'budget_ht', 'budget_ttc', 'notes'].some(k => p[k] != null && p[k] !== '');
+    $('[data-bind="quick-hint"]', node)?.remove();
+  } else {
+    form.elements.status.value = 'en_cours';
+  }
+  let statusTouched = !!p;
+  form.elements.status.addEventListener('change', () => { statusTouched = true; });
   if (p) {
     Object.entries(p).forEach(([k, v]) => {
       const input = form.elements.namedItem(k);
@@ -1409,6 +1456,9 @@ function openProjectModal(p) {
     ['estimated_hours','budget_ht','budget_ttc'].forEach(k => {
       if (payload[k] != null) payload[k] = Number(payload[k]);
     });
+    if (payload.start_date && payload.end_date && payload.end_date < payload.start_date) { notify('La date de fin est avant la date de début.', 'error'); return; }
+    // Un chantier qui commence plus tard est « Planifié » tout seul, sauf si le statut a ete choisi a la main
+    if (!statusTouched && payload.start_date && payload.start_date > todayISO()) payload.status = 'planifie';
     payload.company_id = state.company?.id;
 
     const btn = form.querySelector('button[type=submit]');
@@ -1423,7 +1473,9 @@ function openProjectModal(p) {
     }
     btn.disabled = false; btn.textContent = 'Enregistrer';
     if (res.error) { notify(res.error.message, 'error'); return; }
-    notify(p ? 'Chantier mis à jour' : 'Chantier créé', 'success');
+    notify(p ? 'Chantier mis à jour' : (payload.start_date
+      ? `Chantier créé. Il est au planning à partir du ${fmtShort(payload.start_date)}.`
+      : 'Chantier créé. Ajoute ses dates pour le voir dans le planning.'), 'success');
     close();
     state.projects = [];
     renderPage(true);
@@ -1454,7 +1506,7 @@ function openProjectModal(p) {
 // ============================================================
 // MODULES METIER (Phase 7) : outillage, matériel, a prevoir, messages
 // ============================================================
-const cache = { tools:null, materials:null, todos:null, announcements:null, members:null };
+const cache = { tools:null, materials:null, todos:null, announcements:null, members:null, contractors:null, project_contractors:null };
 const moduleFilters = {};
 
 const canManage = () => ['admin','chef'].includes(state.profile?.role);
@@ -1481,6 +1533,8 @@ const TABLE_ORDER = {
   materials:     ['created_at', false],
   todos:         ['created_at', false],
   announcements: ['created_at', false],
+  contractors:   ['name', true],
+  project_contractors: ['created_at', true],
 };
 async function loadTable(table, force=false) {
   if (!force && cache[table]) return cache[table];
@@ -1673,6 +1727,7 @@ async function renderModule(host, mod, force) {
     (force || !state.projects.length) ? loadProjects() : null,
     loadMembers(force),
     loadTable(mod.table, force),
+    ...(mod.extra || []).map(t => loadTable(t, force)),
   ]);
   const f = moduleFilters[mod.key] ||= { ...mod.defaultFilters };
 
@@ -1712,6 +1767,131 @@ async function renderModule(host, mod, force) {
   }
   host.appendChild(node);
   draw();
+}
+
+// ---- Intervenants et sous-traitants (prix confidentiels : patron et chefs) ----
+const CONTRACTOR_KINDS = {
+  sous_traitant: ['Sous-traitant', 'bg-sky-900/60 text-sky-300'],
+  intervenant:   ['Intervenant',   'bg-slate-700 text-slate-200'],
+};
+const RATE_UNITS = { jour: 'par jour', heure: "de l'heure", forfait: 'au forfait', m2: 'le m²' };
+const LINE_STATUS = {
+  prevu:    ['Prévu',            'bg-slate-700 text-slate-200'],
+  en_cours: ['En cours',         'bg-amber-900/60 text-amber-300'],
+  termine:  ['Terminé, à payer', 'bg-sky-900/60 text-sky-300'],
+  paye:     ['Payé',             'bg-emerald-900/60 text-emerald-300'],
+};
+const fmtPrice = n => Number(n).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR', minimumFractionDigits: Number.isInteger(Number(n)) ? 0 : 2, maximumFractionDigits: 2 });
+const fmtRate = c => c.rate != null ? `${fmtPrice(c.rate)} HT ${RATE_UNITS[c.rate_unit] || ''}`.trim() : '';
+const sumHT = lines => lines.reduce((t, l) => t + (Number(l.price_ht) || 0), 0);
+
+// Intervenants d'un chantier : qui, pour faire quoi, a quel prix
+async function openProjectContractors(p) {
+  const el = openSheet('Intervenants', '<div class="spinner mx-auto my-8"></div>');
+  const body = $('[data-bind="body"]', el);
+  const ctl = 'w-full min-w-0 bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brand-500';
+  const fail = error => { notify(error.message, 'error'); return false; };
+  const changed = async () => { cache.project_contractors = null; await draw(); if (['projects', 'contractors'].includes(state.page)) renderPage(); };
+
+  async function draw() {
+    const [list, lines] = await Promise.all([loadTable('contractors'), loadTable('project_contractors')]);
+    if (!el.isConnected) return;
+    const mine = lines.filter(l => l.project_id === p.id);
+    const byId = id => list.find(c => c.id === id);
+    const total = sumHT(mine), paid = sumHT(mine.filter(l => l.status === 'paye'));
+    const share = p.budget_ht > 0 && total ? Math.round(total / p.budget_ht * 100) : null;
+    const box = (label, value, sub) => `<div class="bg-ink-900/50 rounded-lg px-3 py-2"><div class="text-[11px] uppercase tracking-wide text-slate-500">${label}</div><div class="font-bold">${value}</div>${sub ? `<div class="text-[11px] text-slate-500">${sub}</div>` : ''}</div>`;
+    body.innerHTML = `
+      <p class="text-sm text-slate-400 px-2 mb-3"><b class="text-slate-200">${escapeHtml(p.name)}</b> · les prix ne sont visibles que par le patron et les chefs.</p>
+      <div class="grid grid-cols-2 gap-2 px-2 mb-3">
+        ${box('Convenu HT', fmtMoney(total), share != null ? `${share} % du budget du chantier` : '')}
+        ${box('Reste à payer HT', fmtMoney(total - paid), paid ? `${fmtMoney(paid)} déjà payés` : '')}
+      </div>
+      <div class="space-y-2 px-2">${mine.length ? mine.map(l => { const c = byId(l.contractor_id) || {}; return `
+        <button type="button" data-line="${escapeHtml(l.id)}" class="w-full text-left bg-ink-900/40 hover:bg-ink-900/70 rounded-xl p-3 flex items-start justify-between gap-3 transition">
+          <span class="min-w-0 block"><span class="font-semibold truncate block">${escapeHtml(c.name || 'Intervenant')}</span><span class="text-xs text-slate-400 truncate block">${escapeHtml(l.role || c.trade || 'Rôle à préciser')}</span></span>
+          <span class="text-right shrink-0 block"><span class="font-bold block">${l.price_ht != null ? fmtPrice(l.price_ht) : '<span class="text-slate-500 font-normal text-sm">Prix à fixer</span>'}</span>${badge(LINE_STATUS[l.status] || LINE_STATUS.prevu)}</span>
+        </button>`; }).join('') : `<p class="text-sm text-slate-500 py-2">Personne pour l'instant sur ce chantier.</p>`}</div>
+      <form data-form="add" class="mt-4 mx-2 p-3 rounded-xl border border-ink-700/60 space-y-2">
+        <div class="text-sm font-semibold">Ajouter sur ce chantier</div>
+        <select name="contractor_id" aria-label="Intervenant" class="${ctl}">
+          ${list.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}${c.trade ? ' · ' + escapeHtml(c.trade) : ''}</option>`).join('')}
+          <option value="">+ Nouvel intervenant…</option>
+        </select>
+        <div data-bind="rate-hint" class="text-xs text-slate-500"></div>
+        <div data-new class="grid grid-cols-2 gap-2">
+          <input name="new_name" maxlength="120" placeholder="Nom ou société" aria-label="Nom ou société" class="${ctl} col-span-2">
+          <select name="new_kind" aria-label="Type" class="${ctl}">${Object.entries(CONTRACTOR_KINDS).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select>
+          <input name="new_phone" type="tel" inputmode="tel" maxlength="30" placeholder="Téléphone" aria-label="Téléphone" class="${ctl}">
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <input name="role" maxlength="120" placeholder="Rôle (ex : électricité)" aria-label="Rôle sur ce chantier" class="${ctl}">
+          <input name="price_ht" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Prix HT (€)" aria-label="Prix HT" class="${ctl}">
+        </div>
+        <button type="submit" class="w-full bg-brand-500 hover:bg-brand-400 text-onbrand font-bold py-2.5 rounded-lg text-sm transition">Ajouter</button>
+      </form>`;
+
+    const form = $('form[data-form="add"]', body), pick = form.elements.contractor_id;
+    const sync = () => {
+      const c = byId(pick.value);
+      $('[data-new]', form).classList.toggle('hidden', !!c);
+      $('[data-bind="rate-hint"]', form).textContent = c && fmtRate(c) ? `Son tarif habituel : ${fmtRate(c)}` : '';
+    };
+    pick.addEventListener('change', sync); sync();
+
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const btn = form.querySelector('button[type=submit]');
+      btn.disabled = true;
+      const stop = () => { btn.disabled = false; return false; };
+      const role = form.elements.role.value.trim() || null, price = form.elements.price_ht.value.trim();
+      let id = pick.value;
+      if (!id) {
+        const name = form.elements.new_name.value.trim();
+        if (!name) { notify("Indique le nom de l'intervenant.", 'error'); form.elements.new_name.focus(); return stop(); }
+        const ins = await supa.from('contractors').insert({ company_id: state.company.id, name, kind: form.elements.new_kind.value,
+          phone: form.elements.new_phone.value.trim() || null, trade: role }).select().single();
+        if (ins.error) { fail(ins.error); return stop(); }
+        id = ins.data.id; cache.contractors = null;
+      }
+      const { error } = await supa.from('project_contractors').insert({ company_id: state.company.id, project_id: p.id, contractor_id: id, role, price_ht: price === '' ? null : Number(price) });
+      if (error) { fail(error); return stop(); }
+      notify('Ajouté sur le chantier', 'success');
+      await changed();
+    });
+
+    $$('[data-line]', body).forEach(b => b.addEventListener('click', () => {
+      const l = mine.find(x => x.id === b.dataset.line), c = byId(l.contractor_id) || {};
+      openFormModal({
+        title: c.name || 'Intervenant', values: l,
+        fields: [
+          { name: 'role', label: 'Rôle sur ce chantier', span: 2, placeholder: c.trade || 'Ex : électricité' },
+          { name: 'price_ht', label: 'Prix convenu HT (€)', type: 'number', min: 0, step: '0.01' },
+          { name: 'status', label: 'Où on en est', type: 'select', options: Object.entries(LINE_STATUS).map(([k, v]) => [k, v[0]]) },
+          { name: 'start_date', label: 'Début', type: 'date' },
+          { name: 'end_date', label: 'Fin', type: 'date' },
+          { name: 'notes', label: 'Notes', type: 'textarea', span: 2, rows: 2, placeholder: 'Devis reçu, acompte versé...' },
+        ],
+        onSubmit: async payload => {
+          if (payload.start_date && payload.end_date && payload.end_date < payload.start_date) { notify('La date de fin est avant la date de début.', 'error'); return false; }
+          const { error } = await supa.from('project_contractors').update(payload).eq('id', l.id);
+          if (error) return fail(error);
+          notify('Modifications enregistrées', 'success');
+          await changed();
+          return true;
+        },
+        onDelete: async () => {
+          if (!confirm(`Retirer « ${c.name || 'cet intervenant'} » de ce chantier ? Il reste dans ton carnet.`)) return false;
+          const { error } = await supa.from('project_contractors').delete().eq('id', l.id);
+          if (error) return fail(error);
+          notify('Retiré du chantier', 'success');
+          await changed();
+          return true;
+        },
+      });
+    }));
+  }
+  await draw();
 }
 
 const MODULES = {
@@ -1842,6 +2022,80 @@ const MODULES = {
         ],
         onSubmit: p => saveRow('materials', p, row),
         onDelete: row && (() => deleteRow('materials', row, row.name)),
+      });
+    },
+  },
+
+  // ---------------- INTERVENANTS ----------------
+  contractors: {
+    key: 'contractors', table: 'contractors', extra: ['project_contractors'], newLabel: 'Nouvel intervenant',
+    empty: "Aucun intervenant pour l'instant. Ajoute tes sous-traitants et intervenants (électricien, plaquiste, architecte…) avec leur tarif, puis rattache-les à tes chantiers.",
+    defaultFilters: { q: '', kind: '' },
+    filters: [
+      { key: 'q', type: 'search', placeholder: 'Rechercher un intervenant...' },
+      { key: 'kind', type: 'select', options: [['', 'Tous'], ...Object.entries(CONTRACTOR_KINDS).map(([k, v]) => [k, v[0] + 's'])] },
+    ],
+    match: (r, f) => (!f.kind || r.kind === f.kind) && textMatch(f.q, [r.name, r.trade, r.contact_name, r.notes]),
+    summary: rows => {
+      const lines = cache.project_contractors || [], due = lines.filter(l => l.status !== 'paye');
+      return chip('Intervenants', rows.length) + chip('Convenu HT', fmtMoney(sumHT(lines)))
+        + chip('Reste à payer HT', fmtMoney(sumHT(due)), sumHT(due) ? LINE_STATUS.en_cours[1] : undefined);
+    },
+    render(listEl, rows) {
+      const lines = cache.project_contractors || [];
+      const grid = document.createElement('div');
+      grid.className = 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4';
+      rows.forEach(c => {
+        const mine = lines.filter(l => l.contractor_id === c.id);
+        const sites = [...new Set(mine.map(l => projectName(l.project_id)).filter(Boolean))];
+        const tel = (c.phone || '').replace(/[^0-9+]/g, '');
+        const card = document.createElement('div');
+        card.className = 'glass rounded-2xl p-5 transition cursor-pointer hover:border-brand-500/40';
+        card.innerHTML = `
+          <div class="flex items-start justify-between gap-3 mb-2">
+            <div class="min-w-0">
+              <div class="font-bold truncate">${escapeHtml(c.name)}</div>
+              <div class="text-xs text-slate-500 truncate">${escapeHtml([c.trade, c.contact_name].filter(Boolean).join(' · ') || 'Métier à préciser')}</div>
+            </div>
+            ${badge(CONTRACTOR_KINDS[c.kind] || CONTRACTOR_KINDS.intervenant)}
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm pt-3 border-t border-ink-700/50">
+            ${tel ? `<a href="tel:${tel}" data-stop class="text-brand-400 font-medium underline">${escapeHtml(c.phone)}</a>` : '<span class="text-slate-600">Pas de téléphone</span>'}
+            ${fmtRate(c) ? `<span class="text-slate-300">${escapeHtml(fmtRate(c))}</span>` : '<span class="text-slate-600">Tarif à préciser</span>'}
+          </div>
+          <div class="text-xs text-slate-500 mt-2 line-clamp-2">${sites.length
+            ? `${escapeHtml(sites.join(', '))} · <b class="text-slate-300">${fmtMoney(sumHT(mine))} HT</b> convenus` : 'Pas encore sur un chantier'}</div>`;
+        card.addEventListener('click', e => { if (!e.target.closest('[data-stop]')) MODULES.contractors.edit(c); });
+        grid.appendChild(card);
+      });
+      listEl.appendChild(grid);
+    },
+    edit(row) {
+      openFormModal({
+        title: row ? "Modifier l'intervenant" : 'Nouvel intervenant',
+        values: row || {},
+        fields: [
+          { name: 'name', label: 'Nom ou société', required: true, span: 2, placeholder: 'Ex : Martin Électricité' },
+          { name: 'kind', label: 'Type', type: 'select', options: Object.entries(CONTRACTOR_KINDS).map(([k, v]) => [k, v[0]]) },
+          { name: 'trade', label: 'Métier / rôle', placeholder: 'Ex : Électricien' },
+          { name: 'contact_name', label: 'Personne à contacter' },
+          { name: 'phone', label: 'Téléphone', type: 'tel' },
+          { name: 'email', label: 'Email', type: 'email', span: 2 },
+          { name: 'rate', label: 'Tarif habituel HT (€)', type: 'number', min: 0, step: '0.01' },
+          { name: 'rate_unit', label: 'Tarif compté', type: 'select', options: Object.entries(RATE_UNITS).map(([k, v]) => [k, v[0].toUpperCase() + v.slice(1)]) },
+          { name: 'notes', label: 'Notes', type: 'textarea', span: 2, rows: 2, placeholder: 'Assurance décennale, SIRET, délais habituels...' },
+        ],
+        onSubmit: p => saveRow('contractors', p, row),
+        onDelete: row && (async () => {
+          const n = (cache.project_contractors || []).filter(l => l.contractor_id === row.id).length;
+          if (!confirm(`Supprimer « ${row.name} » ?${n ? ` Il sera aussi retiré de ${n} chantier${n > 1 ? 's' : ''}, avec les prix notés.` : ''} Cette action est irréversible.`)) return false;
+          const { error } = await supa.from('contractors').delete().eq('id', row.id);
+          if (error) { notify(error.message, 'error'); return false; }
+          notify('Supprimé', 'success');
+          cache.contractors = cache.project_contractors = null;
+          renderPage();
+          return true;
+        }),
       });
     },
   },
@@ -2060,6 +2314,13 @@ async function openQuickPhoto(file) {
 // ============================================================
 // PLANNING (qui est sur quel chantier, semaine par semaine)
 // ============================================================
+// Le planning suit les dates des chantiers : un chantier est « prevu » un jour donne d'apres son debut et sa fin
+const inDates = (p, d) => (!p.start_date || d >= p.start_date) && (!p.end_date || d <= p.end_date);
+const hasDates = p => !!(p.start_date || p.end_date);
+const fmtShort = iso => dateOf(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+const projectRange = p => p.start_date ? `${fmtShort(p.start_date)}${p.end_date ? ' → ' + fmtShort(p.end_date) : ''}`
+  : (p.end_date ? `jusqu'au ${fmtShort(p.end_date)}` : 'Dates non définies');
+
 async function renderPlanning(host, force) {
   state.week = state.week || mondayOf(todayISO());
   const week = state.week, days = [...Array(7).keys()].map(i => addDays(week, i)), today = todayISO();
@@ -2073,14 +2334,58 @@ async function renderPlanning(host, force) {
   const rows = res.data || [], me = state.profile.id, manage = canManage();
   const at = (u, d) => rows.find(a => a.user_id === u && a.day === d);
   const open = state.projects.filter(p => !['termine', 'archive'].includes(p.status));
+  // Chantiers de la semaine : ceux dont les dates tombent dans la semaine, plus ceux ou quelqu'un est deja affecte
+  const planned = p => ['planifie', 'en_cours'].includes(p.status) && (hasDates(p) ? days.some(d => inDates(p, d)) : p.status === 'en_cours');
+  const weekProjects = () => state.projects.filter(p => planned(p) || rows.some(a => a.project_id === p.id))
+    .sort((a, b) => (a.start_date || '9').localeCompare(b.start_date || '9') || a.name.localeCompare(b.name));
+  const weekHtml = () => {
+    const list = weekProjects();
+    if (!list.length) return `<p class="text-sm text-slate-500 mt-3">Aucun chantier prévu cette semaine.${manage ? " Un chantier apparaît ici dès que ses dates tombent dans la semaine, ou dès que tu y mets quelqu'un." : ''}</p>`;
+    const head = `<div class="grid grid-cols-7 gap-1 mt-3 text-center text-[10px] uppercase tracking-wide text-slate-500">${days.map(d =>
+      `<div class="${d === today ? 'text-brand-400 font-bold' : ''}">${dateOf(d).toLocaleDateString('fr-FR', { weekday: 'narrow' })} ${dateOf(d).getDate()}</div>`).join('')}</div>`;
+    return head + list.map(p => {
+      const mine = rows.filter(a => a.project_id === p.id);
+      const names = [...new Set(mine.map(a => a.user_id))].map(memberName).filter(Boolean);
+      const workDays = days.slice(0, 5).filter(d => planned(p) && inDates(p, d));
+      const gaps = workDays.filter(d => !mine.some(a => a.day === d)).length;
+      const off = hasDates(p) && mine.some(a => !inDates(p, a.day));
+      const cells = days.map((d, i) => {
+        const here = mine.filter(a => a.day === d), on = planned(p) && inDates(p, d);
+        const cls = here.length ? `bg-brand-500 text-onbrand font-bold${hasDates(p) && !inDates(p, d) ? ' ring-2 ring-rose-400' : ''}`
+          : on ? (i < 5 ? 'bg-brand-500/20 text-brand-400' : 'bg-brand-500/10 text-slate-500') : 'bg-ink-900/40 text-slate-600';
+        const tip = `${fmtDay(d)} : ${here.length ? here.map(a => memberName(a.user_id)).join(', ') : on ? 'chantier prévu, personne affecté' : 'hors des dates du chantier'}`;
+        return `<div class="h-8 rounded-md flex items-center justify-center text-xs ${cls}" title="${escapeHtml(tip)}">${here.length || ''}</div>`;
+      }).join('');
+      const who = names.length
+        ? `<span class="text-slate-300">${escapeHtml(names.join(', '))}</span>${manage && gaps ? ` <span class="text-amber-400">· ${gaps} jour${gaps > 1 ? 's' : ''} sans personne</span>` : ''}`
+        : workDays.length ? `<span class="${manage ? 'text-amber-400' : 'text-slate-500'}">Personne n'est encore affecté cette semaine</span>`
+        : '<span class="text-slate-500">Pas de jour ouvré cette semaine</span>';
+      const small = 'text-xs font-medium px-3 py-1.5 rounded-lg transition';
+      return `<div class="pt-3 mt-3 border-t border-ink-700/50" data-week-project="${escapeHtml(p.id)}">
+        <div class="font-semibold truncate">${escapeHtml(p.name)}</div>
+        <div class="flex items-center justify-between gap-3 mb-2">
+          <div class="min-w-0 text-xs text-slate-500">${escapeHtml(projectRange(p))} · ${STATUS_LABELS[p.status] || ''}</div>
+          ${manage ? `<div class="flex gap-2 shrink-0">
+            <button type="button" data-do="dates" data-id="${escapeHtml(p.id)}" class="${small} bg-ink-700 hover:bg-ink-600 text-slate-200">Dates</button>
+            <button type="button" data-do="assign" data-id="${escapeHtml(p.id)}" class="${small} bg-brand-500 hover:bg-brand-400 text-onbrand font-bold">Affecter</button>
+          </div>` : ''}
+        </div>
+        <div class="grid grid-cols-7 gap-1">${cells}</div>
+        <div class="text-xs mt-2">${who}${off ? ' <span class="text-rose-400">· affecté en dehors des dates</span>' : ''}</div>
+      </div>`;
+    }).join('');
+  };
   const people = [...members].sort((a, b) => (b.id === me) - (a.id === me) || memberName(a.id).localeCompare(memberName(b.id)));
   const dayHead = d => { const x = dateOf(d); return `<div class="${d === today ? 'text-brand-400' : ''}"><div class="uppercase text-[10px] tracking-wide">${x.toLocaleDateString('fr-FR', { weekday: 'short' })}</div><div class="text-sm font-bold">${x.getDate()}</div></div>`; };
   const cell = (m, d) => {
     const a = at(m.id, d), p = a && state.projects.find(x => x.id === a.project_id);
     if (!manage) return p ? `<span class="badge bg-emerald-900/60 text-emerald-300 max-w-[9rem] truncate">${escapeHtml(p.name)}</span>` : '<span class="text-slate-600">-</span>';
-    const opts = [...open, ...(p && !open.includes(p) ? [p] : [])];
-    return `<select data-user="${m.id}" data-day="${d}" aria-label="${escapeHtml(memberName(m.id))}, ${fmtDay(d)}" class="w-full min-w-[6.75rem] bg-ink-900 border ${p ? 'border-brand-500/50' : 'border-ink-700'} rounded-lg text-xs py-1.5 pl-2 pr-7 focus:outline-none focus:border-brand-500">
-      <option value="">-</option>${opts.map(o => `<option value="${o.id}" ${a?.project_id === o.id ? 'selected' : ''}>${escapeHtml(o.name)}</option>`).join('')}</select>`;
+    // Les chantiers prevus ce jour-la (d'apres leurs dates) sont proposes en premier
+    const opt = o => `<option value="${o.id}" ${a?.project_id === o.id ? 'selected' : ''}>${escapeHtml(o.name)}</option>`;
+    const due = open.filter(o => planned(o) && inDates(o, d)), rest = open.filter(o => !due.includes(o));
+    const off = !!p && hasDates(p) && !inDates(p, d);
+    return `<select data-user="${m.id}" data-day="${d}" aria-label="${escapeHtml(memberName(m.id))}, ${fmtDay(d)}" class="w-full min-w-[6.75rem] bg-ink-900 border ${off ? 'border-rose-400' : p ? 'border-brand-500/50' : 'border-ink-700'} rounded-lg text-xs py-1.5 pl-2 pr-7 focus:outline-none focus:border-brand-500"${off ? ' title="En dehors des dates du chantier"' : ''}>
+      <option value="">-</option>${due.length ? `<optgroup label="Prévus ce jour">${due.map(opt).join('')}</optgroup>` : ''}${rest.length ? `<optgroup label="${due.length ? 'Autres chantiers' : 'Chantiers'}">${rest.map(opt).join('')}</optgroup>` : ''}${p && !open.includes(p) ? opt(p) : ''}</select>`;
   };
   const navBtn = 'bg-ink-700 hover:bg-ink-600 text-sm font-medium px-3 py-2 rounded-lg transition';
   const wrap = document.createElement('div');
@@ -2105,6 +2410,11 @@ async function renderPlanning(host, force) {
         <div class="shrink-0">${mapLink(p)}</div>
       </div>`; }).join('')}</div></div>` : ''}
     <div class="glass rounded-2xl p-4 md:p-6">
+      <h2 class="text-lg font-semibold">Chantiers de la semaine</h2>
+      <p class="text-sm text-slate-400">D'après les dates de chaque chantier.${manage ? ' Le chiffre indique combien de personnes y sont affectées ce jour-là.' : ''}</p>
+      <div data-bind="week">${weekHtml()}</div>
+    </div>
+    <div class="glass rounded-2xl p-4 md:p-6">
       ${!manage ? '<h2 class="text-lg font-semibold mb-4">Toute l\'équipe</h2>' : ''}
       <div class="overflow-x-auto"><table class="w-full text-sm">
         <thead class="text-slate-500"><tr><th class="text-left font-medium px-2 py-2 sticky left-0 bg-ink-900 z-10">Équipe</th>${days.map(d => `<th class="px-2 py-2 font-medium text-center">${dayHead(d)}</th>`).join('')}</tr></thead>
@@ -2123,7 +2433,14 @@ async function renderPlanning(host, force) {
       ? await supa.from('assignments').upsert({ company_id: state.company.id, project_id: sel.value, user_id: user, day }, { onConflict: 'user_id,day' })
       : await supa.from('assignments').delete().eq('user_id', user).eq('day', day);
     if (error) { notify(error.message, 'error'); renderPage(); return; }
-    sel.classList.toggle('border-brand-500/50', !!sel.value); sel.classList.toggle('border-ink-700', !sel.value);
+    // La carte « Chantiers de la semaine » suit tout de suite
+    const i = rows.findIndex(a => a.user_id === user && a.day === day);
+    if (i >= 0) rows.splice(i, 1);
+    if (sel.value) rows.push({ company_id: state.company.id, project_id: sel.value, user_id: user, day });
+    const np = state.projects.find(x => x.id === sel.value), off = !!np && hasDates(np) && !inDates(np, day);
+    sel.classList.toggle('border-rose-400', off); sel.classList.toggle('border-brand-500/50', !!np && !off); sel.classList.toggle('border-ink-700', !np);
+    sel.title = off ? 'En dehors des dates du chantier' : '';
+    $('[data-bind="week"]', wrap).innerHTML = weekHtml();
   });
   wrap.addEventListener('click', async e => {
     const b = e.target.closest('[data-do]'); if (!b) return;
@@ -2131,6 +2448,11 @@ async function renderPlanning(host, force) {
     if (b.dataset.do === 'prev') return go(addDays(week, -7));
     if (b.dataset.do === 'next') return go(addDays(week, 7));
     if (b.dataset.do === 'now')  return go(mondayOf(todayISO()));
+    if (b.dataset.do === 'dates' || b.dataset.do === 'assign') {
+      const p = state.projects.find(x => x.id === b.dataset.id);
+      if (p) (b.dataset.do === 'dates' ? openProjectModal : openAssign)(p);
+      return;
+    }
     if (b.dataset.do === 'copy') {
       b.disabled = true;
       const { data: prev, error } = await supa.from('assignments').select('*').gte('day', addDays(week, -7)).lte('day', addDays(week, -1));
@@ -2144,6 +2466,42 @@ async function renderPlanning(host, force) {
       renderPage();
     }
   });
+  // Mettre d'un coup plusieurs personnes sur un chantier, pour ses jours ouvres de la semaine
+  function openAssign(p) {
+    const target = days.slice(0, 5).filter(d => inDates(p, d));
+    if (!target.length) { notify(`« ${p.name} » n'a pas de jour ouvré cette semaine (${projectRange(p)}). Change de semaine ou modifie ses dates.`, 'info'); return; }
+    const label = target.length === 1 ? `le ${fmtDay(target[0])}` : `du ${fmtDay(target[0])} au ${fmtDay(target[target.length - 1])}`;
+    const el = openSheet('Qui y va cette semaine ?', `
+      <p class="text-sm text-slate-400 px-2 mb-2"><b class="text-slate-200">${escapeHtml(p.name)}</b> · ${label}. Les jours déjà pris par un autre chantier ne sont pas touchés.</p>
+      <div>${people.map(m => {
+        const here = rows.filter(a => a.user_id === m.id && a.project_id === p.id).length;
+        const busy = target.filter(d => { const a = at(m.id, d); return a && a.project_id !== p.id; }).length;
+        return `<label class="sheet-row cursor-pointer"><input type="checkbox" value="${escapeHtml(m.id)}" ${here ? 'checked' : ''} class="w-5 h-5 rounded bg-ink-900 border-ink-700 text-brand-500">
+          <span class="min-w-0 truncate">${escapeHtml(memberName(m.id))}</span>
+          <span class="ml-auto shrink-0 text-xs font-normal text-slate-500">${[here ? `${here} j ici` : '', busy ? `${busy} j ailleurs` : ''].filter(Boolean).join(' · ')}</span></label>`;
+      }).join('')}</div>
+      <button type="button" data-do="save" class="mt-3 w-full bg-brand-500 hover:bg-brand-400 text-onbrand font-bold py-3 rounded-xl transition">Enregistrer</button>`);
+    const btn = $('[data-do="save"]', el);
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      const add = [], drop = [];
+      $$('input[type=checkbox]', el).forEach(c => {
+        if (c.checked) target.filter(d => !at(c.value, d)).forEach(d => add.push({ company_id: state.company.id, project_id: p.id, user_id: c.value, day: d }));
+        else if (rows.some(a => a.user_id === c.value && a.project_id === p.id)) drop.push(c.value);
+      });
+      for (const u of drop) {
+        const { error } = await supa.from('assignments').delete().eq('project_id', p.id).eq('user_id', u).gte('day', days[0]).lte('day', days[6]);
+        if (error) { notify(error.message, 'error'); btn.disabled = false; return; }
+      }
+      if (add.length) {
+        const { error } = await supa.from('assignments').insert(add);
+        if (error) { notify(error.message, 'error'); btn.disabled = false; return; }
+      }
+      el.remove();
+      notify(add.length || drop.length ? 'Planning mis à jour' : 'Rien à changer', add.length || drop.length ? 'success' : 'info');
+      renderPage();
+    });
+  }
   host.innerHTML = '';
   host.appendChild(wrap);
 }
