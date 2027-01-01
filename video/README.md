@@ -1,4 +1,4 @@
-# Vidéos verticales GestChantier
+# Vidéos GestChantier
 
 Trois vidéos de 20 secondes (1080 × 1920, 30 images/s) pour TikTok, Reels et Shorts,
 avec voix off, sous-titres calés mot à mot et bruitages.
@@ -8,6 +8,40 @@ avec voix off, sous-titres calés mot à mot et bruitages.
 | `planning` | « Ton planning de la semaine, il est où ? » | `docs/video/tiktok/1-planning.mp4` |
 | `journal` | « Vous en êtes où sur mon chantier ? » | `docs/video/tiktok/2-journal.mp4` |
 | `poche` | « Tu as mieux à faire que de courir après les infos » | `docs/video/tiktok/3-tout-dans-la-poche.mp4` |
+
+## Les vidéos du village (janvier 2027)
+
+Cinq vidéos courtes (verticales, 20 secondes) et une présentation de deux minutes (horizontale, 1920 × 1080),
+construites sur l'appli d'aujourd'hui : le village, la languette, la Comptabilité, le lien de l'intervenant.
+
+| Vidéo | Idée | Fichier livré |
+|---|---|---|
+| `resolution` | « Ma résolution pour 2027 : arrêter de gérer mes chantiers par SMS » | `docs/video/village/1-resolution-2027.mp4` |
+| `jeu` | « Tu joues encore sur ton téléphone ? — Non. Je gère mes chantiers. » (deux voix) | `docs/video/village/2-tu-joues.mp4` |
+| `maison` | L'immeuble prend un étage par étape finie, puis devient une maison | `docs/video/village/3-l-immeuble-qui-monte.mp4` |
+| `ticket` | « Janvier. Ton comptable réclame les tickets de l'année » | `docs/video/village/4-les-tickets.mp4` |
+| `lien` | « Ton sous-traitant n'installera jamais ton appli » | `docs/video/village/5-le-lien.mp4` |
+| `presentation` | À quoi sert l'appli, d'où elle vient, où elle va | `docs/video/village/presentation-2-minutes.mp4` |
+
+```bash
+npm run voix:village              # le texte dit : scripts/voix-village.py (une vidéo : -- lien)
+(cd .. && python3 -m http.server 8766 -d public &)
+npm run captures:village          # les écrans, le dessin du village état par état, et la page de l'intervenant (vraie fonction, base d'essai)
+python3 scripts/fond.py           # la musique de fond de la présentation
+npm run rendu:village             # → out/*.mp4
+```
+
+- **Ce qu'on voit** : `src/histoires.tsx` (les cinq courtes) et `src/Presentation.tsx`. Tout est calé sur la voix par
+  `at(phrase, "mot")` : changer le texte ne décale rien, mais un mot retiré du texte doit l'être aussi ici (l'erreur le dit).
+- **Le village en grand** : `src/Monde.tsx` redessine le vrai dessin de l'appli, relevé dans `src/monde.json`
+  (un état par clé : `e1` à `e6` les étages, `livre`, `t1` à `ticket` la banque). La caméra va sur un bâtiment avec `vers(t, "planning")`.
+- Après un changement du village dans l'appli : `npm run captures:village`, puis le rendu.
+- Les polices se chargent chez Google au rendu. Là où le navigateur de Remotion ne passe pas :
+  `NAVIGATEUR=/chemin/vers/chrome npm run rendu:village`.
+- Les fichiers livrés sont recompressés pour rester légers :
+  `ffmpeg -i out/x.mp4 -c:v libx264 -crf 24 -preset slow -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart …`
+
+## Les trois premières vidéos (écrans classiques)
 
 ## Refaire les vidéos
 

@@ -7,6 +7,7 @@ Mis à jour à chaque lot de travail. C'est la mémoire commune : ce qui n'est p
 - **En ligne** : tout, **Comptabilité** comprise, sur **https://gestchantier.babtech.fr**, chez Hostinger depuis le 1er janvier 2027 (base : migrations 001 à 028 ; fonctions `rappels` et `intervention` ; cache `gc-v12`, avec la languette et les nouveaux bâtiments du village).
 - **Ancien site** : https://gestchantier-app.netlify.app reste ouvert en secours, sans la Comptabilité (`gc-v9`), sur la même base. Netlify n'accepte plus d'envoi : crédits gratuits épuisés. À fermer ou à rediriger quand tout le monde a changé d'adresse.
 - **Prêt, pas en ligne** : rien.
+- **Vidéos** (1er janvier 2027) : cinq courtes et une présentation de deux minutes sur le village, dans `docs/video/village/` ; elles se refont avec `video/` (voir son `README.md`). La présentation annonce « bientôt » les couleurs de l'entreprise, le portfolio et le site internet : si l'ordre change, changer son texte.
 - **Ensuite, ordre proposé au propriétaire le 1er janvier 2027** (chaque étape se décrit et s'accorde avant de construire) : ~~des bâtiments à l'image de leur fonction~~ (en ligne) ; le village aux couleurs et au logo de l'entreprise, débloqué par paliers de trophées (3, 6, 9, 12) ; le portfolio avec un bâtiment « Site internet » (publier les photos choisies, conseiller, puis gérer les sites faits par BabTech) ; l'IA du client, qui se connecte en s'identifiant plutôt qu'avec une clé, en lecture d'abord. Plus tard : plusieurs cartes de village, consolidation de la 3D.
 
 ## Décidé
@@ -50,6 +51,7 @@ Mis à jour à chaque lot de travail. C'est la mémoire commune : ce qui n'est p
 
 ## À la main du propriétaire
 
+- Regarder les six vidéos de `docs/video/village/` (textes et conseils dans son `LISEZ-MOI.md`) ; pour la présentation de deux minutes, enregistrer sa vraie voix à la place de la voix de synthèse.
 - Essayer sur un vrai iPhone : curseur, passages, menu, puis le lien de l'intervenant (photos comprises).
 - Essayer la Comptabilité sur son téléphone : un ticket en photo, la dictée, puis « Envoyer au comptable » jusqu'à l'e-mail.
 - Après la mise en ligne de l'alerte : ouvrir Pilotage sur son téléphone, « Activer les alertes ici », puis « Recevoir un essai ».

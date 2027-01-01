@@ -8,6 +8,8 @@
 import { Config } from "@remotion/cli/config";
 
 Config.setRspack(true);
+// Là où le navigateur de Remotion ne passe pas (réseau filtré) : NAVIGATEUR=/chemin/vers/chrome npm run rendu:village
+if (process.env.NAVIGATEUR) Config.setBrowserExecutable(process.env.NAVIGATEUR);
 Config.setVideoImageFormat("jpeg");
 Config.setOverwriteOutput(true);
 Config.setDefaultPremountInSeconds(2);

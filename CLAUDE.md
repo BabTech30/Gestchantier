@@ -26,6 +26,7 @@ Une suite seule : lancer `python3 -m http.server 8766 -d public`, puis `MENU=1 V
 
 - `public/app.js` : toute l'appli, découpée par titres `// ---------- Nom ----------`. `public/etabli.js` : les calculs, sans écran ni base (essais dans `tests/etabli.test.mjs`). `public/batiments.js` : les dessins des bâtiments du village, à partir de simples nombres (essais dans `tests/batiments.test.mjs`).
 - `public/intervention.*` : la page sans compte de l'intervenant ; elle ne parle qu'à `supabase/functions/intervention`.
+- `video/` : les vidéos de présentation (Remotion), à part de l'appli ; voir son `README.md`.
 - `sql/` : les migrations, dans l'ordre. `tests/*.sql` : leurs essais. `tests/ecrans/` : les écrans, avec la fausse base `promo/fake-supabase.js`. `tests/lien/` : l'intervenant de bout en bout, avec la vraie fonction et la vraie base.
 
 ## Règles du code
@@ -40,6 +41,7 @@ Une suite seule : lancer `python3 -m http.server 8766 -d public`, puis `MENU=1 V
 - Un fichier de `public/` a changé : augmenter `CACHE` dans `public/sw.js` **à la mise en ligne**, sinon les téléphones gardent l'ancien.
 - La fausse base doit imiter la vraie : une fonction SQL changée se change aussi dans `promo/fake-supabase.js`.
 - Un essai SQL qui appelle `reminders_tick` lui donne une date proche d'aujourd'hui : il efface le journal de plus de 60 jours.
+- Un essai SQL compare « aujourd'hui » au jour de Paris (`(now() at time zone 'Europe/Paris')::date`), pas à `current_date` : entre minuit et une heure, ils diffèrent.
 
 ## Méthode
 

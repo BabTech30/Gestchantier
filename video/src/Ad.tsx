@@ -7,27 +7,27 @@ import { loadFont } from "@remotion/google-fonts/Inter";
 import { buildTimeline, type Page } from "./timing";
 import { PLANS, VOIX, type Hook, type Note, type Plan, type Shot } from "./videos";
 
-const { fontFamily } = loadFont("normal", { weights: ["500", "700", "900"], subsets: ["latin"] });
+export const { fontFamily } = loadFont("normal", { weights: ["500", "700", "900"], subsets: ["latin"] });
 
-const INK = "#070b16";
-const AMBER = "#f59e0b";
-const OUT = Easing.bezier(0.16, 1, 0.3, 1);
-const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
+export const INK = "#070b16";
+export const AMBER = "#f59e0b";
+export const OUT = Easing.bezier(0.16, 1, 0.3, 1);
+export const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
 
 // Telephone : largeur de l'ecran affiche et position du haut
-const SW = 734;
-const SH = (SW * 844) / 390;
+export const SW = 734;
+export const SH = (SW * 844) / 390;
 const PHONE_TOP = 262;
 const FOCUS_Y = 425; // hauteur ou l'on amene le detail montre
 const CLEAR_H = 880; // hauteur d'ecran visible avant le fondu du bas
 
-const useTime = () => {
+export const useTime = () => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   return frame / fps;
 };
 
-const Background: React.FC = () => {
+export const Background: React.FC = () => {
   const t = useTime();
   return (
     <AbsoluteFill style={{ backgroundColor: INK }}>
@@ -38,7 +38,7 @@ const Background: React.FC = () => {
 };
 
 // --- Accroche -------------------------------------------------------------
-const Pop: React.FC<{ at: number; children: React.ReactNode; style?: React.CSSProperties; rot?: number }> = ({ at, children, style, rot = 0 }) => {
+export const Pop: React.FC<{ at: number; children: React.ReactNode; style?: React.CSSProperties; rot?: number }> = ({ at, children, style, rot = 0 }) => {
   const t = useTime();
   if (t < at) return null;
   return (
@@ -62,7 +62,7 @@ const PaperNote: React.FC<{ note: Note }> = ({ note }) => (
   </Pop>
 );
 
-const HookScene: React.FC<{ hook: Hook; end: number }> = ({ hook, end }) => {
+export const HookScene: React.FC<{ hook: Hook; end: number }> = ({ hook, end }) => {
   const t = useTime();
   if (t > end + 0.12) return null;
   const leave = { opacity: interpolate(t, [end - 0.12, end + 0.1], [1, 0], clamp), scale: interpolate(t, [end - 0.12, end + 0.1], [1, 0.92], clamp) };
@@ -153,7 +153,7 @@ const Screen: React.FC<{ shot: Shot; pose: Pose; age: number; fresh: boolean; ta
   );
 };
 
-const Phone: React.FC<{ shots: Shot[]; end: number }> = ({ shots, end }) => {
+export const Phone: React.FC<{ shots: Shot[]; end: number }> = ({ shots, end }) => {
   const t = useTime();
   const start = shots[0].t;
   if (t < start - 0.05 || t > end + 0.3) return null;
@@ -184,7 +184,7 @@ const Phone: React.FC<{ shots: Shot[]; end: number }> = ({ shots, end }) => {
   );
 };
 
-const Label: React.FC<{ shots: Shot[]; end: number }> = ({ shots, end }) => {
+export const Label: React.FC<{ shots: Shot[]; end: number }> = ({ shots, end }) => {
   const t = useTime();
   if (t < shots[0].t + 0.2 || t > end) return null;
   let k = 0;
@@ -209,7 +209,7 @@ const Label: React.FC<{ shots: Shot[]; end: number }> = ({ shots, end }) => {
 };
 
 // --- Appel a l'action -----------------------------------------------------
-const Cta: React.FC<{ at: number }> = ({ at }) => {
+export const Cta: React.FC<{ at: number; sub?: string; last?: string }> = ({ at, sub = "Tes chantiers dans ta poche", last = "Lien en bio" }) => {
   const t = useTime();
   if (t < at) return null;
   const rise = (d: number) => ({
@@ -220,9 +220,9 @@ const Cta: React.FC<{ at: number }> = ({ at }) => {
     <AbsoluteFill style={{ alignItems: "center" }}>
       <div style={{ marginTop: 300, width: 250, height: 250, borderRadius: 60, background: "linear-gradient(135deg, #fbbf24, #f59e0b)", color: "#111827", fontWeight: 900, fontSize: 124, letterSpacing: -5, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 30px 90px rgba(245,158,11,0.45)", ...rise(0.05), scale: interpolate(t, [at + 0.05, at + 0.4], [0.5, 1], { ...clamp, easing: Easing.bezier(0.34, 1.56, 0.64, 1) }) }}>GC</div>
       <div style={{ marginTop: 50, color: "#fff", fontWeight: 900, fontSize: 124, letterSpacing: -5, ...rise(0.15) }}>GestChantier</div>
-      <div style={{ marginTop: 14, color: "#cbd5e1", fontWeight: 500, fontSize: 54, ...rise(0.25) }}>Tes chantiers dans ta poche</div>
+      <div style={{ marginTop: 14, color: "#cbd5e1", fontWeight: 500, fontSize: 54, ...rise(0.25) }}>{sub}</div>
       <div style={{ marginTop: 84, background: AMBER, color: "#111827", fontWeight: 900, fontSize: 64, padding: "34px 64px", borderRadius: 999, boxShadow: "0 24px 70px rgba(245,158,11,0.45)", ...rise(0.38), scale: 1 + 0.025 * Math.sin((t - at) * 7) }}>Teste-le gratuitement</div>
-      <div style={{ marginTop: 44, color: "#fff", fontWeight: 700, fontSize: 56, ...rise(0.5) }}>Lien en bio</div>
+      <div style={{ marginTop: 44, color: "#fff", fontWeight: 700, fontSize: 56, ...rise(0.5) }}>{last}</div>
     </AbsoluteFill>
   );
 };

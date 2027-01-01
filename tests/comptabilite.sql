@@ -30,7 +30,7 @@ insert into public.receipts (id, company_id, kind, day, note, amount, photo_path
   values ('d0000000-0000-0000-0000-000000000001', :A, 'carburant', '2027-03-09', 'Plein du Trafic', 84.30, 'a0000000-0000-0000-0000-000000000001/t1.jpg');
 select pg_temp.ok((select count(*) = 1 and bool_and(created_by = pg_temp.u(1) and amount = 84.30) from public.receipts), 'le patron range un justificatif et le retrouve');
 insert into public.receipts (company_id, kind, photo_path) values (:A, 'repas', 'a0000000-0000-0000-0000-000000000001/t2.jpg');
-select pg_temp.ok((select day = current_date and note = '' and amount is null from public.receipts where kind = 'repas'), 'sans rien d''autre que la photo et le type : daté du jour, montant vide');
+select pg_temp.ok((select day = (now() at time zone 'Europe/Paris')::date and note = '' and amount is null from public.receipts where kind = 'repas'), 'sans rien d''autre que la photo et le type : daté du jour, montant vide');
 
 -- les règles de saisie
 select pg_temp.refus($$insert into public.receipts (company_id, kind, photo_path) values ('a0000000-0000-0000-0000-000000000001', 'cadeau', 'a0000000-0000-0000-0000-000000000001/x.jpg')$$, 'un type inconnu est refusé');
