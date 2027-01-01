@@ -1,4 +1,5 @@
 import { createClient } from './vendor/supabase.js';
+import * as E from './etabli.js';   // les calculs de l'établi : ordre des cartes, étages, jours travaillés
 
 // ============================================================
 // CONFIG
@@ -623,8 +624,9 @@ const addDays = (iso, n) => { const d = dateOf(iso); d.setDate(d.getDate() + n);
 const mondayOf = iso => addDays(iso, -((dateOf(iso).getDay() + 6) % 7));
 const fmtDay = iso => dateOf(iso).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
 const projectAddress = p => p ? [p.address, p.zip_code, p.city].filter(Boolean).join(' ') : '';
+const mapUrl = p => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(projectAddress(p))}`;
 const mapLink = p => projectAddress(p)
-  ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(projectAddress(p))}" target="_blank" rel="noopener" class="badge bg-sky-900/60 text-sky-300">Itinéraire</a>` : '';
+  ? `<a href="${mapUrl(p)}" target="_blank" rel="noopener" class="badge bg-sky-900/60 text-sky-300">Itinéraire</a>` : '';
 
 async function exportCompanyData() {
   const [tools, materials, todos, messages, members, notes] = await Promise.all([
@@ -1352,8 +1354,10 @@ const V_STEPS = [                                           // les paliers : ce 
 ];
 
 // Le dessin. `b` decrit chaque batiment : { label, sub, n, tone, aria }. `T` = habillage du metier, `liv` = chantiers livres.
-function villageSvg(b, { sites, pawns, team, van, lit, at, trade: T = vTrade(''), liv = { count: 0, names: [], from: null } }) {
-  const o = [], top = [];
+// Rend { svg, parts } : chaque morceau qui peut changer vit dans un <g data-part>, et `parts` garde son texte pour comparer ensuite.
+function villageSvg(b, { sites, pawns, team, van, lit, at, trade: T = vTrade(''), crates = { ordered: 0, stock: 0 }, tag = '', liv = { count: 0, names: [], from: null } }) {
+  const o = [], top = [], parts = new Map();
+  const part = (key, html, to = o) => { parts.set(key, html); to.push(`<g data-part="${escapeHtml(key)}">${html}</g>`); };
   const shadow = (x, y, w) => `<ellipse class="v-shadow" cx="${x + w / 2}" cy="${y}" rx="${w / 2 + 4}" ry="6"/>`;
   const win = (x, y) => `<rect class="v-glow" x="${x - 3}" y="${y - 3}" width="17" height="17" rx="3"/><rect class="v-win" x="${x}" y="${y}" width="11" height="11" rx="1.5"/>`;
   const house = (x, y, w, c, { rh = 36, wh = 30, doorAt = .5, wins = 2, sign, mark } = {}) => {
@@ -1367,12 +1371,13 @@ function villageSvg(b, { sites, pawns, team, van, lit, at, trade: T = vTrade('')
     return s.join('');
   };
   const tree = (x, y, s = 1) => `<ellipse class="v-shadow" cx="${x}" cy="${y + 13 * s}" rx="${9 * s}" ry="3.5"/><rect class="v-trunk" x="${x - 2}" y="${y + 2 * s}" width="4" height="${11 * s}"/><circle class="v-tree" cx="${x}" cy="${y - 4 * s}" r="${10 * s}"/><circle class="v-tree2" cx="${x - 3 * s}" cy="${y - 7 * s}" r="${5.5 * s}"/>`;
-  // un lampadaire allume par jour de journal d'affilee (cinq au plus)
+  // un lampadaire allume par jour de journal, jusqu'a cinq ; ils restent allumes
   const lamp = (x, y, on) => (on ? `<circle class="v-glow v-halo" cx="${x}" cy="${y}" r="20"/><circle class="v-glow" cx="${x}" cy="${y}" r="9"/>` : '') + `<rect class="v-sub" x="${x - 1}" y="${y}" width="2" height="16"/><circle class="${on ? 'v-lamp' : 'v-lamp-off'}" data-lamp="${on ? 'on' : 'off'}" cx="${x}" cy="${y}" r="3.2"/>`;
   const person = (x, y, c) => `<ellipse class="v-shadow" cx="${x}" cy="${y + 12}" rx="6.5" ry="2.6"/><rect x="${x - 5}" y="${y - 2}" width="10" height="13" rx="4" fill="${c}"/><circle cx="${x}" cy="${y - 6}" r="4.6" fill="#f1c9a5"/><path d="M${x - 5.4} ${y - 6.5} a5.4 5.4 0 0 1 10.8 0 z" fill="#fbbf24"/><rect x="${x - 6.4}" y="${y - 7.3}" width="12.8" height="1.8" rx=".9" fill="#f59e0b"/>`;
   const road = (x, y, w, h) => `<rect class="v-edge" x="${x - 2}" y="${y - 2}" width="${w + 4}" height="${h + 4}" rx="10"/><rect class="v-path" x="${x}" y="${y}" width="${w}" height="${h}" rx="8"/>`;
   // chantier : six etages, un etage plein par sixieme de taches faites
-  const site = (x, y, w, floor, crane, busy) => {
+  // `done` : ce qui est deja pose de l'etage en cours (0 a 1)
+  const site = (x, y, w, floor, crane, busy, done = 0) => {
     const fh = 13, h = FLOORS * (fh + 2), s = [shadow(x, y + h + 2, w)], wy = y + h - floor * (fh + 2);
     busy = busy && floor < FLOORS;   // immeuble fini : plus rien a poser
     for (let i = 0; i < FLOORS; i++) { const fy = y + h - (i + 1) * (fh + 2);
@@ -1384,19 +1389,20 @@ function villageSvg(b, { sites, pawns, team, van, lit, at, trade: T = vTrade('')
         + (floor >= FLOORS ? `<rect class="v-sub" x="${x + 4.5}" y="${y - 27}" width="4" height="2.4" rx="1"/>` : `<rect x="${x + 1}" y="${y - 31 + drop}" width="11" height="6.4" rx="1" fill="${T.charge[0]}"/><rect x="${x + 1}" y="${y - 31 + drop + 4.4}" width="11" height="2" rx="1" fill="${T.charge[1]}"/>`)
         + `<rect class="v-wall2" x="${x + w + 8}" y="${y + h - 4}" width="11" height="6"/>`); }
     if (busy) s.push(`<g data-work transform="translate(${x} ${wy - .5 - 26 * w / 46}) scale(${w / 46})">${T.ouvrage}</g>`);
+    if (done > 0 && floor < FLOORS) s.push(`<g data-fill="${Math.round(done * 100)}"><rect class="v-card" x="${x}" y="${wy - 7}" width="${w}" height="5" rx="2.5"/><rect x="${x}" y="${wy - 7}" width="${Math.max(5, Math.round(w * done * 10) / 10)}" height="5" rx="2.5" fill="#fbbf24"/></g>`);
     return s.join('');
   };
   const lot = (x, y, w) => `<rect class="v-dash" x="${x}" y="${y + 52}" width="${w}" height="38" rx="4"/><rect class="v-trunk" x="${x + w / 2 - 1}" y="${y + 60}" width="2" height="22"/><rect class="v-card" x="${x + w / 2 - 15}" y="${y + 56}" width="30" height="13" rx="2" stroke="#f59e0b" stroke-width="1.2"/><rect x="${x + w / 2 - 10}" y="${y + 61}" width="20" height="3" rx="1.5" fill="#f59e0b"/>`;
   // un batiment = une zone qu'on peut toucher ou atteindre au clavier
   const zone = (key, [x, y, w, h], body) => { const i = b[key]; if (!i) return;
-    o.push(`<g data-b="${escapeHtml(key)}" role="button" tabindex="0" aria-label="${escapeHtml(i.aria)}">${body}<rect class="v-focus" x="${x - 6}" y="${y - 6}" width="${w + 12}" height="${h + 12}" rx="14"/><rect class="v-hit" x="${x - 6}" y="${y - 6}" width="${w + 12}" height="${h + 12}"/></g>`); };
+ part(`b:${key}`, `<g data-b="${escapeHtml(key)}" role="button" tabindex="0" aria-label="${escapeHtml(i.aria)}">${body}<rect class="v-focus" x="${x - 6}" y="${y - 6}" width="${w + 12}" height="${h + 12}" rx="14"/><rect class="v-hit" x="${x - 6}" y="${y - 6}" width="${w + 12}" height="${h + 12}"/></g>`); };
   // une etiquette tient dans sa place [lo, hi] : deux etiquettes voisines ne peuvent donc pas se chevaucher (voir fitVillagePills)
   const pill = (key, cx, y, an = 'mid', { lo = 4, hi = 386, leftOf = false } = {}) => { const i = b[key]; if (!i) return;
     const label = escapeHtml(i.label), bw = i.n != null ? Math.max(22, String(i.n).length * 6.5 + 12) : 0;
     const w = Math.min(hi - lo, Math.max(i.label.length * 6.7 + 20 + (bw ? bw + 6 : 0), i.sub ? i.sub.length * 5.1 + 20 : 0)), x = Math.max(lo, Math.min(hi - w, an === 'end' ? cx - w : an === 'start' ? cx : cx - w / 2));
-    top.push(`<g data-b="${escapeHtml(i.to || key)}" data-pill data-cx="${cx}" data-an="${an}" data-lo="${lo}" data-hi="${hi}"${leftOf ? ' data-left-of' : ''} aria-hidden="true"><rect class="${i.plate ? 'v-plate' : 'v-pill'}" x="${x}" y="${y}" width="${w}" height="${i.sub ? 33 : 22}" rx="${i.plate ? 5 : 11}"/><text class="${i.plate ? 'v-plate-t' : 'v-ink'}" data-t x="${x + 10}" y="${y + 15.5}" font-size="${i.plate ? 11 : 12}" font-weight="700">${label}</text>`
+ part(`p:${key}`, `<g data-b="${escapeHtml(i.to || key)}" data-pill data-cx="${cx}" data-an="${an}" data-lo="${lo}" data-hi="${hi}"${leftOf ? ' data-left-of' : ''} aria-hidden="true"><rect class="${i.plate ? 'v-plate' : 'v-pill'}" x="${x}" y="${y}" width="${w}" height="${i.sub ? 33 : 22}" rx="${i.plate ? 5 : 11}"/><text class="${i.plate ? 'v-plate-t' : 'v-ink'}" data-t x="${x + 10}" y="${y + 15.5}" font-size="${i.plate ? 11 : 12}" font-weight="700">${label}</text>`
       + (i.n != null ? `<rect data-br x="${x + w - bw - 4}" y="${y + 3.5}" width="${bw}" height="15" rx="7.5" fill="${V_BADGE[i.tone] || V_BADGE.amber}"/><text data-bt x="${x + w - bw / 2 - 4}" y="${y + 14.7}" text-anchor="middle" font-size="10.5" font-weight="800" fill="#04060d">${escapeHtml(i.n)}</text>` : '')
-      + (i.sub ? `<text class="v-sub" data-s x="${x + 10}" y="${y + 27.5}" font-size="10">${escapeHtml(i.sub)}</text>` : '') + '</g>'); };
+      + (i.sub ? `<text class="v-sub" data-s x="${x + 10}" y="${y + 27.5}" font-size="10">${escapeHtml(i.sub)}</text>` : '') + '</g>', top); };
 
   // ---- sol, chemins, verdure ----
   o.push('<rect class="v-ground" width="390" height="590"/>');
@@ -1405,20 +1411,25 @@ function villageSvg(b, { sites, pawns, team, van, lit, at, trade: T = vTrade('')
   if (team) o.push(road(331, 322, 28, 62));
   for (let x = 6; x < 390; x += 26) o.push(`<rect class="v-edge" x="${x}" y="306" width="12" height="2" rx="1"/>`);
   [[10, 132, .8], [150, 196, .8], [284, 50, .85], [298, 348, .7], [378, 338, .6], ...(team ? [] : [[328, 394, 1.1], [362, 410, .9]])].forEach(a => o.push(tree(...a)));
-  [[170, 286], [262, 332], [128, 332], [300, 286], [236, 286]].forEach((a, i) => o.push(lamp(...a, i < lit)));
+  [[170, 286], [262, 332], [128, 332], [300, 286], [236, 286]].forEach((a, i) => part(`lamp:${i}`, lamp(...a, i < lit)));
 
   // ---- batiments ----
   zone('rewards', [20, 19, 112, 71], house(20, 34, 84, 'rose', { rh: 28, wh: 26, sign: '🏆' }) + `<rect class="v-sub" x="114" y="44" width="1.6" height="30"/><path d="M115.6 44 h15 l-4 5 4 5 h-15 z" fill="#e11d48"/>`);
   zone('todos', [140, 19, 110, 81], house(140, 34, 110, 'amber', { wins: 3, sign: '📋' }));
   zone('planning', [26, 151, 100, 81], house(26, 166, 100, 'indigo', { doorAt: .55, sign: '📅' }));
   const S = [[248, 150, 56], [330, 150, 46]];
-  sites.forEach((p, i) => zone(`site:${p.id}`, [S[i][0] - 4, S[i][1] - (i ? 0 : 34), S[i][2] + (i ? 8 : 24), 92 + (i ? 0 : 34)], site(...S[i], p.floor, !i, p.status === 'en_cours' || p.floor > 0)));
+  sites.forEach((p, i) => zone(`site:${p.id}`, [S[i][0] - 4, S[i][1] - (i ? 0 : 34), S[i][2] + (i ? 8 : 24), 92 + (i ? 0 : 34)], site(...S[i], p.floor, !i, p.status === 'en_cours' || p.floor > 0, p.part)));
   if (sites.length < 2) zone('projects', sites.length ? [326, 198, 54, 46] : [244, 198, 136, 46], S.slice(sites.length).map(a => lot(...a)).join(''));
   zone('messages', [316, 26, 42, 36], `<rect class="v-trunk" x="322" y="36" width="2" height="26"/><rect class="v-trunk" x="350" y="36" width="2" height="26"/><rect class="v-card v-board" x="316" y="26" width="42" height="26" rx="3"/><rect x="321" y="31" width="14" height="7" fill="#fbbf24"/><rect class="v-sub" x="338" y="31" width="15" height="4"/><rect class="v-sub" x="321" y="41" width="20" height="3"/><rect x="344" y="39" width="9" height="8" fill="#38bdf8"/>`);
   // la camionnette des intervenants roule sur la grand-rue, aux couleurs du metier
   if (van) zone('contractors', [14, 282, 64, 44], `<g transform="translate(-4 -48.3) scale(1.15)"><ellipse class="v-shadow" cx="46" cy="320" rx="24" ry="3.5"/><g data-load transform="translate(23 288)">${T.galerie}</g><rect x="24" y="296" width="32" height="20" rx="3" fill="#f8fafc"/><rect x="24" y="307" width="32" height="3" fill="${T.teinte[0]}"/><g transform="translate(24 296)">${T.flanc}</g><rect x="54" y="301" width="14" height="15" rx="3" fill="#cbd5e1"/><rect x="58" y="303" width="8" height="6" rx="1" fill="#38bdf8"/><circle class="v-door" cx="33" cy="318" r="3.6"/><circle class="v-door" cx="60" cy="318" r="3.6"/></g>`);
   // depot et atelier : meme batiment pour tous ; la cour et l'etabli disent le metier
-  zone('materials', [8, 353, 138, 87], house(8, 368, 76, 'teal', { rh: 34, doorAt: .5, sign: '📦' })
+  // les caisses devant le depot : pleines = en stock, en pointille = commande en route (six au plus, le compte exact est dans la fiche)
+  const way = Math.min(crates.ordered, crates.stock ? 4 : 6), full = Math.min(crates.stock, 6 - way);
+  const crate = [...Array(full + way)].map((_, k) => { const x = 11 + 12 * k, y = 430.5;
+    return k < full ? `<g data-crate="stock"><rect x="${x}" y="${y}" width="10" height="10" rx="1.5" fill="#c98a4b"/><path d="M${x + .8} ${y + 3.4} h8.4 M${x + .8} ${y + 6.8} h8.4" stroke="#8a5a2b" stroke-width="1"/></g>`
+                    : `<rect data-crate="route" x="${x + .6}" y="${y + .6}" width="8.8" height="8.8" rx="1.5" fill="none" stroke="#f59e0b" stroke-width="1.3" stroke-dasharray="2.4 1.8"/>`; }).join('');
+  zone('materials', [8, 353, 138, 87], house(8, 368, 76, 'teal', { rh: 34, doorAt: .5, sign: '📦' }) + crate
     + `<ellipse class="v-shadow" cx="117" cy="437" rx="30" ry="4"/><g data-yard="${escapeHtml(T.key)}" transform="translate(88 391) scale(1.08)">${T.cour}</g>`);
   zone('tools', [174, 353, 124, 87], house(174, 368, 72, T.teinte, { rh: 34, mark: T.embleme })
     + `<ellipse class="v-shadow" cx="273" cy="437" rx="27" ry="4"/><g data-bench transform="translate(249 391) scale(1.06)">${T.etabli}</g>`);
@@ -1456,7 +1467,7 @@ function villageSvg(b, { sites, pawns, team, van, lit, at, trade: T = vTrade('')
 
   // ---- l'equipe, la ou le planning l'a placee aujourd'hui ----
   const SPOT = [[[230, 194], [230, 212], [230, 230]], [[340, 230], [353, 232], [366, 230]]];
-  pawns.forEach((list, i) => list.slice(0, 3).forEach((c, k) => o.push(person(...SPOT[i][k], c))));
+  part('pawns', pawns.map((list, i) => list.slice(0, 3).map((c, k) => person(...SPOT[i][k], c)).join('')).join(''));
 
   // ---- etiquettes (au-dessus de tout) ----
   pill('rewards', 70, 94, 'mid', { hi: 136 }); pill('todos', 195, 104, 'mid', { lo: 140, hi: 242 });
@@ -1472,8 +1483,12 @@ function villageSvg(b, { sites, pawns, team, van, lit, at, trade: T = vTrade('')
   if (n > shown) { const t = `+${n - shown}`, w = Math.min(40, t.length * 7.4 + 12);
     top.push(`<g data-b="delivered" data-pill data-fixed data-more aria-hidden="true"><rect class="v-pill" x="${330 - w / 2}" y="511" width="${w}" height="19" rx="9.5"/><text class="v-ink" x="330" y="524.6" text-anchor="middle" font-size="11.5" font-weight="800"${t.length > 4 ? ' textLength="30" lengthAdjust="spacingAndGlyphs"' : ''}>${escapeHtml(t)}</text></g>`); }
 
-  return `<svg viewBox="0 0 390 590" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Le village de ton entreprise : chaque bâtiment ouvre une rubrique">${o.join('')}${top.join('')}
+  // le jour montre par les pions, quand ce n'est pas aujourd'hui
+  part('tag', tag ? `<g data-daytag aria-hidden="true"><rect x="${186 - tag.length * 3.9}" y="184" width="${tag.length * 7.8 + 20}" height="20" rx="10" fill="#f59e0b"/><text x="196" y="198.2" text-anchor="middle" font-size="12" font-weight="800" fill="#04060d">${escapeHtml(tag)}</text></g>` : '', top);
+
+  const svg = `<svg viewBox="0 0 390 590" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Le village de ton entreprise : chaque bâtiment ouvre une rubrique">${o.join('')}${top.join('')}
     <g class="v-me" style="transform:translate(${at[0]}px,${at[1]}px)" aria-hidden="true">${person(0, 0, '#f43f5e')}<path class="v-mark" d="M-5 -22 h10 l-5 6 z" fill="#fbbf24"/></g></svg>`;
+  return { svg, parts };
 }
 // Ajuste chaque etiquette a la largeur reelle de son texte (les polices varient d'un telephone a l'autre).
 // Une etiquette ne sort jamais de sa place [data-lo, data-hi] : on raccourcit le texte s'il le faut.
@@ -1498,151 +1513,644 @@ function fitVillagePills(svg) {
   });
 }
 
-async function paintVillage(box, force) {
-  const manager = canManage(), today = todayISO(), me = state.profile.id;
-  const [r, todos, materials, tools, msgs, members, team] = await Promise.all([
-    loadRewards().catch(() => null), loadTable('todos', force), loadTable('materials', force), loadTable('tools', force),
-    loadTable('announcements', force), loadMembers(force),
-    supa.from('assignments').select('*').eq('day', today).then(x => x.data || []),
-  ]);
-  const prog = id => (r?.projects || []).find(p => p.id === id) || { done: 0, total: 0 };
-  const active = state.projects.filter(p => ['en_cours', 'planifie'].includes(p.status)).map(p => ({ ...p, ...prog(p.id), floor: floorOf(prog(p.id)) }))
+// ---- L'accueil ouvert : les donnees lues, le village, l'établi ----
+let home = null;
+const firstName = id => { const m = (cache.members || []).find(x => x.id === id), f = (m?.first_name || '').trim();
+  return f && (cache.members || []).filter(x => (x.first_name || '').trim() === f).length === 1 ? f : memberName(id) || "quelqu'un"; };
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Messages marques « J'ai lu » dans l'accueil : un par un, sur l'appareil
+const msgKey = () => `gc.v.lus.${state.user.id}`;
+const readMsgs = () => { try { const x = JSON.parse(lsGet(msgKey()) || '[]'); return Array.isArray(x) ? x : []; } catch (e) { return []; } };
+const markRead = (id, on) => lsSet(msgKey(), JSON.stringify([...readMsgs().filter(x => x !== id && (cache.announcements || []).some(m => m.id === x)), ...(on ? [id] : [])].slice(-200)));
+
+// Tout ce que l'accueil montre, calcule a partir des donnees en memoire. `day` : le jour montre par les pions (aujourd'hui, ou demain depuis le planning)
+function homeModel(h) {
+  const today = todayISO(), me = state.profile.id, manager = canManage(), r = rewards;
+  const todos = cache.todos || [], materials = cache.materials || [], tools = cache.tools || [], msgs = cache.announcements || [], members = cache.members || [], plan = h.plan, day = h.day || today;
+  const bad = t => loadFailed.has(t);
+  const active = state.projects.filter(p => ['en_cours', 'planifie'].includes(p.status))
+    .map(p => ({ ...p, ...progressOf((r?.projects || []).find(x => x.id === p.id) || { id: p.id }) }))
     .sort((a, b) => (a.status === 'en_cours' ? 0 : 1) - (b.status === 'en_cours' ? 0 : 1) || b.floor - a.floor);
-  const sites = active.slice(0, 2);
+  // les deux immeubles dessines gardent leur place tant que l'accueil est ouvert
+  h.siteIds = (h.siteIds || []).filter(id => active.some(p => p.id === id));
+  active.forEach(p => { if (h.siteIds.length < 2 && !h.siteIds.includes(p.id)) h.siteIds.push(p.id); });
+  const sites = h.siteIds.map(id => active.find(p => p.id === id));
   const open = sortTodos(todos.filter(t => !t.done)), late = open.filter(t => t.due_date && t.due_date < today), dueToday = open.filter(t => t.due_date === today);
-  const toOrder = materials.filter(m => m.status === 'a_commander').sort((a, b) => (a.needed_by || '9').localeCompare(b.needed_by || '9'));
+  const byNeed = (a, b) => (a.needed_by || '9').localeCompare(b.needed_by || '9');
+  const toOrder = materials.filter(m => m.status === 'a_commander').sort(byNeed), ordered = materials.filter(m => m.status === 'commande').sort(byNeed), stock = materials.filter(m => m.status === 'en_stock');
   const broken = tools.filter(t => t.status !== 'ok');
-  const since = new Date(lsGet(seenKey()) || Date.now() - 7 * 86400e3).getTime();
-  const fresh = msgs.filter(m => new Date(m.created_at).getTime() > since && m.author_id !== me);
-  const placed = team.filter(a => members.some(m => m.id === a.user_id));
-  const onSite = id => placed.filter(a => a.project_id === id);
-  const myProject = state.projects.find(p => p.id === team.find(a => a.user_id === me)?.project_id);
-  const showVan = manager && planCan('contractors');
-  // Habillage du metier de l'entreprise (le meme pour tous les roles)
-  const T = vTrade(state.company?.trade);
+  // nouveau = ni vu dans la cloche, ni marque « J'ai lu » ici
+  const bell = Date.parse(lsGet(seenKey()) || ''), since = bell || Date.now() - 7 * 86400e3, seenMsgs = readMsgs();
+  const fresh = msgs.filter(m => new Date(m.created_at).getTime() > since && m.author_id !== me && !seenMsgs.includes(m.id));
+  const placed = d => plan.filter(a => a.day === d && members.some(m => m.id === a.user_id));
+  const mine = d => state.projects.find(p => p.id === plan.find(a => a.user_id === me && a.day === d)?.project_id);
+  // ce qui est a faire pour moi : mes taches, et celles de mon chantier du jour confiees a personne
+  const here = mine(today), own = open.filter(t => t.assigned_to === me || (here && t.project_id === here.id && !t.assigned_to));
   // Chantiers livres : termines ET archives (meme regle que le compteur de la base), pour que la rue ne retrecisse jamais
   const stamp = p => String(p.updated_at || p.end_date || p.created_at || '');
   const done = state.projects.filter(p => ['termine', 'archive'].includes(p.status)).sort((x, y) => stamp(y).localeCompare(stamp(x)));
   const nDone = Math.max(Number(r?.counts?.delivered) || 0, done.length);
-  const next = V_STEPS.find(s => s.n > nDone);
-  // ce qui est nouveau depuis la derniere visite se pose avec un petit mouvement (une seule fois)
-  const livKey = `gc.v.liv.${state.company?.id || ''}`, seen = lsGet(livKey);
-  const liv = { count: nDone, names: done.map(p => p.name), from: seen != null && Number(seen) < nDone ? Number(seen) : null };
-  lsSet(livKey, String(nDone));
+  return { today, me, manager, r, todos, materials, tools, msgs, members, plan, day, bad, active, sites, open, late, dueToday, toOrder, ordered, stock, broken, fresh, placed, mine, own, done, nDone,
+    people: members.filter(m => m.status === 'active'), nextStep: V_STEPS.find(x => x.n > nDone), lit: Math.min(5, Number(r?.counts?.journal_days) || 0),
+    T: vTrade(state.company?.trade), van: manager && planCan('contractors') };
+}
 
+// Ce que disent les etiquettes et les lecteurs d'ecran
+function villageLabels(m) {
+  const { manager, today, open, late, toOrder, broken, fresh, active, tools, r, nDone, done, T, bad } = m, lost = 'pas lu';
+  const team = m.placed(today), site = m.mine(today);
   const b = {
-    todos: { label: 'Bureau', sub: open.length ? `${plural(open.length, 'tâche')} à faire` : 'rien en attente', n: late.length || null, tone: 'rose',
-      aria: `Bureau, à prévoir : ${plural(open.length, 'tâche')} à faire${late.length ? `, dont ${late.length} en retard` : ''}` },
-    planning: { label: 'Planning', sub: manager ? (placed.length ? `${placed.length} placé${placed.length > 1 ? 's' : ''} aujourd’hui` : 'personne aujourd’hui') : (myProject ? `toi : ${vShort(myProject.name, 14)}` : 'rien pour toi ce jour'),
-      aria: `Planning : ${manager ? `${plural(placed.length, 'personne')} sur les chantiers aujourd'hui` : myProject ? `aujourd'hui tu es sur ${myProject.name}` : "tu n'es placé sur aucun chantier aujourd'hui"}` },
+    todos: { label: 'Bureau', sub: bad('todos') ? lost : open.length ? `${plural(open.length, 'tâche')} à faire` : 'rien en attente', n: late.length || null, tone: 'rose',
+      aria: `Bureau, à prévoir : ${bad('todos') ? lost : `${plural(open.length, 'tâche')} à faire${late.length ? `, dont ${late.length} en retard` : ''}`}` },
+    planning: { label: 'Planning', sub: bad('assignments') ? lost : manager ? (team.length ? `${team.length} placé${team.length > 1 ? 's' : ''} aujourd’hui` : 'personne aujourd’hui') : (site ? `toi : ${vShort(site.name, 14)}` : 'rien pour toi ce jour'),
+      aria: `Planning : ${bad('assignments') ? lost : manager ? `${plural(team.length, 'personne')} prévue${team.length > 1 ? 's' : ''} sur les chantiers aujourd'hui` : site ? `aujourd'hui tu es sur ${site.name}` : "tu n'es placé sur aucun chantier aujourd'hui"}` },
     projects: { label: 'Chantiers', n: active.length || null, sub: active.length ? '' : 'aucun en cours', aria: `Chantiers : ${active.length} en cours ou planifiés` },
-    messages: { label: 'Messages', n: fresh.length || null, aria: `Messages : ${fresh.length ? plural(fresh.length, 'nouveau message').replace('nouveau messages', 'nouveaux messages') : 'rien de nouveau'}` },
-    materials: { label: 'Dépôt', n: toOrder.length || null, tone: 'rose', sub: toOrder.length ? 'à commander' : 'rien à commander', aria: `Dépôt, matériel : ${toOrder.length ? `${toOrder.length} à commander` : 'rien à commander'}` },
-    tools: { label: 'Atelier', n: broken.length || null, tone: 'orange', sub: broken.length ? 'à réparer' : tools.length ? `${plural(tools.length, 'outil')} · tout est là` : 'aucun outil',
-      aria: `Atelier, outillage : ${broken.length ? `${broken.length} à réparer` : 'tout est en état'}` },
+    messages: { label: 'Messages', n: fresh.length || null, sub: bad('announcements') ? lost : '', aria: `Messages : ${bad('announcements') ? lost : fresh.length ? `${fresh.length} ${fresh.length > 1 ? 'nouveaux messages' : 'nouveau message'}` : 'rien de nouveau'}` },
+    materials: { label: 'Dépôt', n: toOrder.length || null, tone: 'rose', sub: bad('materials') ? lost : toOrder.length ? 'à commander' : 'rien à commander', aria: `Dépôt, matériel : ${bad('materials') ? lost : toOrder.length ? `${toOrder.length} à commander` : 'rien à commander'}${m.ordered.length ? `, ${m.ordered.length} en commande` : ''}` },
+    tools: { label: 'Atelier', n: broken.length || null, tone: 'orange', sub: bad('tools') ? lost : broken.length ? 'à réparer' : tools.length ? `${plural(tools.length, 'outil')} · tout est là` : 'aucun outil',
+      aria: `Atelier, outillage : ${bad('tools') ? lost : broken.length ? `${broken.length} à réparer` : 'tout est en état'}` },
     rewards: { label: `Trophées · ${r ? r.trophies.length : 0} sur ${TROPHIES.length}`, aria: `Trophées : ${r ? r.trophies.length : 0} sur ${TROPHIES.length}` },
-    team: manager ? { label: 'Équipe', n: members.length, tone: 'green', aria: `Équipe : ${plural(members.length, 'personne')}` } : null,
-    contractors: showVan ? { label: 'Intervenants', aria: 'Intervenants et sous-traitants' } : null,
+    team: manager ? { label: 'Équipe', n: m.members.length, tone: 'green', aria: `Équipe : ${plural(m.members.length, 'personne')}` } : null,
+    contractors: m.van ? { label: 'Intervenants', aria: 'Intervenants et sous-traitants' } : null,
     delivered: { label: 'Chantiers livrés', n: nDone || null, tone: 'green', sub: nDone ? '' : 'Ton premier chantier livré aura sa maison ici',
       aria: nDone ? `Chantiers livrés : ${nDone}, ${T.rue}${done[0] ? `. Dernier livré : ${done[0].name}` : ''}` : 'Chantiers livrés : aucun pour l\'instant. Ton premier chantier livré aura sa maison ici' },
     plate: nDone ? { label: T.rue, plate: true, to: 'delivered' } : null,
   };
-  sites.forEach((p, i) => { b[`site:${p.id}`] = { label: vShort(p.name, i ? 13 : 17), sub: p.status === 'planifie' && !p.floor ? 'planifié' : `étage ${p.floor} sur ${FLOORS}`, aria: `Chantier ${p.name} : étage ${p.floor} sur ${FLOORS}` }; });
-  const color = id => V_PAWN[Math.max(0, members.findIndex(m => m.id === id)) % V_PAWN.length];
-  const pawns = sites.map(p => onSite(p.id).filter(a => a.user_id !== me).map(a => color(a.user_id)));
-  const toSee = [late.length, toOrder.length, broken.length, fresh.length].filter(Boolean).length;
-
-  const SPOTS = { todos: [195, 154], planning: [81, 238], projects: [276, 232], messages: [372, 52], materials: [46, 440], tools: [210, 440], rewards: [124, 84], team: [345, 440], contractors: [92, 312],
-    delivered: [V_HX(Math.max(0, Math.min(nDone, V_CAP) - 1)) + 13.5, 551] };
-  sites.forEach((p, i) => { SPOTS[`site:${p.id}`] = i ? [353, 236] : [276, 232]; });
-  const lit = Math.min(5, r?.streak || 0), mySite = myProject && sites.find(p => p.id === myProject.id);
-  const at = mySite ? SPOTS[`site:${mySite.id}`] : [196, 310];
-
-  box.hidden = false;
-  box.innerHTML = `
-    <div class="village -mx-5 md:mx-auto">${villageSvg(b, { sites, pawns, team: manager, van: showVan, lit, at, trade: T, liv })}</div>`;
-  const hint = $('[data-bind="home-hint"]', box.parentNode);
-  if (hint) hint.innerHTML = `<div class="font-bold text-slate-200 leading-tight" data-bind="to-see">${toSee ? `${plural(toSee, 'chose')} à voir` : 'Tout est calme'}</div>
-    <div class="text-xs text-slate-400 leading-tight mt-0.5 truncate">Touche un bâtiment</div>`;
-  const svg = $('svg', box), meEl = $('.v-me', svg);
-  requestAnimationFrame(() => fitVillagePills(svg));
-
-  // ---- les fiches ----
-  const names = list => list.map(a => escapeHtml(memberName(a.user_id))).join(', ');
-  const due = t => t.due_date ? (t.due_date < today ? vTag('En retard', 'rose') : t.due_date === today ? vTag("Aujourd'hui", 'amber') : vTag(fmtDate(t.due_date))) : '';
-  const none = t => `<p class="text-sm text-slate-500 px-1">${t}</p>`;
-  const sheets = {
-    todos: () => ({ title: '📋 Bureau · À prévoir', page: 'todos', cta: 'Entrer dans le bureau',
-      lead: open.length ? `${plural(open.length, 'tâche')} à faire${late.length ? `, dont <b class="text-rose-300">${late.length} en retard</b>` : ''}${dueToday.length ? `, ${dueToday.length} pour aujourd'hui` : ''}.` : 'Aucune tâche en attente.',
-      rows: open.slice(0, 4).map(t => vRow(escapeHtml(t.title), escapeHtml(projectName(t.project_id) || 'Général'), due(t))).join('') }),
-    planning: () => ({ title: '📅 Planning', page: 'planning', cta: 'Ouvrir le planning',
-      lead: manager ? (placed.length ? `${plural(placed.length, 'personne')} sur les chantiers aujourd'hui.` : "Personne n'est placé sur un chantier aujourd'hui.")
-                    : (myProject ? "Aujourd'hui, tu es sur :" : "Tu n'es placé sur aucun chantier aujourd'hui."),
-      rows: manager ? members.slice(0, 8).map(m => { const p = state.projects.find(x => x.id === placed.find(a => a.user_id === m.id)?.project_id);
-                return vRow(escapeHtml(memberName(m.id)), escapeHtml(ROLE_LABELS[m.role] || ''), p ? vTag(escapeHtml(vShort(p.name, 20)), 'green') : vTag('Non placé')); }).join('')
-            : (myProject ? vRow(escapeHtml(myProject.name), escapeHtml(projectAddress(myProject))) : '') }),
-    projects: () => ({ title: '🏗️ Chantiers', page: 'projects', cta: 'Ouvrir les chantiers',
-      lead: active.length ? `${plural(active.length, 'chantier')} en cours ou planifié${active.length > 1 ? 's' : ''}. Chaque tâche cochée fait monter l'immeuble.` : 'Aucun chantier en cours. Le terrain est libre.',
-      rows: active.slice(0, 6).map(p => vRow(escapeHtml(p.name), escapeHtml(STATUS_LABELS[p.status]) + (onSite(p.id).length ? ` · ${onSite(p.id).length} sur place` : ''), vTag(`étage ${p.floor} sur ${FLOORS}`, p.floor ? 'amber' : 'slate'))).join('') }),
-    messages: () => ({ title: '📌 Messages', page: 'messages', cta: 'Lire les messages',
-      lead: fresh.length ? `${fresh.length} ${fresh.length > 1 ? 'nouveaux messages' : 'nouveau message'} depuis ta dernière visite.` : 'Rien de nouveau sur le panneau.',
-      rows: (fresh.length ? fresh : msgs).slice(0, 3).map(m => vRow(escapeHtml(m.title), escapeHtml(vShort(m.content, 70)), fresh.includes(m) ? vTag('Nouveau', 'amber') : '')).join('') }),
-    materials: () => ({ title: '📦 Dépôt · Matériel', page: 'materials', cta: 'Entrer dans le dépôt',
-      lead: toOrder.length ? `${plural(toOrder.length, 'commande')} à passer.` : materials.length ? `Rien à commander. ${plural(materials.length, 'article')} au dépôt.` : `Le dépôt est vide. À ranger ici : ${escapeHtml(T.fournitures.toLowerCase())}.`,
-      rows: toOrder.slice(0, 4).map(m => vRow(escapeHtml(m.name), escapeHtml([projectName(m.project_id), m.needed_by ? `pour le ${fmtDate(m.needed_by)}` : ''].filter(Boolean).join(' · ') || 'Sans chantier'), vTag('À commander', 'rose'))).join('') }),
-    tools: () => ({ title: '🔧 Atelier · Outillage', page: 'tools', cta: "Entrer dans l'atelier",
-      lead: broken.length ? `${plural(broken.length, 'outil')} à réparer ou à remplacer.` : tools.length ? `${plural(tools.length, 'outil')}, tout est en état.` : `Aucun outil enregistré pour l'instant. À ranger ici : ${escapeHtml(T.outils.toLowerCase())}.`,
-      rows: broken.slice(0, 4).map(t => vRow(escapeHtml(t.name), escapeHtml(TOOL_LOCATIONS[t.location] || ''), vTag(escapeHtml(TOOL_STATUS[t.status]?.[0] || 'À réparer'), t.status === 'hs' ? 'rose' : 'orange'))).join('') }),
-    rewards: () => ({ title: '🏆 Salle des trophées', page: 'rewards', cta: 'Voir les trophées',
-      lead: r ? `Journal : ${escapeHtml(streakTitle(r).toLowerCase())}.` : "Les trophées de l'équipe.",
-      rows: r ? vRow("Trophées de l'équipe", 'Gagnés ensemble, sans classement', vTag(`${r.trophies.length} sur ${TROPHIES.length}`, 'amber'))
-              + vRow('Lampadaires du village', "Un de plus par jour de journal d'affilée", vTag(`${lit} sur 5 allumé${lit > 1 ? 's' : ''}`, lit ? 'amber' : 'slate')) : '' }),
-    team: () => ({ title: '👷 Équipe', page: 'team', cta: "Voir l'équipe", lead: `${plural(members.length, 'personne')} dans l'équipe.`,
-      rows: members.slice(0, 6).map(m => vRow(escapeHtml(memberName(m.id)), escapeHtml(ROLE_LABELS[m.role] || ''))).join('') }),
-    delivered: () => { const left = next ? next.n - nDone : 0, more = nDone - Math.min(done.length, 5);
-      return { title: '🏡 Chantiers livrés', page: 'projects', cta: 'Voir les chantiers',
-        lead: nDone ? `<b class="text-slate-200">${plural(nDone, 'chantier')} livré${nDone > 1 ? 's' : ''}</b>, ${nDone > 1 ? 'chacun ' : ''}avec sa maison ${escapeHtml(T.maison)}, ${escapeHtml(T.rue.replace(/^R/, 'r'))}. ${next ? `Encore ${left} et ${escapeHtml(next.quoi)}.` : 'La rue a passé tous ses paliers, et elle continue de grandir.'}`
-                    : `Aucun chantier livré pour l'instant. Passe un chantier en « Terminé » : sa maison se posera ici, ${escapeHtml(T.rue.replace(/^R/, 'r'))}.`,
-        rows: (next ? vRow('Prochain palier', `${escapeHtml(next.nom)}, au ${next.n}${next.n === 1 ? 'er' : 'e'} chantier livré`, vTag(`${nDone} sur ${next.n}`, nDone ? 'amber' : 'slate'))
-                    : vRow('Paliers de la rue', 'Tous atteints', vTag(`${V_STEPS.length} sur ${V_STEPS.length}`, 'green')))
-          + done.slice(0, 5).map(p => vRow(escapeHtml(p.name), escapeHtml([p.city, p.end_date ? `fin prévue le ${fmtDate(p.end_date)}` : ''].filter(Boolean).join(' · ')), vTag(escapeHtml(STATUS_LABELS[p.status] || 'Terminé'), p.status === 'termine' ? 'green' : 'slate'))).join('')
-          + (more > 0 ? `<p class="text-xs text-slate-500 px-1 pt-1" data-more-done>${done.length ? `Et ${plural(more, 'autre')}, à retrouver dans Chantiers.` : 'À retrouver dans Chantiers.'}</p>` : '') }; },
-    contractors: () => ({ title: '🚐 Intervenants', page: 'contractors', cta: 'Voir les intervenants', lead: 'Ton carnet de sous-traitants et d\'intervenants, avec leur rôle et leur prix par chantier.', rows: '' }),
-  };
-  sites.forEach(p => { sheets[`site:${p.id}`] = () => ({ title: `🏗️ ${p.name}`, page: 'projects', cta: 'Voir les chantiers',
-    lead: p.total ? `${p.done} tâche${p.done > 1 ? 's' : ''} faite${p.done > 1 ? 's' : ''} sur ${p.total} : étage ${p.floor} sur ${FLOORS}.` : 'Aucune tâche pour ce chantier : ajoutes-en pour le faire monter.',
-    rows: vRow('Statut', '', vTag(escapeHtml(STATUS_LABELS[p.status]), p.status === 'en_cours' ? 'amber' : 'slate'))
-        + vRow("Sur place aujourd'hui", onSite(p.id).length ? names(onSite(p.id)) : 'Personne de placé')
-        + (projectAddress(p) ? vRow('Adresse', escapeHtml(projectAddress(p)), mapLink(p)) : '') }); });
-
-  let busy = false;
-  const enter = key => {
-    if (busy || !sheets[key]) return;
-    busy = true;
-    const group = $$('[data-b][role]', svg).find(g => g.dataset.b === key) || $$('[data-b][role]', svg).find(g => g.dataset.b === 'projects');
-    $$('[data-b].on', svg).forEach(g => g.classList.remove('on'));
-    group?.classList.add('on');
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches, to = SPOTS[key];
-    if (to) meEl.style.transform = `translate(${to[0]}px,${to[1]}px)`;
-    setTimeout(() => {
-      busy = false;
-      if (!svg.isConnected) return;
-      const s = sheets[key]();
-      const el = (innerWidth < 768 ? openSheet : openPanel)(s.title, `
-        <div class="px-2 pb-2" data-village-sheet="${escapeHtml(key)}">
-          <p class="text-sm text-slate-400 mb-3">${s.lead}</p>
-          ${s.rows ? `<div class="space-y-2">${s.rows}</div>` : ''}
-          <button type="button" data-enter class="mt-4 w-full bg-brand-500 hover:bg-brand-400 text-onbrand font-bold py-3 rounded-xl transition">${escapeHtml(s.cta)}</button>
-        </div>`);
-      $('[data-enter]', el).addEventListener('click', () => { el.remove(); navigate(s.page); });
-      const obs = new MutationObserver(() => { if (!el.isConnected) { obs.disconnect(); group?.classList.remove('on'); group?.focus?.({ preventScroll: true }); } });
-      obs.observe(document.body, { childList: true });
-    }, still || !to ? 0 : 320);
-  };
-  svg.addEventListener('click', e => { const g = e.target.closest('[data-b]'); if (g) enter(g.dataset.b); });
-  svg.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[data-b]')) { e.preventDefault(); enter(e.target.dataset.b); } });
+  m.sites.forEach((p, i) => { b[`site:${p.id}`] = { label: vShort(p.name, i ? 13 : 17), sub: p.status === 'planifie' && !p.floor ? 'planifié' : `étage ${p.floor} sur ${FLOORS}`, aria: `Chantier ${p.name} : étage ${p.floor} sur ${FLOORS}` }; });
+  return b;
 }
 
+// Les recompenses ne sont pas relues ici apres un geste : une fete ne coupe jamais une serie (voir settle)
+async function readHome(h, force, withRewards = true) {
+  const today = todayISO();
+  await Promise.all([
+    withRewards ? loadRewards(force && !!rewards).catch(() => null) : null, force || loadFailed.has('projects') ? loadProjects() : null,
+    loadTable('todos', force), loadTable('materials', force), loadTable('tools', force), loadTable('announcements', force), loadMembers(force),
+    readTable('assignments', () => supa.from('assignments').select('*').gte('day', addDays(today, -14)).lte('day', addDays(today, 8)), h.at ? h.plan : null).then(rows => { h.plan = rows; }),
+  ]);
+  if (!force && h.plan.some(a => !state.projects.some(p => p.id === a.project_id))) await loadProjects();   // un chantier cree entre-temps
+  h.at = Date.now();
+}
+
+// Le village. Rend { refresh, mark } : `refresh` ne refait que les morceaux qui ont change, `mark` entoure un batiment et y mene le personnage.
+function paintVillage(box, h, onTap) {
+  let svg, parts, lit = null, tagged = '';
+  // ce qui est nouveau depuis la derniere visite se pose avec un petit mouvement (une seule fois)
+  const first = homeModel(h), livKey = `gc.v.liv.${state.company?.id || ''}`, seen = lsGet(livKey), from = seen != null && Number(seen) < first.nDone ? Number(seen) : null;
+  lsSet(livKey, String(first.nDone));
+  const color = (m, id) => V_PAWN[Math.max(0, m.members.findIndex(x => x.id === id)) % V_PAWN.length];
+  const draw = m => {
+    const mySite = m.mine(m.today), at = mySite && h.siteIds.includes(mySite.id) ? spot(m, `site:${mySite.id}`) : [196, 310];
+    return villageSvg(villageLabels(m), { sites: m.sites, team: m.manager, van: m.van, lit: m.lit, at, trade: m.T, crates: { ordered: m.ordered.length, stock: m.stock.length },
+      pawns: m.sites.map(p => m.placed(m.day).filter(a => a.project_id === p.id && a.user_id !== m.me).map(a => color(m, a.user_id))), tag: m.day === m.today ? '' : E.cap(E.dayShort(m.day, m.today)),
+      liv: { count: m.nDone, names: m.done.map(p => p.name), from } });
+  };
+  const spot = (m, key) => key.startsWith('site:') ? (h.siteIds.indexOf(key.slice(5)) === 1 ? [353, 236] : [276, 232])
+    : { todos: [195, 154], planning: [81, 238], projects: [276, 232], messages: [372, 52], materials: [46, 440], tools: [210, 440], rewards: [124, 84], team: [345, 440], contractors: [92, 312],
+        delivered: [V_HX(Math.max(0, Math.min(m.nDone, V_CAP) - 1)) + 13.5, 551] }[key];
+  const build = m => { const d = draw(m); parts = d.parts; box.innerHTML = `<div class="village -mx-5 md:mx-auto">${d.svg}</div>`; svg = $('svg', box); requestAnimationFrame(() => svg.isConnected && fitVillagePills(svg)); };
+  const group = key => $$('[data-b][role]', svg).find(g => g.dataset.b === key) || (key?.startsWith('site:') ? $$('[data-b][role]', svg).find(g => g.dataset.b === 'projects') : null);
+  box.hidden = false;
+  build(first);
+  const api = {
+    refresh() {
+      const m = homeModel(h), d = draw(m), keys = [...d.parts.keys()];
+      if (keys.length !== parts.size || keys.some(k => !parts.has(k))) { build(m); return api.mark(tagged, false); }   // un batiment de plus ou de moins : on redessine
+      const focused = document.activeElement?.closest?.('.village [data-b][role]')?.dataset.b;
+      keys.filter(k => d.parts.get(k) !== parts.get(k)).forEach(k => {
+        const g = $$('[data-part]', svg).find(x => x.dataset.part === k);
+        g.innerHTML = d.parts.get(k);
+        g.classList.remove('v-pulse'); void g.getBoundingClientRect(); g.classList.add('v-pulse');
+      });
+      parts = d.parts;
+      if (focused && document.activeElement === document.body) group(focused)?.focus({ preventScroll: true });
+      fitVillagePills(svg);
+      api.mark(tagged, false);
+    },
+    mark(key, walk = true) {
+      tagged = key;
+      $$('[data-b].on', svg).forEach(g => g.classList.remove('on'));
+      lit = key ? group(key) : null;
+      lit?.classList.add('on');
+      if (!walk || !key) return;
+      const to = spot(homeModel(h), lit ? lit.dataset.b : key);
+      if (to) $('.v-me', svg).style.transform = `translate(${to[0]}px,${to[1]}px)`;
+    },
+    // le batiment dont on parle reste visible entre l'en-tete et l'établi : la page defile juste assez
+    reveal(top, bottom) {
+      if (!lit) return;
+      const a = lit.getBoundingClientRect(), b = a.bottom + 26, by = b > bottom ? Math.min(b - bottom, a.top - top) : a.top < top ? a.top - top : 0;
+      if (Math.abs(by) > 2) window.scrollBy({ top: by, behavior: reduced() ? 'auto' : 'smooth' });
+    },
+    focus: key => group(key)?.focus({ preventScroll: true }),
+  };
+  box.addEventListener('click', e => { const g = e.target.closest('[data-b]'); if (g) onTap(g.dataset.b); });
+  box.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[data-b]')) { e.preventDefault(); onTap(e.target.dataset.b, true); } });
+  return api;
+}
+
+// Ouvre l'accueil : lit les donnees, pose le village (ou non) et l'établi
+async function openHome(node, { village, force }) {
+  const h = { plan: [], day: null, siteIds: null, at: 0, changed: null };
+  await readHome(h, force);
+  const host = $('[data-bind="etabli"]', node), hintBox = $('[data-bind="home-hint"]', node), manager = canManage();
+  const hint = () => { if (!village) return;
+    const m = homeModel(h), n = bench.count(), off = E.offName(m.today), mine = m.own.length, lost = ['projects', 'todos', 'materials', 'assignments', 'announcements', 'members'].some(m.bad);
+    const line = lost ? "Je n'ai pas tout pu lire" : manager ? (off ? `C'est ${off}` : n ? `${plural(n, 'chose')} à régler` : 'Rien à régler') : mine ? `${plural(mine, 'tâche')} pour toi` : 'Rien de noté pour toi';
+    hintBox.innerHTML = `<div class="text-xs text-slate-400 leading-tight truncate">${E.cap(E.fullDay(m.today))}</div><div class="font-bold text-slate-200 leading-tight mt-0.5" data-bind="to-see">${line}</div>`; };
+  const api = {
+    get at() { return h.at; }, busy: () => bench.busy(),
+    patch() { v?.refresh(); hint(); h.changed?.(); },
+    get plan() { return h.plan; },
+    async refresh() { await readHome(h, true, false); if (home !== api) return; api.patch(); bench.repaint(); settle(); },
+    onChange(fn) { h.changed = fn; },
+    close() { bench.close(); },
+  };
+  const v = village ? paintVillage($('[data-bind="village"]', node), h, (key, keys) => bench.tap(key, keys)) : null;
+  const bench = openBench(host, h, v, { patch: () => api.patch(), refresh: () => readHome(h, true, false).then(() => api.patch()) });
+  hint();
+  return api;
+}
+// De retour dans l'appli : si ce qui est affiche a plus d'une minute et que rien n'est en cours, on relit sans rien bousculer
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && state.profile && home && Date.now() - home.at > 60000 && allCalm()) home.refresh().catch(() => {});
+});
+
+// ============================================================
+// L'ÉTABLI : une vraie chose à régler, sous le pouce
+// ============================================================
+// Toucher = une ligne modifiee dans la base ; le village ne change qu'une fois l'enregistrement confirme ;
+// « Annuler » reste jusqu'au geste suivant et n'ecrase jamais ce qu'un collegue a change entre-temps.
+const NET_ERROR = /failed to fetch|networkerror|load failed|fetch failed|network request failed|connection was lost|délai dépassé/i;
+const isNetError = e => NET_ERROR.test(String(e?.message ?? e));
+const ask = async query => { const { data, error } = await withTimeout(query, 8000); if (error) throw error; return data; };
+const readRow = (table, id) => ask(supa.from(table).select('*').eq('id', id).maybeSingle());
+const todoState = done => ({ done, done_at: done ? new Date().toISOString() : null, done_by: done ? state.user.id : null });
+const putLocal = (rows, id, values) => { const r = (rows || []).find(x => x.id === id); if (r) Object.assign(r, values); };
+const holds = (row, values) => !!row && Object.keys(values).every(k => (row[k] ?? null) === (values[k] ?? null));
+// Change une ligne seulement si elle est encore comme on l'a vue : 'ok', 'same' (deja a cette valeur) ou 'moved' (un collegue est passe)
+async function swapRow(table, id, from, to, extra = {}) {
+  let q = supa.from(table).update({ ...to, ...extra }).eq('id', id);
+  for (const k in from) q = from[k] == null ? q.is(k, null) : q.eq(k, from[k]);
+  if ((await ask(q.select('id')))?.length) return 'ok';
+  const row = await readRow(table, id);
+  if (holds(row, to)) return 'same';
+  if (holds(row, from)) throw new Error('permission denied');   // rien n'a bouge et rien n'est ecrit : la base refuse
+  return 'moved';
+}
+// Le texte en cours d'ajout survit a un changement de page ; chaque ligne garde son numero, donc un renvoi ne cree jamais de doublon
+let draftKeep = { who: null, text: '', ids: new Map() };
+const unitFor = (n, u) => n < 2 && MAT_UNITS.includes(u) && /s$/.test(u) ? u.slice(0, -1) : u || '';
+// « Plus tard » : la carte revient le lendemain. Garde sur l'appareil, rien en base.
+const laterKey = () => `gc.v.later.${state.user.id}`;
+function laterCards() { let all = {}; try { all = JSON.parse(lsGet(laterKey()) || '{}') || {}; } catch (e) {} const today = todayISO(); return Object.fromEntries(Object.entries(all).filter(([, d]) => d === today)); }
+function setLater(key, on) { const all = laterCards(); if (on) all[key] = todayISO(); else delete all[key]; lsSet(laterKey(), JSON.stringify(all)); }
+
+function openBench(host, h, village, app) {
+  const manager = canManage(), me = state.user.id, calm = { name: manager ? 'queue' : 'day' };
+  const ui = { view: calm, back: [], done: 0, later: 0, bar: null, note: null, busy: false, until: 0, split: new Set(), rows: {}, ids: {}, open: null, full: null,
+    get draft() { return draftKeep.who === me ? draftKeep.text : ''; }, set draft(text) { draftKeep = { who: me, text, ids: draftKeep.who === me ? draftKeep.ids : new Map() }; }, fold: lsGet('gc.v.fold') === '1', still: false };
+  let acts = [], painted = '', frame = 0, shown = false;
+  host.hidden = !manager && !village;   // en presentation classique, le compagnon a deja « Ma journée »
+  host.classList.toggle('flat', !village);
+
+  const clock = () => new Date().getHours(), esc = escapeHtml;
+  const proj = id => state.projects.find(p => p.id === id);
+  const where = id => projectName(id) || 'Général';
+  const model = () => homeModel(h);
+  const facts = m => [{ todos: m.todos, materials: m.materials, messages: m.fresh, members: m.members, projects: state.projects, assignments: h.plan, failed: loadFailed, later: laterCards(), split: ui.split }, { today: m.today, hour: clock() }, state.profile.role];
+  const queue = (m = model()) => E.buildQueue(...facts(m));
+  // une relecture lancee par un geste : l'écran suit quand elle arrive
+  const reread = () => { app.refresh().then(() => repaint()).catch(() => {}); };
+
+  // ---------- petits morceaux d'ecran ----------
+  const on = fn => acts.push(fn) - 1;
+  const btn = (label, fn, { cls = 'et-btn', k = label, aria = '', more = '' } = {}) => `<button type="button" class="${cls}" data-et="${on(fn)}" data-k="${esc(k)}"${aria ? ` aria-label="${esc(aria)}"` : ''}${more}>${esc(label)}</button>`;
+  const link = (label, href, blank) => `<a class="et-btn" href="${esc(href)}" data-k="${esc(label)}"${blank ? ' target="_blank" rel="noopener"' : ''}>${esc(label)}</a>`;
+  // un seul champ photo, hors de ce qui est repeint : la photo arrive meme si l'accueil s'est relu pendant la prise de vue
+  const pick = document.createElement('input');
+  Object.assign(pick, { type: 'file', accept: 'image/*', className: 'sr-only', tabIndex: -1 }); pick.setAttribute('capture', 'environment'); pick.setAttribute('aria-hidden', 'true'); pick.dataset.photo = '';
+  host.after(pick);
+  const photoBtn = p => btn('Photo', () => { pick.dataset.photo = p.id; pick.value = ''; pick.click(); }, { k: 'photo' });
+  const line = (main, sub = '', right = '', key = '') => `<div class="et-line"${key ? ` data-line="${esc(key)}"` : ''}><div class="et-line-t"><b>${main}</b>${sub ? `<span>${sub}</span>` : ''}</div>${right ? `<div class="et-line-r">${right}</div>` : ''}</div>`;
+  const para = t => `<p class="et-p">${t}</p>`;
+  const none = t => `<p class="et-none">${t}</p>`;
+  const oops = (what, k = what) => `<div class="et-oops" role="alert"><span>Je n'ai pas pu lire ${esc(TABLE_WORDS[what])}.</span>${btn('Réessayer', b => reload(b), { k: 'again:' + k })}</div>`;
+  const rest = (n, word) => n > 0 ? none(`Et ${plural(n, word)}, dans la page complète.`) : '';
+  // une ligne de liste et son geste ; une fois le geste fait, la ligne reste a sa place avec « Annuler »
+  const undoLine = key => { const u = ui.rows[key]; return u ? btn('Annuler', b => undo(u, b), { cls: 'et-btn sm', k: 'undo:' + key, aria: `Annuler. ${u.text}` }) : ''; };
+
+  // ---------- naviguer dans l'établi ----------
+  const go = (view, push = true) => { if (push) ui.back.push(ui.view); ui.view = view; ui.rows = {}; ui.ids = {}; ui.open = null; ui.sure = null; ui.still = false; ui.nav = true; paint(true); };
+  const back = () => { const from = ui.view; ui.view = ui.back.pop() || calm; ui.rows = {}; ui.ids = {}; ui.open = null; ui.sure = null; paint(true); if (ui.view === calm && from.key) village?.focus(from.key); };
+  const setFold = v => { ui.fold = v; lsSet('gc.v.fold', v ? '1' : null); };
+  const sheetOf = key => key.startsWith('site:') ? { name: 'site', id: key.slice(5), key } : { name: key, key };
+  // le batiment dont parle l'ecran en cours
+  const target = () => { const v = ui.view; if (v.name === 'queue') return ui.card?.b || null; if (v.name === 'day') { const p = model().mine(todayISO()); return p ? `site:${p.id}` : null; }
+    return v.key || (v.name === 'add' ? (v.project ? `site:${v.project}` : 'todos') : ['place'].includes(v.name) ? 'planning' : v.name === 'give' ? 'todos' : null); };
+
+  // ---------- un geste : ecrire, verifier, montrer ----------
+  const wait = (b, word) => { ui.busy = true; ui.note = null; writes++; host.setAttribute('aria-busy', 'true'); $$('textarea, select', host).forEach(x => { if (x.matches('select')) x.disabled = true; else x.readOnly = true; }); if (b) { b.textContent = word; b.classList.add('wait'); } };
+  const free = () => { ui.busy = false; writes++; ui.until = performance.now() + 600; host.removeAttribute('aria-busy'); $$('textarea, select', host).forEach(x => { x.disabled = x.readOnly = false; }); };
+  const locked = () => ui.busy || performance.now() < ui.until;
+  const tell = text => { ui.say = text; };
+  // g = { run, probe, apply, undo, revert, row, name, blind } — `blind` : apres une coupure, rien ne prouve que l'ecriture est de nous, donc pas d'« Annuler » ; run rend 'same' ou 'moved' si rien n'a ete ecrit, sinon le resultat ; probe dit si l'ecriture etait passee malgre la coupure
+  async function gesture(b, g) {
+    if (locked()) return;
+    const inQueue = ui.view.name === 'queue' || !!g.queued, card = ui.card;
+    wait(b, 'On enregistre…');
+    let res = null, note = null, stale = false, blind = false;
+    try {
+      res = await g.run();
+      if (res === 'same' || res === 'moved') { note = { text: res === 'same' ? "C'était déjà fait." : "Ça vient de changer. Voici où ça en est." }; res = null; stale = true; }
+    } catch (e) {
+      if (!isNetError(e)) note = { text: friendly(e.message) };
+      else {
+        let through; try { through = await g.probe(); } catch (x) { through = undefined; }   // la reponse s'est peut-etre perdue, pas l'ecriture
+        if (through) { res = through; blind = !!g.blind; }
+        else note = { text: through === undefined ? 'Pas de réseau. Réessaie quand ça capte.' : /délai/i.test(e.message) ? "Le réseau est lent. Je ne sais pas si c'est enregistré." : "Pas de réseau. Ce n'est pas enregistré.", retry: x => gesture(x, g) };
+      }
+    }
+    free();
+    if (state.user?.id !== me) return;                                     // quelqu'un d'autre s'est connecte
+    if (!host.isConnected) {                                              // l'ecran a change pendant l'envoi : on garde le resultat, et un echec se dit quand meme
+      if (res) { g.apply(res); settle(); } else notify(g.name ? `${note.text.replace(/\.$/, '')} : ${g.name}.` : note.text, 'error');
+      return;
+    }
+    if (res) {
+      const text = g.apply(res), u = { text, queued: inQueue, row: g.row, undo: g.undo && !blind && (() => g.undo(res)), revert: () => g.revert(res), show: g.show };
+      ui.bar = u; if (g.row) ui.rows[g.row] = u; if (inQueue) ui.done++;
+      tell(text); settle();
+      app.patch();
+      if (g.after) return g.after();
+    } else {
+      ui.note = note; tell(note.text);
+      if (stale) await app.refresh().catch(() => {});
+    }
+    paint(!!res && card !== ui.card);
+  }
+  async function undo(u, b) {
+    if (locked()) return;
+    wait(b, 'On annule…');
+    try {
+      let r;
+      try { r = await u.undo(); } catch (e) { if (!isNetError(e)) throw e; r = await u.undo(); }   // la reponse s'est perdue ? refaire la meme annulation ne change rien de plus
+      if (r === 'moved') { ui.note = { text: "Ça a changé entre-temps, rien n'a été annulé." }; await app.refresh().catch(() => {}); }
+      else { const part = r !== 'ok' && r !== 'same'; u.revert(); ui.note = { text: part ? r : 'Annulé.' }; if (part) await app.refresh().catch(() => {}); if (u.queued && ui.done) ui.done--; if (u.later && ui.later) ui.later--; settle(); app.patch(); }
+      if (ui.bar === u) ui.bar = null;
+      Object.keys(ui.rows).forEach(k => { if (ui.rows[k] === u) delete ui.rows[k]; });
+    } catch (e) {
+      if (!host.isConnected) notify("Pas de réseau. Je ne sais pas si l'annulation est passée.", 'error');
+      ui.note = isNetError(e) ? { text: "Pas de réseau. Je ne sais pas si l'annulation est passée.", retry: x => undo(u, x) } : { text: friendly(e.message) };
+    }
+    free(); if (state.user?.id !== me) return; tell(ui.note.text);
+    if (host.isConnected) paint();
+  }
+  async function reload(b) { if (ui.busy) return; wait(b, 'Je relis…'); await app.refresh().catch(() => {}); free(); ui.until = 0; ui.ids = {}; if (host.isConnected) paint(true); }
+  // mettre de cote, marquer lu : sur l'appareil seulement, donc immediat
+  function local(text, apply, revert, later = false) {
+    if (locked()) return;
+    const inQueue = ui.view.name === 'queue';
+    apply(); ui.until = performance.now() + 600; ui.note = null;
+    ui.bar = { text, queued: inQueue && !later, later, undo: async () => 'ok', revert };
+    if (inQueue) { if (later) ui.later++; else ui.done++; }
+    tell(text); app.patch(); paint(inQueue);
+  }
+  const later = c => local('Mis de côté jusqu\'à demain', () => E.laterKeys(c).forEach(k => setLater(k, true)), () => E.laterKeys(c).forEach(k => setLater(k, false)), true);
+
+  // ---------- les gestes ----------
+  const G = {
+    todo: t => { const old = { done: t.done, done_at: t.done_at, done_by: t.done_by }; return { row: `todo:${t.id}`, name: t.title,
+      run: async () => { const r = await readRow('todos', t.id); if (!r) return 'moved'; if (r.done) return 'same'; await ask(supa.rpc('set_todo_done', { p_todo_id: t.id, p_done: true })); return 'ok'; },
+      probe: async () => { const r = await readRow('todos', t.id); return !!r?.done && r.done_by === me; },
+      apply: () => floorAfter(t.project_id, () => putLocal(cache.todos, t.id, todoState(true))) || `Fait : ${t.title}`,
+      undo: async () => { const r = await readRow('todos', t.id); if (!r || (r.done && r.done_by !== me)) return 'moved'; if (r.done) await ask(supa.rpc('set_todo_done', { p_todo_id: t.id, p_done: false })); return 'ok'; },
+      revert: () => putLocal(cache.todos, t.id, { ...old, done: false, done_at: null, done_by: null }) }; },
+    // echeance ou personne : une seule colonne change, et seulement si elle est encore comme affichee
+    todoSet: (t, col, value, text) => { const from = { [col]: t[col] ?? null }, to = { [col]: value }; return { row: `set:${t.id}`, name: t.title, blind: true,
+      run: () => swapRow('todos', t.id, { ...from, done: false }, to), probe: async () => holds(await readRow('todos', t.id), to), apply: () => { putLocal(cache.todos, t.id, to); return text; },
+      undo: () => swapRow('todos', t.id, to, from), revert: () => putLocal(cache.todos, t.id, from) }; },
+    // un ou plusieurs articles passent d'un statut a l'autre ; la base rend ceux qu'elle a vraiment changes
+    stock: (items, from, to, text) => { const ids = items.map(m => m.id); return { row: `mat:${ids[0]}`, name: items.length > 1 ? plural(items.length, 'article') : items[0].name, blind: true,
+      run: async () => { const got = (await ask(supa.from('materials').update({ status: to }).in('id', ids).eq('status', from).select('id'))).map(x => x.id);
+        if (got.length) return got;
+        const now = await ask(supa.from('materials').select('*').in('id', ids)); if (now.length && now.every(x => x.status === from)) throw new Error('permission denied'); return now.length === ids.length && now.every(x => x.status === to) ? 'same' : 'moved'; },
+      probe: async () => (await ask(supa.from('materials').select('*').in('id', ids))).filter(x => x.status === to).length === ids.length ? ids : null,
+      apply: got => { const miss = ids.length - got.length; got.forEach(id => { putLocal(cache.materials, id, { status: to }); if (to === 'commande') setLater(`hold:got:${id}`, true); });   // commande a l'instant : « c'est arrivé ? » attend demain
+        if (miss) reread();
+        return miss ? `${plural(got.length, 'article')} ${E.cap(MAT_STATUS[to][0]).toLowerCase()}${got.length > 1 ? 's' : ''}, ${miss > 1 ? `${miss} l'étaient` : "1 l'était"} déjà.` : text; },
+      undo: async got => { const n = (await ask(supa.from('materials').update({ status: from }).in('id', got).eq('status', to).select('id'))).length; if (n === got.length) return 'ok';
+        const now = await ask(supa.from('materials').select('*').in('id', got)); return now.every(x => x.status === from) ? 'ok' : n ? "Annulé, sauf ce qui a changé entre-temps." : 'moved'; },
+      revert: got => got.forEach(id => { putLocal(cache.materials, id, { status: from }); setLater(`hold:got:${id}`, false); }) }; },
+    tool: t => { const old = t.status; return { row: `tool:${t.id}`, name: t.name, blind: true,
+      run: () => swapRow('tools', t.id, { status: old }, { status: 'ok' }), probe: async () => holds(await readRow('tools', t.id), { status: 'ok' }), apply: () => { putLocal(cache.tools, t.id, { status: 'ok' }); return `${old === 'hs' ? 'Remis en service' : 'Réparé'} : ${t.name}`; },
+      undo: () => swapRow('tools', t.id, { status: 'ok' }, { status: old }), revert: () => putLocal(cache.tools, t.id, { status: old }) }; },
+    // placer des personnes qui n'ont rien ce jour-la ; si un collegue a place quelqu'un entre-temps, son choix reste
+    place: (rows, day, text, row) => { const add = rows.map(r => ({ id: crypto.randomUUID(), company_id: state.company.id, project_id: r.project_id, user_id: r.user_id, day })), ids = add.map(a => a.id);
+      const drop = got => { h.plan = h.plan.filter(a => !got.includes(a.id)); };
+      return { row, name: 'le planning',
+        run: async () => { const got = (await ask(supa.from('assignments').upsert(add, { onConflict: 'user_id,day', ignoreDuplicates: true }).select('id'))).map(x => x.id); if (got.length) return got;
+          const mine = (await ask(supa.from('assignments').select('*').in('id', ids))).map(x => x.id); return mine.length ? mine : 'moved'; },
+        probe: async () => { const got = (await ask(supa.from('assignments').select('*').in('id', ids))).map(x => x.id); return got.length ? got : null; },
+        apply: got => { drop(got); add.filter(a => got.includes(a.id)).forEach(a => h.plan.push({ ...a, created_by: me, created_at: new Date().toISOString() })); if (got.length < ids.length) reread(); return text(got.length); },
+        undo: async got => { let n = 0;
+          for (const p of new Set(add.map(a => a.project_id))) { const mine = add.filter(a => a.project_id === p && got.includes(a.id)).map(a => a.id); if (mine.length) n += (await ask(supa.from('assignments').delete().in('id', mine).eq('project_id', p).select('id'))).length; }
+          if (n === got.length) return 'ok';
+          const left = (await ask(supa.from('assignments').select('*').in('id', got))).length; if (left) reread();
+          return !left ? 'ok' : n ? "Annulé, sauf ce qui a changé entre-temps." : 'moved'; },
+        revert: drop }; },
+    move: (a, to, text, row) => { const mark = { created_at: new Date().toISOString(), created_by: me }, old = { project_id: a.project_id, created_at: a.created_at, created_by: a.created_by ?? null }; return { row, name: 'le planning',
+      // la date est renouvelee : c'est elle que regarde la cloche de la personne deplacee
+      run: () => swapRow('assignments', a.id, { project_id: a.project_id }, { project_id: to }, mark), probe: async () => { const r = await readRow('assignments', a.id); return r?.project_id === to && Date.parse(r.created_at) === Date.parse(mark.created_at); },
+      apply: () => { putLocal(h.plan, a.id, { project_id: to, ...mark }); return text; },
+      undo: () => swapRow('assignments', a.id, { project_id: to }, { project_id: old.project_id }, { created_at: old.created_at, created_by: old.created_by }), revert: () => putLocal(h.plan, a.id, old) }; },
+    unplace: (a, text, row) => { const copy = { ...a }; return { row, name: 'le planning',
+      run: async () => { if ((await ask(supa.from('assignments').delete().eq('id', a.id).eq('project_id', a.project_id).select('id'))).length) return 'ok'; const r = await readRow('assignments', a.id); if (r && r.project_id === a.project_id) throw new Error('permission denied'); return r ? 'moved' : 'same'; },
+      probe: async () => !(await readRow('assignments', a.id)), apply: () => { h.plan = h.plan.filter(x => x.id !== copy.id); return text; },
+      undo: async () => { const { id, company_id, project_id, user_id, day, created_at, created_by } = copy;
+        if ((await ask(supa.from('assignments').upsert([{ id, company_id, project_id, user_id, day, created_at, created_by: created_by ?? null }], { onConflict: 'user_id,day', ignoreDuplicates: true }).select('id'))).length) return 'ok';
+        return holds(await readRow('assignments', id), { project_id }) ? 'ok' : 'moved'; },
+      revert: () => { if (!h.plan.some(x => x.id === copy.id)) h.plan.push(copy); } }; },
+    add: (titles, projectId, rest = []) => { const at = new Date().toISOString(), nth = {}, keep = draftKeep.ids;
+      const idOf = title => { const k = `${projectId || ''}|${title}|${nth[title] = (nth[title] || 0) + 1}`; if (!keep.has(k)) keep.set(k, crypto.randomUUID()); return keep.get(k); };
+      const rows = titles.map(title => ({ id: idOf(title), company_id: state.company.id, project_id: projectId || null, title, category: projectId ? 'Chantier' : null, priority: 'normale' })), ids = rows.map(r => r.id);
+      let last = '';
+      const there = async () => { const got = await ask(supa.from('todos').select('*').in('id', ids)); last = got.map(r => r.updated_at || '').sort().pop() || ''; return got.length ? got.map(r => r.id) : null; };
+      return { name: titles.length > 1 ? plural(titles.length, 'tâche') : titles[0],
+        run: async () => { await ask(supa.from('todos').upsert(rows, { onConflict: 'id', ignoreDuplicates: true }).select('id')); return (await there()) || 'moved'; }, probe: there,
+        apply: got => { draftKeep = { who: me, text: rest.join('\n'), ids: new Map() };
+          cache.todos = [...rows.filter(r => got.includes(r.id)).map(r => ({ details: null, due_date: null, assigned_to: null, done: false, done_at: null, done_by: null, created_by: me, created_at: at, ...r })), ...(cache.todos || []).filter(t => !got.includes(t.id))];
+          return `${plural(got.length, 'tâche')} ajoutée${got.length > 1 ? 's' : ''} : ${where(projectId)}`; },
+        // ce qu'un collegue a complete ou coche depuis l'ajout n'est pas efface
+        undo: async got => { const n = (await ask(supa.from('todos').delete().in('id', got).eq('done', false).lte('updated_at', last).select('id'))).length; if (n === got.length) return 'ok';
+          const left = await ask(supa.from('todos').select('*').in('id', got)); if (left.length) reread(); return !left.length ? 'ok' : n ? 'Annulé, sauf ce qui a changé entre-temps.' : 'moved'; },
+        revert: got => { cache.todos = (cache.todos || []).filter(t => !got.includes(t.id)); }, after: () => rest.length ? paint(true) : back() }; },
+  };
+  const submitAdd = (b, v) => { const all = E.splitTasks(ui.draft); if (all.length) gesture(b, G.add(all.slice(0, E.BATCH), v.project, all.slice(E.BATCH))); };
+
+  // ---------- les mots ----------
+  const needs = (d, t) => d < t ? `Il le fallait le ${E.dayMonth(d, t)}.` : `Il le faut ${E.dayWord(d, t)}.`;
+  const qty = x => Number(x.quantity) > 0 ? `\u00a0· ${Number(x.quantity).toLocaleString('fr-FR')}\u00a0${unitFor(Number(x.quantity), x.unit)}`.trimEnd() : '';
+  const nextDay = t => E.nextWorkday(t), dayLabel = (d, t) => E.cap(E.dayShort(d, t));
+  const whenDue = (t, today) => !t.due_date ? '' : t.due_date < today ? `en retard depuis le ${E.dayMonth(t.due_date, today)}` : t.due_date === today ? "pour aujourd'hui" : `pour ${E.dayWord(t.due_date, today)}`;
+  const given = t => t.assigned_to && !(t.assigned_to === me && !manager) ? (t.assigned_to === me ? 'confiée à toi' : `confiée à ${firstName(t.assigned_to)}`) : '';
+  const shiftTodo = t => { const d = nextDay(todayISO()); return G.todoSet(t, 'due_date', d, `Décalé à ${E.dayShort(d, todayISO())} : ${t.title}`); };
+  const gotAt = (m, site) => G.stock([m], 'commande', site ? 'livre' : 'en_stock', site ? `Livré sur ${where(m.project_id)} : ${m.name}` : `Reçu au dépôt : ${m.name}`);
+  // un fait, jamais un compliment
+  function fact(m) {
+    const d = nextDay(m.today), team = m.placed(d);
+    if (team.length) return `${dayLabel(d, m.today)} : ${plural(team.length, 'personne')} sur ${plural(new Set(team.map(a => a.project_id)).size, 'chantier')}.`;
+    const p = m.active.find(x => x.total && x.done < x.total); return p ? `${p.name} : ${E.goal(p).replace(/^Encore/, 'encore')}` : '';
+  }
+
+  // ---------- les cartes de la file ----------
+  const PLACES = { planning: 'Planning', materials: 'Dépôt', todos: 'Bureau', messages: 'Messages', projects: 'Chantiers' };
+  function card(c, m) {
+    const t = m.today, put = { label: 'Plus tard', run: () => later(c) };
+    if (c.kind === 'start-project') return { title: 'On pose ton premier chantier ?', detail: 'Un nom suffit pour commencer.', main: ['Créer un chantier', () => openProjectModal()], more: [] };
+    if (c.kind === 'start-tasks') return { title: `Qu'est-ce qu'il y a à faire sur ${where(c.project)} ?`, detail: 'Écris ou dicte plusieurs tâches d\'un coup.', main: ['Ajouter des tâches', () => go({ name: 'add', project: c.project })], more: [put] };
+    if (c.kind === 'error') return { title: `Je n'ai pas pu lire ${TABLE_WORDS[c.table]}.`, detail: 'Vérifie ton réseau, puis réessaie.', main: ['Réessayer', b => reload(b)], more: [] };
+    if (c.kind === 'team') {
+      const p = c.plan, names = p.missing.map(firstName), word = E.dayWord(p.target, t), solo = p.missing.length === 1 && p.missing[0] === me, src = p.source && E.dayShort(p.source, t), one = new Set(p.rows.map(r => r.project_id)).size === 1;
+      const why = x => ({ over: 'son chantier est fini', late: `son chantier devait finir le ${E.dayMonth(x.end || t, t)}`, early: "son chantier n'a pas commencé", nothing: 'rien à recopier' })[x.why], left = p.skipped.filter(x => p.rows.length || x.why !== 'nothing').map(x => `${firstName(x.id)} : ${why(x)}.`).join(' ');
+      const choose = { label: 'Choisir', run: () => go({ name: 'planning', key: 'planning', day: p.target }) };
+      const copy = b => gesture(b, { ...G.place(p.rows, p.target, n => `${solo ? `Tu es sur ${where(p.rows[0].project_id)}` : `${plural(n, 'personne')} placée${n > 1 ? 's' : ''}`} ${word}.${left ? ' ' + left : ''}`), show: p.target });
+      return { title: solo ? `${E.cap(word)}, tu es où ?` : `${plural(names.length, 'personne')} sans chantier ${word}`, detail: solo ? (p.rows.length ? '' : 'Choisis ton chantier.') : `${E.list(names)}.${left ? ' ' + left : ''}`,
+        main: p.rows.length ? [`Comme ${src}${solo || one ? ` : ${where(p.rows[0].project_id)}` : ''}`, copy] : ['Choisir', choose.run], more: p.rows.length ? [choose, put] : [put] };
+    }
+    if (c.kind === 'order') {
+      const items = c.items.map(id => m.materials.find(x => x.id === id)), a = items[0], see = { label: 'Voir le dépôt', run: () => go(sheetOf('materials')) };
+      if (items.length > 1) return { title: `${items.length} articles à commander chez ${a.supplier.trim()}`, detail: `${E.list(items.map(x => x.name))}. ${needs(a.needed_by, t).replace('Il le', 'Le premier')}`.replace('Le premier faut', 'Il faut le premier').replace('Le premier fallait', 'Il fallait le premier'),
+        main: ['Tout est commandé', b => gesture(b, G.stock(items, 'a_commander', 'commande', `${items.length} articles commandés`))], more: [{ label: 'Un par un', run: () => { ui.split.add(c.shop); paint(true); } }, put] };
+      return { title: `À commander : ${a.name}${qty(a)}`, detail: [a.project_id ? `Pour ${where(a.project_id)}.` : '', needs(a.needed_by, t), a.supplier ? `Chez ${a.supplier.trim()}.` : ''].filter(Boolean).join(' '),
+        main: ["C'est commandé", b => gesture(b, G.stock([a], 'a_commander', 'commande', `Commandé : ${a.name}`))], more: [put, see] };
+    }
+    if (c.kind === 'got') {
+      const a = m.materials.find(x => x.id === c.items[0]), since = a.needed_by === t ? "Attendu aujourd'hui" : `Attendu depuis le ${E.dayMonth(a.needed_by, t)}`;
+      return { title: `${a.name} : c'est arrivé ?`, detail: `${since}${a.project_id ? ` pour ${where(a.project_id)}` : ''}.`, main: ['Au dépôt', b => gesture(b, gotAt(a, false))],
+        more: [...(a.project_id ? [{ label: 'Sur le chantier', run: b => gesture(b, gotAt(a, true)) }] : []), { ...put, label: 'Pas encore' }] };
+    }
+    if (c.kind === 'todo') {
+      const x = m.todos.find(y => y.id === c.id), d = nextDay(t), old = x.due_date <= addDays(t, -7), move = { label: dayLabel(d, t), run: b => gesture(b, shiftTodo(x)), aria: `Décaler à ${E.dayShort(d, t)}` }, give = { label: 'Donner à…', run: () => go({ name: 'give', id: x.id }) };
+      return { title: x.title, detail: [where(x.project_id), whenDue(x, t), given(x)].filter(Boolean).join(' · '), main: ["C'est fait", b => gesture(b, G.todo(x))], more: old ? [give, move] : [move, give], link: put };
+    }
+    const x = m.msgs.find(y => y.id === c.id), long = x.content.length > 130 || x.content.split('\n').length > 3;
+    return { title: x.title, detail: x.content, lines: ui.full === x.id ? 0 : 3, main: ["J'ai lu", () => local(`Lu : ${x.title}`, () => markRead(x.id, true), () => markRead(x.id, false))],
+      more: [...(long && ui.full !== x.id ? [{ label: 'Lire en entier', run: () => { ui.full = x.id; paint(); } }] : []), put] };
+  }
+
+  // ---------- les fiches ----------
+  // Les lignes affichees a l'ouverture ne bougent plus : une ligne faite reste a sa place jusqu'a la fermeture
+  const keep = (name, rows) => { const ids = ui.ids[name] ||= []; rows.forEach(r => ids.includes(r.id) || ids.push(r.id)); return ids; };   // ce qui arrive ensuite se met au bout
+  function todoLine(x, today, place = true) {
+    const key = `todo:${x.id}`, set = `set:${x.id}`, opened = manager && !x.done && ui.open === x.id, d = nextDay(today), sub = [(typeof place === 'function' ? place(x) : place) ? where(x.project_id) : '', whenDue(x, today), given(x)].filter(Boolean).join(' · ');
+    const text = `<b>${esc(x.title)}</b>${sub ? `<span${x.due_date && x.due_date < today && !x.done ? ' class="late"' : ''}>${esc(sub)}</span>` : ''}`;
+    return `<div class="et-line${x.done ? ' off' : ''}" data-line="${esc(key)}">${manager && !x.done ? `<button type="button" class="et-line-t" data-et="${on(() => { ui.open = opened ? null : x.id; paint(); })}" data-k="open:${esc(x.id)}" aria-expanded="${opened}">${text}</button>` : `<div class="et-line-t">${text}</div>`}
+      <div class="et-line-r">${x.done ? undoLine(key) || vTag('Fait', 'green') : btn("C'est fait", b => gesture(b, G.todo(x)), { cls: 'et-btn sm go', k: key, aria: `C'est fait : ${x.title}` })}</div>
+      ${opened ? `<div class="et-line-x">${btn(dayLabel(d, today), b => gesture(b, shiftTodo(x)), { k: 'shift:' + x.id, aria: `Décaler à ${E.dayShort(d, today)}` })}${btn('Donner à…', () => go({ name: 'give', id: x.id }), { k: 'give:' + x.id })}${undoLine(set)}</div>` : ''}</div>`;
+  }
+  // une ligne reste tant qu'elle est a faire ici, ou qu'on vient d'y toucher ; la limite compte ce qui reste a faire
+  const todoLines = (name, rows, m, max, place) => { let n = 0;
+    const list = keep(name, rows).map(id => m.todos.find(x => x.id === id)).filter(x => x && (rows.includes(x) || ui.rows[`todo:${x.id}`] || ui.rows[`set:${x.id}`])).filter(x => x.done || ++n <= max);
+    return list.map(x => todoLine(x, m.today, place)).join('') + rest(n - max, 'autre'); };
+  function matLine(a, m) {
+    const key = `mat:${a.id}`, opened = ui.open === a.id, sub = [qty(a).slice(3), a.project_id ? where(a.project_id) : '', a.needed_by ? `pour le ${E.dayMonth(a.needed_by, m.today)}` : '', a.supplier || ''].filter(Boolean).join(' · '), tag = vTag(...[esc(MAT_STATUS[a.status][0]), { a_commander: 'rose', commande: 'amber', en_stock: 'green', livre: 'green' }[a.status]]);
+    const right = !manager ? tag : ui.rows[key] && !opened ? undoLine(key) : a.status === 'a_commander' ? btn("C'est commandé", b => gesture(b, G.stock([a], 'a_commander', 'commande', `Commandé : ${a.name}`)), { cls: 'et-btn sm go', k: key, aria: `C'est commandé : ${a.name}` })
+      : a.status === 'commande' ? btn("C'est arrivé", b => { if (!a.project_id) return gesture(b, gotAt(a, false)); ui.open = opened ? null : a.id; paint(); }, { cls: 'et-btn sm go', k: key, aria: `C'est arrivé : ${a.name}`, more: a.project_id ? ` aria-expanded="${opened}"` : '' }) : tag;
+    return `<div class="et-line" data-line="${esc(key)}"><div class="et-line-t"><b>${esc(a.name)}</b><span>${esc([MAT_STATUS[a.status][0].toLowerCase(), sub].filter(Boolean).join(' · '))}</span></div><div class="et-line-r">${right}</div>
+      ${opened && a.status === 'commande' ? `<div class="et-line-x">${btn('Au dépôt', b => gesture(b, gotAt(a, false)), { k: 'depot:' + a.id })}${btn('Sur le chantier', b => gesture(b, gotAt(a, true)), { k: 'site:' + a.id })}</div>` : ''}</div>`;
+  }
+  const msgLine = (x, m) => line(esc(x.title), `<span class="et-clamp">${esc(x.content)}</span>`, m.fresh.includes(x) ? btn("J'ai lu", () => local(`Lu : ${x.title}`, () => markRead(x.id, true), () => markRead(x.id, false)), { cls: 'et-btn sm go', k: 'msg:' + x.id, aria: `J'ai lu : ${x.title}` }) : '');
+  const siteTitle = p => `${p.name} · étage\u00a0${p.floor}\u00a0sur\u00a0${FLOORS}`;
+  const addBtn = (project = '') => manager ? btn('+ Ajouter des tâches', () => go({ name: 'add', project }), { k: 'add' }) : '';
+
+  const SHEETS = {
+    list: m => ({ title: 'Tous les bâtiments', body: [
+        ['todos', 'Bureau', m.bad('todos') ? 'pas lu' : m.open.length ? `${plural(m.open.length, 'tâche')}${m.late.length ? `, ${m.late.length} en retard` : ''}` : 'rien en attente'],
+        ['materials', 'Dépôt', m.bad('materials') ? 'pas lu' : m.toOrder.length ? `${m.toOrder.length} à commander` : m.ordered.length ? `${m.ordered.length} en commande` : 'rien à commander'],
+        ['tools', 'Atelier', m.bad('tools') ? 'pas lu' : m.broken.length ? `${m.broken.length} à réparer` : 'tout est en état'],
+        ['planning', 'Planning', m.bad('assignments') ? 'pas lu' : manager ? `${m.placed(m.today).length || 'personne'} ${m.placed(m.today).length > 1 ? 'placés ' : m.placed(m.today).length ? 'placé ' : ''}aujourd'hui` : m.mine(m.today)?.name || "rien pour toi aujourd'hui"],
+        ...m.active.map(p => [`site:${p.id}`, p.name, `étage ${p.floor} sur ${FLOORS}`]),
+        ...(m.active.length ? [] : [['projects', 'Chantiers', 'aucun en cours']]),
+        ['messages', 'Messages', m.fresh.length ? `${m.fresh.length} ${m.fresh.length > 1 ? 'nouveaux' : 'nouveau'}` : 'rien de nouveau'], ['rewards', 'Trophées', m.r ? `${m.r.trophies.length} sur ${TROPHIES.length}` : ''],
+        ...(manager ? [['team', 'Équipe', plural(m.members.length, 'personne')]] : []), ...(m.van ? [['contractors', 'Intervenants', 'sous-traitants et prix']] : []), ['delivered', 'Chantiers livrés', String(m.nDone || 'aucun')],
+      ].map(([key, name, sub]) => `<button type="button" class="et-door" data-et="${on(() => go(sheetOf(key)))}" data-k="door:${esc(key)}"><b>${esc(name)}</b><span>${esc(sub)}</span></button>`).join('') }),
+    todos: m => ({ title: 'Bureau · À prévoir', page: 'todos', body: m.bad('todos') ? oops('todos')
+        : para(m.open.length ? `${plural(m.open.length, 'tâche')} à faire${m.late.length ? `, dont <b class="text-rose-300">${m.late.length} en retard</b>` : ''}${m.dueToday.length ? `, ${m.dueToday.length} pour aujourd'hui` : ''}.` : 'Aucune tâche en attente.') + todoLines('todos', m.open, m, 25) + addBtn(m.sites[0]?.id) }),
+    materials: m => ({ title: 'Dépôt · Matériel', page: 'materials', body: m.bad('materials') ? oops('materials') : (() => { const ids = keep('mat', [...m.toOrder, ...m.ordered]);
+        return para(m.toOrder.length ? `${plural(m.toOrder.length, 'commande')} à passer.${m.ordered.length ? ` ${m.ordered.length} en route.` : ''}` : m.materials.length ? `Rien à commander.${m.ordered.length ? ` ${plural(m.ordered.length, 'article')} en route.` : ''}` : `Le dépôt est vide. À ranger ici : ${esc(m.T.fournitures.toLowerCase())}.`)
+          + ids.slice(0, 25).map(id => m.materials.find(x => x.id === id)).filter(Boolean).map(a => matLine(a, m)).join('') + rest(ids.length - 25, 'autre') + (m.stock.length ? none(`En stock : ${plural(m.stock.length, 'article')}.`) : ''); })() }),
+    tools: m => ({ title: 'Atelier · Outillage', page: 'tools', body: m.bad('tools') ? oops('tools') : (() => { const ids = keep('tools', m.broken);
+        return para(m.broken.length ? `${plural(m.broken.length, 'outil')} à réparer ou à remplacer.` : m.tools.length ? 'Tout est en état.' : `Aucun outil enregistré. À ranger ici : ${esc(m.T.outils.toLowerCase())}.`)
+          + ids.map(id => m.tools.find(x => x.id === id)).filter(Boolean).map(t => { const key = `tool:${t.id}`; return line(esc(t.name), esc([t.status === 'ok' ? '' : TOOL_STATUS[t.status]?.[0], TOOL_LOCATIONS[t.location]].filter(Boolean).join(' · ')),
+              t.status === 'ok' ? undoLine(key) || vTag('En état', 'green') : manager ? btn(t.status === 'hs' ? 'Remis en service' : 'Réparé', b => gesture(b, G.tool(t)), { cls: 'et-btn sm go', k: key, aria: `${t.status === 'hs' ? 'Remis en service' : 'Réparé'} : ${t.name}` }) : vTag(esc(TOOL_STATUS[t.status]?.[0] || 'À réparer'), t.status === 'hs' ? 'rose' : 'orange'), key); }).join(''); })() }),
+    planning: (m, v) => {
+      const t = m.today, days = [t, nextDay(t)], day = days.includes(v.day) ? v.day : t, team = m.placed(day), tabs = `<div class="et-tabs" role="tablist">${days.map(d => `<button type="button" role="tab" aria-selected="${d === day}" data-et="${on(() => { v.day = d; ui.rows = {}; paint(); })}" data-k="day:${d}">${esc(d === t ? "Aujourd'hui" : d === addDays(t, 1) ? 'Demain' : fmtDay(d))}</button>`).join('')}</div>`;
+      const at = id => m.plan.find(a => a.user_id === id && a.day === day);
+      if (m.bad('assignments')) return { title: 'Planning', page: 'planning', cta: 'Ouvrir la semaine', body: oops('assignments') };
+      if (!manager) return { title: 'Planning', page: 'planning', cta: 'Ouvrir la semaine', body: days.map(d => { const p = m.mine(d); return line(esc(d === t ? "Aujourd'hui" : E.cap(E.dayWord(d, t))), p ? esc([p.name, projectAddress(p)].filter(Boolean).join(' · ')) : 'Rien de prévu pour toi.', p && projectAddress(p) ? `<a class="et-btn sm" href="${esc(mapUrl(p))}" target="_blank" rel="noopener">Y aller</a>` : ''); }).join('') };
+      const empty = E.isOff(day) ? [] : m.active.filter(p => p.status === 'en_cours' && inDates(p, day) && !team.some(a => a.project_id === p.id)), people = m.people.length ? m.people : [];
+      return { title: 'Planning', page: 'planning', cta: 'Ouvrir la semaine', day, body: tabs
+        + para(`${esc(E.cap(E.dayWord(day, t)))} : ${team.length ? `${plural(team.length, 'personne')} sur ${plural(new Set(team.map(a => a.project_id)).size, 'chantier')}` : 'personne de placé'}.${empty.length ? ` Sans personne : ${esc(E.list(empty.map(p => p.name)))}.` : ''}`)
+        + (m.bad('members') ? oops('members') : people.map(x => { const a = at(x.id), key = `who:${x.id}:${day}`; return line(`${esc(memberName(x.id))}${x.id === me ? ' <small>(toi)</small>' : ''}`, a ? esc(where(a.project_id)) : 'sans chantier',
+            undoLine(key) + btn(a ? 'Changer' : 'Placer', () => go({ name: 'place', user: x.id, day, key: 'planning' }), { cls: 'et-btn sm' + (a ? '' : ' go'), k: key, aria: `${a ? 'Changer' : 'Placer'} ${memberName(x.id)}` }), key); }).join(''))
+        + none('Une personne = un chantier par jour.') };
+    },
+    place: (m, v) => {
+      const t = m.today, a = m.plan.find(x => x.user_id === v.user && x.day === v.day), word = E.dayWord(v.day, t), who = v.user === me ? 'Toi' : firstName(v.user);
+      const near = p => p.status === 'en_cours' && inDates(p, v.day) ? 0 : inDates(p, v.day) ? 1 : 2, sites = [...m.active].sort((x, y) => near(x) - near(y));
+      if (ui.sure) { const dest = ui.sure.to && proj(ui.sure.to);
+        return { title: dest ? `${who}, ${word} : ${dest.name} ?` : `Retirer ${who === 'Toi' ? 'ton chantier' : who} du planning ${word} ?`, day: v.day, body: ui.sure.why.map(x => para(esc(x))).join(''), main: [dest ? 'Placer quand même' : 'Retirer quand même', b => choose(b, ui.sure.to, true)], more: [{ label: dest ? 'Choisir un autre chantier' : 'Ne rien changer', run: () => { ui.sure = null; paint(true); } }] }; }
+      return { title: `${who}, ${word} : sur quel chantier ?`, day: v.day, body: sites.map(p => { const n = m.placed(v.day).filter(x => x.project_id === p.id).length, here = a?.project_id === p.id;
+          return `<button type="button" class="et-door${here ? ' here' : ''}" data-et="${on(b => choose(b, p.id))}" data-k="to:${esc(p.id)}"${here ? ' aria-current="true"' : ''}><b>${esc(p.name)}</b><span>${here ? (v.user === me ? 'tu y es déjà' : 'déjà là') : n ? `${n} prévu${n > 1 ? 's' : ''}` : 'personne'}</span></button>`; }).join('')
+        + (sites.length ? '' : none('Aucun chantier en cours ou planifié.')) + (a ? btn('Retirer du planning', b => choose(b, null), { k: 'out' }) : '') };
+    },
+    give: (m, v) => { const x = m.todos.find(y => y.id === v.id); if (!x) return { title: 'Cette tâche n\'existe plus.', body: '' };
+      const give = (b, id) => { if ((x.assigned_to || null) === id) return back(); const g = G.todoSet(x, 'assigned_to', id, id ? `Confié à ${id === me ? 'toi' : firstName(id)} : ${x.title}` : `Confié à personne en particulier : ${x.title}`), queued = ui.back[ui.back.length - 1]?.name === 'queue', key = `todo:${x.id}`;
+        // confiee depuis la file, c'est regle pour aujourd'hui : la carte ne revient que demain si la tache est toujours en retard
+        gesture(b, { ...g, row: null, queued, apply: r => { if (queued) setLater(`hold:${key}`, true); return g.apply(r); }, revert: r => { if (queued) setLater(`hold:${key}`, false); g.revert(r); }, after: back }); };
+      return { title: `« ${x.title} » : à qui ?`, body: m.people.map(p => `<button type="button" class="et-door${x.assigned_to === p.id ? ' here' : ''}" data-et="${on(b => give(b, p.id))}" data-k="to:${esc(p.id)}"><b>${esc(memberName(p.id))}${p.id === me ? ' <small>(toi)</small>' : ''}</b><span>${x.assigned_to === p.id ? 'déjà confiée' : esc(ROLE_LABELS[p.role] || '')}</span></button>`).join('')
+        + btn('Personne en particulier', b => give(b, null), { k: 'nobody' }) }; },
+    site: (m, v) => { const p = m.active.find(x => x.id === v.id); if (!p) return { title: 'Ce chantier n\'est plus en cours.', page: 'projects', cta: 'Voir les chantiers', body: '' };
+      const own = m.open.filter(t => t.project_id === p.id), who = m.placed(m.today).filter(a => a.project_id === p.id).map(a => a.user_id === me ? 'toi' : firstName(a.user_id)), way = m.ordered.filter(x => x.project_id === p.id), got = m.materials.filter(x => x.project_id === p.id && x.status === 'livre');
+      return { title: siteTitle(p), page: 'projects', cta: 'Ouvrir la page complète', body: para(esc(E.goal(p))) + `<div class="et-tools">${photoBtn(p)}${projectAddress(p) ? link('Y aller', mapUrl(p), true) : ''}${manager && p.client_phone ? link('Appeler', `tel:${encodeURIComponent(p.client_phone)}`) : ''}</div>`
+        + (m.bad('todos') ? oops('todos') : todoLines('site', own, m, 15, false)) + addBtn(p.id)
+        + line("Prévus aujourd'hui", m.bad('assignments') ? 'planning pas lu' : who.length ? esc(E.cap(E.list(who))) : 'Personne')
+        + (way.length ? line('Attendu', esc(way.map(x => x.name + (x.needed_by ? `, ${E.dayWord(x.needed_by, m.today)}` : '')).join(' · '))) : '') + (got.length ? line('Livré', esc(got.slice(0, 6).map(x => x.name).join(' · '))) : '')
+        + (projectAddress(p) ? line('Adresse', esc(projectAddress(p))) : '') }; },
+    add: (m, v) => ({ title: v.project ? `À faire sur ${where(v.project)}` : 'Ajouter des tâches', body: `
+        ${v.fixed ? '' : `<label class="et-lab">Chantier<select data-add="project" data-k="add-project" class="et-field">${m.active.map(p => `<option value="${esc(p.id)}"${p.id === v.project ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}<option value=""${v.project ? '' : ' selected'}>Tâche générale</option></select></label>`}
+        <div class="et-dict"><textarea data-add="text" data-k="add-text" rows="3" class="et-field" aria-label="Les tâches, une par ligne" placeholder="Une tâche par ligne. Ou dicte : rails du salon, plaques du couloir, bandes">${esc(ui.draft)}</textarea><div data-add="mic"></div></div><div data-add="seen"></div>`,
+      main: [addLabel(), b => submitAdd(b, v)], more: [] }),
+    projects: m => ({ title: 'Chantiers', page: 'projects', cta: 'Ouvrir les chantiers', body: para(m.active.length ? `${plural(m.active.length, 'chantier')} en cours ou planifié${m.active.length > 1 ? 's' : ''}. Chaque tâche cochée fait monter l'immeuble.` : 'Aucun chantier en cours. Le terrain est libre.')
+        + m.active.map(p => `<button type="button" class="et-door" data-et="${on(() => go(sheetOf(`site:${p.id}`)))}" data-k="door:${esc(p.id)}"><b>${esc(p.name)}</b><span>étage ${p.floor} sur ${FLOORS}</span></button>`).join('') + (manager ? btn('Créer un chantier', () => openProjectModal(), { k: 'new' }) : '') }),
+    messages: m => ({ title: 'Messages', page: 'messages', cta: 'Lire les messages', body: m.bad('announcements') ? oops('announcements')
+        : para(m.fresh.length ? `${m.fresh.length} ${m.fresh.length > 1 ? 'nouveaux messages' : 'nouveau message'}.` : 'Rien de nouveau sur le panneau.') + keep('msgs', m.fresh.length ? sortMessages(m.fresh) : sortMessages(m.msgs).slice(0, 3)).map(id => m.msgs.find(x => x.id === id)).filter(Boolean).map(x => msgLine(x, m)).join('') }),
+    rewards: m => ({ title: 'Salle des trophées', page: 'rewards', cta: 'Voir les trophées', body: m.r ? para(`${esc(journalTitle(m.r))}.`) + line("Trophées de l'équipe", 'Gagnés ensemble, sans classement', vTag(`${m.r.trophies.length} sur ${TROPHIES.length}`, 'amber'))
+        + line('Lampadaires du village', "Un par jour de journal, jusqu'à cinq. Ils restent allumés.", vTag(`${m.lit} sur 5`, m.lit ? 'amber' : 'slate')) : para("Les trophées de l'équipe.") }),
+    team: m => ({ title: 'Équipe', page: 'team', cta: "Voir l'équipe", body: para(`${plural(m.members.length, 'personne')} dans l'équipe.`) + m.members.slice(0, 8).map(x => line(esc(memberName(x.id)), esc(ROLE_LABELS[x.role] || ''))).join('') + rest(m.members.length - 8, 'autre') }),
+    contractors: () => ({ title: 'Intervenants', page: 'contractors', cta: 'Voir les intervenants', body: para("Ton carnet de sous-traitants et d'intervenants, avec leur rôle et leur prix par chantier.") }),
+    delivered: m => { const { nDone, done, nextStep: next, T } = m, left = next ? next.n - nDone : 0, more = nDone - Math.min(done.length, 5), rue = esc(T.rue.replace(/^R/, 'r'));
+      return { title: 'Chantiers livrés', page: 'projects', cta: 'Voir les chantiers', body: para(nDone ? `<b>${plural(nDone, 'chantier')} livré${nDone > 1 ? 's' : ''}</b>, ${nDone > 1 ? 'chacun ' : ''}avec sa maison ${esc(T.maison)}, ${rue}. ${next ? `Encore ${left} et ${esc(next.quoi)}.` : 'La rue a passé tous ses paliers, et elle continue de grandir.'}`
+            : `Aucun chantier livré pour l'instant. Passe un chantier en « Terminé » : sa maison se posera ici, ${rue}.`)
+          + (next ? line('Prochain palier', `${esc(next.nom)}, au ${next.n}${next.n === 1 ? 'er' : 'e'} chantier livré`, vTag(`${nDone} sur ${next.n}`, nDone ? 'amber' : 'slate')) : line('Paliers de la rue', 'Tous atteints', vTag(`${V_STEPS.length} sur ${V_STEPS.length}`, 'green')))
+          + done.slice(0, 5).map(p => line(esc(p.name), esc([p.city, p.end_date ? `fin prévue le ${fmtDate(p.end_date)}` : ''].filter(Boolean).join(' · ')), vTag(esc(STATUS_LABELS[p.status] || 'Terminé'), p.status === 'termine' ? 'green' : 'slate'))).join('')
+          + (more > 0 ? `<p class="et-none" data-more-done>${done.length ? `Et ${plural(more, 'autre')}, à retrouver dans Chantiers.` : 'À retrouver dans Chantiers.'}</p>` : '') }; },
+    // la journee du compagnon : tout est la, a un toucher
+    day: m => { const t = m.today, p = m.mine(t), d = nextDay(t), q = m.mine(d), own = m.own, lost = m.bad('projects') ? 'projects' : m.bad('assignments') ? 'assignments' : '', key = t + (p?.id || '');
+      if (ui.dayKey !== key) { ui.ids = {}; ui.rows = {}; ui.dayKey = key; }   // autre jour ou autre chantier : on repart d'une liste propre
+      return { page: own.length > 15 ? 'todos' : '', cta: 'Voir toutes les tâches', title: lost ? `Je n'ai pas pu lire ${TABLE_WORDS[lost]}.` : p ? `Aujourd'hui, tu es sur ${p.name}.` : E.offName(t) ? `C'est ${E.offName(t)}.` : "Rien de prévu pour toi aujourd'hui.", body: (lost ? oops(lost) : p ? (projectAddress(p) ? para(esc(projectAddress(p))) : '') + `<div class="et-tools">${photoBtn(p)}${projectAddress(p) ? link('Y aller', mapUrl(p), true) : ''}</div>` : E.offName(t) ? '' : para('Vois avec ton chef.'))
+        + (clock() >= E.EVENING && q ? para(`<b>${esc(E.cap(E.dayWord(d, t)))}</b> : ${esc([q.name, projectAddress(q)].filter(Boolean).join(', '))}.`) : '')
+        + `<h3 class="et-h3">À faire</h3>` + (m.bad('todos') ? oops('todos') : keep('day', own).length ? todoLines('day', own, m, 15, x => x.project_id !== p?.id) : none('Rien de noté pour toi.'))
+        + (m.bad('announcements') ? oops('announcements') : keep('news', m.fresh).length ? `<h3 class="et-h3">Messages</h3>` + ui.ids.news.map(id => m.msgs.find(x => x.id === id)).filter(Boolean).map(x => msgLine(x, m)).join('') : '') }; },
+  };
+  const addLabel = () => { const n = Math.min(E.BATCH, E.splitTasks(ui.draft).length); return n > 1 ? `Ajouter les ${n} tâches` : n ? 'Ajouter la tâche' : 'Ajouter des tâches'; };
+  // poser quelqu'un sur un chantier (ou l'en retirer) ; s'il y a une consequence, on l'ecrit d'abord
+  function choose(b, to, sure = false) {
+    if (locked()) return;
+    const v = ui.view, m = model(), t = m.today, a = m.plan.find(x => x.user_id === v.user && x.day === v.day), word = E.dayWord(v.day, t), self = v.user === me, who = firstName(v.user), key = `who:${v.user}:${v.day}`;
+    if (a && a.project_id === to) return back();
+    const why = sure ? [] : E.moveEffects({ projects: state.projects, assignments: m.plan, userId: v.user, to, day: v.day, today: t });
+    if (why.length) { ui.sure = { to, why }; return paint(true); }
+    const text = !to ? `${self ? 'Tu es retiré' : `${who} est retiré`} du planning ${word}.`.replace('retiré du', 'hors du') : self ? `Tu es sur ${where(to)} ${word}.` : `${who} : ${where(to)}, ${word}. C'est dans ses nouveautés.`;
+    const g = !to ? G.unplace(a, text, key) : a ? G.move(a, to, text, key) : G.place([{ user_id: v.user, project_id: to }], v.day, () => text, key);
+    gesture(b, { ...g, after: () => { const u = ui.bar; ui.view = ui.back.pop() || calm; ui.sure = null; ui.rows = { [key]: u }; paint(true); } });
+  }
+
+  // ---------- peindre ----------
+  function screen(m) {
+    const v = ui.view;
+    if (v.name !== 'queue') { ui.card = null; return { ...SHEETS[v.name](m, v), sheet: true }; }
+    const all = queue(m), off = E.offName(m.today), handled = ui.done + ui.later;
+    ui.card = null;
+    const broken = all.find(c => c.kind === 'error');
+    if (off && !ui.still && !handled && broken) { ui.card = broken; return { ...card(broken, m), step: E.cap(off), short: 'Pas tout lu' }; }
+    if (off && !ui.still && !handled) return { title: `C'est ${off}.`, detail: all.length ? `${plural(all.length, 'chose')} ${all.length > 1 ? "t'attendent" : "t'attend"} ${E.dayShort(nextDay(m.today), m.today)}.` : `Rien ne t'attend. ${fact(m)}`, more: all.length ? [{ label: 'Voir quand même', run: () => { ui.still = true; paint(true); } }] : [], end: true, short: `C'est ${off}` };
+    const counts = [ui.done ? `${ui.done} réglée${ui.done > 1 ? 's' : ''}` : '', ui.later ? `${ui.later} pour plus tard` : ''].filter(Boolean).join(', ');
+    if (!all.length) { const put = E.setAside(...facts(m));
+      return { title: handled ? (ui.later || !ui.done ? `${E.cap(counts)}.` : 'Tout est réglé.') : 'Rien à régler.', detail: [!handled && put ? `${plural(put, 'chose')} de côté jusqu'à demain.` : '', fact(m)].filter(Boolean).join(' '), more: [], end: true, short: 'Rien à régler' }; }
+    if (handled >= E.PASS) return { title: `${E.cap(counts)}. Il en reste ${all.length}.`, detail: 'Tu peux t\'arrêter là.', more: [{ label: 'Continuer', run: () => { ui.done = ui.later = 0; paint(true); } }], end: true, short: `${plural(all.length, 'chose')} à régler` };
+    const c = all[0]; ui.card = c;
+    return { ...card(c, m), step: `${handled + 1} sur ${Math.min(E.PASS, handled + all.length)} · ${c.b.startsWith('site:') ? where(c.b.slice(5)) : PLACES[c.b]}`, short: `${plural(all.length, 'chose')} à régler` };
+  }
+  function paint(fresh = false) {
+    if (host.hidden || state.user?.id !== me) return;
+    const now = todayISO();
+    if (ui.today && ui.today !== now) { Object.assign(ui, { done: 0, later: 0, still: false, split: new Set(), bar: null, note: null, rows: {}, ids: {}, full: null, sure: null }); if (ui.view.name === 'place') { ui.view = calm; ui.back = []; } }   // un nouveau jour : on repart de zero
+    ui.today = now; ui.fixed = fixed();
+    acts = [];
+    const m = model(), v = ui.view, was = host.contains(document.activeElement), k = document.activeElement?.dataset?.k, top = $('.et-body', host)?.scrollTop || 0;
+    const s = screen(m), id = v.name + (v.key || '') + (v.id || '') + (v.user || '') + (v.day || '') + (ui.sure ? '?' : '') + (ui.card?.key || ''), moved = fresh || id !== painted;
+    if (v.name === 'add') v.fixed ??= false;
+    // le planning montre le jour choisi jusque dans le village
+    const day = s.day || (ui.bar?.show ?? null); if ((h.day || null) !== (day === m.today ? null : day)) { h.day = day === m.today ? null : day; village?.refresh(); }
+    const more = s.more || [], bar = ui.note ? `<div class="et-bar note"><span>${esc(ui.note.text)}</span>${ui.note.retry ? btn('Réessayer', b => ui.note.retry(b), { cls: 'et-link', k: 'retry' }) : ''}</div>`
+      : ui.bar ? `<div class="et-bar"><span>${esc(ui.bar.text)}</span>${ui.bar.undo ? btn('Annuler', b => undo(ui.bar, b), { cls: 'et-link', k: 'undo', aria: `Annuler. ${ui.bar.text}` }) : ''}</div>` : '';
+    const all = village && v.name !== 'list' ? btn('Tous les bâtiments', () => go({ name: 'list' }), { cls: 'et-link', k: 'all' }) : '', folded = ui.fold && fixed() && !s.sheet;
+    const grip = village ? `<button type="button" class="et-grip" data-et="${on(() => { setFold(!ui.fold); paint(); })}" data-k="fold" aria-expanded="${!folded}" aria-label="${folded ? "Ouvrir l'établi" : "Réduire l'établi"}"><i></i>${folded ? `<b>${esc(s.short || s.title)}</b>` : ''}</button>` : '';
+    host.dataset.view = v.name; host.classList.toggle('folded', folded); host.classList.toggle('sheet-mode', !!s.sheet);
+    host.innerHTML = folded ? grip : `${s.sheet ? '' : grip}${bar}
+      <div class="et-head">${s.sheet && v !== calm ? btn('‹ Retour', back, { cls: 'et-link', k: 'back', aria: 'Retour' }) : `<span class="et-step">${esc(s.step || (v.name === 'day' ? E.cap(E.fullDay(m.today)) : ''))}</span>`}${all}</div>
+      <div class="et-body"${s.sheet ? ` data-village-sheet="${esc(v.key || v.name)}"` : ''}><h2 class="et-title" tabindex="-1">${esc(s.title)}</h2>${s.detail ? `<p class="et-detail${s.lines ? ' et-3' : ''}">${esc(s.detail)}</p>` : ''}${s.body || ''}
+        ${s.sheet && s.page ? `<button type="button" class="et-btn wide" data-enter data-et="${on(() => navigate(s.page))}" data-k="enter">${esc(s.cta || 'Ouvrir la page complète')}</button>` : ''}</div>
+      ${s.main || more.length || s.link ? `<div class="et-foot">${s.main ? btn(s.main[0], s.main[1], { cls: 'et-main', k: 'main' }) : ''}${more.length ? `<div class="et-pair">${more.map(x => btn(x.label, x.run, { aria: x.aria || '' })).join('')}</div>` : ''}${s.link ? btn(s.link.label, s.link.run, { cls: 'et-link mid' }) : ''}</div>` : ''}`;
+    const body = $('.et-body', host), extra = ui.open && ui.open !== ui.opened && $('.et-line-x', host);
+    if (!moved && body) body.scrollTop = top;
+    if (extra) { const low = extra.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom; if (ui.fixed && low > 0) body.scrollTop += low + 8; else if (!ui.fixed) extra.scrollIntoView({ block: 'nearest' }); }   // les choix deplies se voient en entier
+    ui.opened = ui.open;
+    if (v.name === 'add' && !folded) wireAdd(v);
+    if (was && document.activeElement !== host && !host.contains(document.activeElement)) ((!moved && k && [k, `undo:${k}`, k.replace(/^undo:/, '')].map(key => $$('[data-k]', host).find(x => x.dataset.k === key)).find(Boolean)) || $('.et-title', host) || $('[data-k="fold"]', host))?.focus({ preventScroll: true });
+    if (ui.say) { const live = $('#say'); if (live) live.textContent = live.textContent === ui.say ? ui.say + ' ' : ui.say; ui.say = null; }
+    measure();
+    if (moved && shown) follow(ui.nav); else if (shown) village?.mark(target(), false);
+    ui.nav = false; painted = id;
+  }
+  // apres une relecture : jamais pendant un geste ou une saisie, et un doigt deja en route ne tombe pas sur une autre carte
+  function repaint() { if (!host.isConnected || ui.busy || ui.view.name === 'add' || host.contains(document.activeElement) && document.activeElement.matches('input, textarea, select')) return;
+    const was = ui.card?.key; paint(); if (ui.card?.key !== was) ui.until = performance.now() + 600; }
+  const fixed = () => getComputedStyle(host).position === 'fixed';
+  function follow(nav) { village?.mark(target()); cancelAnimationFrame(frame); frame = requestAnimationFrame(() => { if (!village || !host.isConnected) return;
+    const head = $('#page')?.previousElementSibling?.getBoundingClientRect().bottom || 0, top = host.getBoundingClientRect().top;
+    if (fixed()) village.reveal(head + 6, top - 6);
+    else if (nav && (top > innerHeight * .6 || top < head)) scrollBy({ top: top - head - 8, behavior: reduced() ? 'auto' : 'smooth' }); }); }   // ecran bas ou couche : l'établi est sous le village, on y descend
+  function wireAdd(v) {
+    const area = $('[data-add="text"]', host), seen = $('[data-add="seen"]', host), mic = micButton(area, '\n');
+    if (mic) $('[data-add="mic"]', host).appendChild(mic);
+    const preview = () => { const all = E.splitTasks(ui.draft), main = $('.et-main', host);
+      main.textContent = addLabel(); main.disabled = !all.length;
+      seen.innerHTML = all.length ? `<div class="et-lab">${plural(all.length, 'tâche')}${all.length > E.BATCH ? `. ${E.BATCH} à la fois, le reste attend ici.` : ''}</div>` + all.map((t, i) => `<div class="et-chip"><span>${esc(t)}</span><button type="button" data-drop="${i}" aria-label="Retirer : ${esc(t)}">×</button></div>`).join('') : ''; };
+    const clean = () => { if (ui.note) { ui.note = null; $('.et-bar.note', host)?.remove(); } };   // le texte a change : « Réessayer » enverrait l'ancien
+    area.addEventListener('input', () => { ui.draft = area.value; clean(); preview(); });
+    seen.addEventListener('click', e => { const b = e.target.closest('[data-drop]'); if (!b || ui.busy) return; ui.draft = E.splitTasks(ui.draft).filter((_, i) => i !== Number(b.dataset.drop)).join('\n'); area.value = ui.draft; clean(); preview(); area.focus(); });
+    $('[data-add="project"]', host)?.addEventListener('change', e => { v.project = e.target.value; ui.note = null; paint(); });
+    preview();
+  }
+
+  // ---------- place a l'ecran ----------
+  const rootCss = document.documentElement.style;
+  // un clavier : un champ de l'établi est actif et la page n'est pas agrandie a deux doigts
+  function measure() { if (!shown) return; const bar = $('.tabbar'), tab = bar && getComputedStyle(bar).display !== 'none' ? bar.offsetHeight : 0, vv = window.visualViewport, a = document.activeElement,
+      typing = vv && vv.scale < 1.05 && host.contains(a) && a.matches('textarea, input, select'), kb = typing ? Math.max(0, innerHeight - vv.height - vv.offsetTop) : 0;
+    rootCss.setProperty('--tab-h', `${kb > 120 ? kb : tab}px`); if (kb > 120) rootCss.setProperty('--et-max', `${vv.height - 8}px`); else rootCss.removeProperty('--et-max');
+    rootCss.setProperty('--et-h', village && fixed() ? `${host.offsetHeight}px` : '0px'); }
+  const sizes = new ResizeObserver(() => measure()); sizes.observe(host);
+  const onSize = () => { if (shown && ui.fold && fixed() !== ui.fixed) paint(); else measure(); };   // telephone tourne : l'établi reduit se rouvre
+  const views = ['resize', 'scroll']; views.forEach(t => window.visualViewport?.addEventListener(t, measure)); addEventListener('resize', onSize);
+
+  host.addEventListener('click', e => { const b = e.target.closest('[data-et]'); if (b && !ui.busy && !b.disabled) acts[Number(b.dataset.et)]?.(b); });
+  host.addEventListener('keydown', e => { if (e.key === 'Escape' && ui.view !== calm && !ui.busy) { e.preventDefault(); back(); } });
+  pick.addEventListener('change', () => { const f = pick.files[0], id = pick.dataset.photo; if (!f) return; pick.value = '';
+    openQuickPhoto(f, { projectId: id, stay: p => { ui.note = null; ui.bar = { text: `Photo ajoutée au journal : ${p.name}.` }; tell(ui.bar.text); app.patch(); if (host.isConnected) paint(); } }); });
+  host.addEventListener('shown', () => { shown = true; if (ui.fold) paint(); measure(); follow(); });
+  paint(true);
+  return {
+    paint, repaint, count: () => queue().length, busy: () => ui.busy,
+    tap(key, keys) { if (ui.busy) return;
+      if (ui.view.name === 'place' && !ui.sure && key.startsWith('site:')) return choose(null, key.slice(5));   // on peut aussi toucher l'immeuble
+      ui.back = []; go(sheetOf(key), false); if (keys) $('.et-title', host)?.focus({ preventScroll: true }); },
+    close() { sizes.disconnect(); views.forEach(t => window.visualViewport?.removeEventListener(t, measure)); removeEventListener('resize', onSize); rootCss.removeProperty('--et-max'); cancelAnimationFrame(frame); rootCss.removeProperty('--et-h'); },
+  };
+}
 // ============================================================
 // NAVIGATION
 // ============================================================
@@ -1681,6 +2189,7 @@ function navigate(page) {
 async function renderPage(force=false) {
   const host = $('#page');
   if (!host) return;
+  home?.close(); home = null; renderTurn++;
   host.innerHTML = '';
   if (state.profile.role === 'super_admin') await renderAdminPage(host, force);
   else if (state.page === 'dashboard') await renderDashboard(host, force);
@@ -2086,9 +2595,10 @@ async function adminLog(wrap) {
   wrap.appendChild(box);
 }
 
+let renderTurn = 0;
 async function renderDashboard(host, force) {
-  const node = tpl('tpl-page-dashboard');
-  if (force || !state.projects.length) await loadProjects();
+  const node = tpl('tpl-page-dashboard'), turn = ++renderTurn;
+  if (force || !state.projects.length || loadFailed.has('projects')) await loadProjects();
   const projects = state.projects;
 
   const isSuper = false;   // le super-admin a son propre espace (renderAdminPage)
@@ -2139,12 +2649,16 @@ async function renderDashboard(host, force) {
   // Recompenses et rappels : remplis a part, sans retarder l'affichage de l'accueil
   paintPushCard($('[data-bind="push-card"]', node)).catch(() => {});
   paintSponsorCard($('[data-bind="sponsor-card"]', node)).catch(() => {});
+  const now = await openHome(node, { village, force });
+  if (turn !== renderTurn) { now.close(); return; }   // on est deja parti ailleurs
+  home = now;
   if (village) {
     $$('[data-classic]', node).forEach(el => el.remove());
-    await paintVillage($('[data-bind="village"]', node), force);
     host.appendChild(node);
+    $('[data-bind="etabli"]', host).dispatchEvent(new Event('shown'));
     return;
   }
+  force = false;   // tout vient d'etre relu
   paintRewardsCard($('[data-bind="rewards-card"]', node)).catch(() => {});
 
   const kpisEl = $('[data-bind="kpis"]', node);
@@ -2180,19 +2694,21 @@ async function renderDashboard(host, force) {
   if (isSuper) {
     urgentEl.closest('.space-y-6').remove();
   } else {
-    const [tools, materials, todos, msgs] = await Promise.all([
+    let [tools, materials, todos, msgs] = await Promise.all([
       loadTable('tools', force), loadTable('materials', force),
       loadTable('todos', force), loadTable('announcements', force),
     ]);
     const today = todayISO();
-    const open  = todos.filter(t => !t.done);
+    const alertsEl = $('[data-bind="alerts"]', node);
+    let open = [], paintWidgets = () => {};
+    const paintLists = () => {
+    open = todos.filter(t => !t.done);
     const alerts = [
       { label:'Tâches en retard',     value: open.filter(t => t.due_date && t.due_date < today).length, page:'todos',     color:'text-rose-400' },
       { label:"À faire aujourd'hui",  value: open.filter(t => t.due_date === today).length,             page:'todos',     color:'text-amber-400' },
       { label:'Matériel à commander', value: materials.filter(m => m.status === 'a_commander').length, page:'materials', color:'text-sky-400' },
       { label:'Outils à réparer',     value: tools.filter(t => t.status !== 'ok').length,              page:'tools',     color:'text-orange-400' },
     ];
-    const alertsEl = $('[data-bind="alerts"]', node);
     alertsEl.innerHTML = alerts.map(a => `
       <button data-goto="${a.page}" class="glass rounded-2xl p-5 text-left hover:border-brand-500/40 transition">
         <div class="text-xs uppercase tracking-wider text-slate-500 mb-2">${escapeHtml(a.label)}</div>
@@ -2211,13 +2727,16 @@ async function renderDashboard(host, force) {
             </div>
             <div class="flex items-center gap-2 shrink-0">${dueBadge(t)}${badge(TODO_PRIO[t.priority])}</div>
           </div>`).join('')
-      : '<p class="text-sm text-slate-500">Rien à signaler, tout est sous contrôle.</p>';
+      : `<p class="text-sm text-slate-500">${loadFailed.has('todos') ? "Je n'ai pas pu lire les tâches." : 'Aucune tâche en attente.'}</p>`;
+    };
+    paintLists();
+    now.onChange(async () => { [tools, materials, todos] = await Promise.all([loadTable('tools'), loadTable('materials'), loadTable('todos')]); paintLists(); paintWidgets(); });   // un geste de l'établi change aussi ces chiffres
 
     // ---- Widgets : ma journee, livraisons, journal, devis a relancer ----
-    const [members, lastNotes, todayTeam] = await Promise.all([
+    const widgetsEl = $('[data-bind="widgets"]', node);
+    const [members, lastNotes] = await Promise.all([
       loadMembers(force),
       supa.from('project_notes').select('*').order('created_at', { ascending: false }).limit(5).then(r => r.data || []),
-      supa.from('assignments').select('*').eq('day', today).then(r => r.data || []),
     ]);
     const card = (title, body, hint = '') => `
       <div class="glass rounded-2xl p-6">
@@ -2231,8 +2750,10 @@ async function renderDashboard(host, force) {
         <div class="min-w-0"><div class="font-medium truncate">${main}</div><div class="text-xs text-slate-500 truncate">${sub}</div></div>
         <div class="flex items-center gap-2 shrink-0">${right}</div>
       </div>`;
-    const projectOf = id => projects.find(p => p.id === id);
+    const projectOf = id => state.projects.find(p => p.id === id);
 
+    paintWidgets = () => {
+    const todayTeam = now.plan.filter(a => a.day === today);
     const mine = sortTodos(open.filter(t => t.assigned_to === state.profile.id));
     const myProject = projectOf(todayTeam.find(a => a.user_id === state.profile.id)?.project_id);
     const deliveries = materials.filter(m => m.needed_by && ['a_commander', 'commande'].includes(m.status))
@@ -2263,7 +2784,9 @@ async function renderDashboard(host, force) {
       ? staleQuotes.map(p => row(escapeHtml(p.name), `${escapeHtml(p.client_name || 'Client non renseigné')} · devis depuis ${Math.floor((Date.now() - new Date(p.created_at)) / 86400e3)} jours`,
           p.client_phone ? `<a href="tel:${encodeURIComponent(p.client_phone)}" class="badge bg-emerald-900/60 text-emerald-300">Appeler</a>` : '')).join('')
       : empty('Aucun devis en attente depuis plus de 15 jours.'), 'Les chantiers restés au stade « devis » depuis plus de 15 jours.'));
-    $('[data-bind="widgets"]', node).innerHTML = widgets.join('');
+    widgetsEl.innerHTML = widgets.join('');
+    };
+    paintWidgets();
 
     const lastMsgs = sortMessages(msgs).slice(0, 3);
     msgEl.innerHTML = lastMsgs.length
@@ -2286,9 +2809,8 @@ async function renderDashboard(host, force) {
 async function loadProjects() {
   // Ouvriers : on lit la VIEW (sans budget)
   const target = state.profile.role === 'ouvrier' ? 'projects_safe' : 'projects';
-  const { data, error } = await supa.from(target).select('*').order('created_at', { ascending: false });
-  if (error) { notify(error.message, 'error'); state.projects = []; return; }
-  state.projects = data || [];
+  const who = state.user?.id, rows = await readTable('projects', () => supa.from(target).select('*').order('created_at', { ascending: false }), state.projects.length ? state.projects : null);
+  if (who === state.user?.id) state.projects = rows;
 }
 
 async function renderProjects(host, force) {
@@ -2488,7 +3010,10 @@ function openProjectModal(p) {
 // ============================================================
 // MODULES METIER (Phase 7) : outillage, matériel, a prevoir, messages
 // ============================================================
-const cache = { tools:null, materials:null, todos:null, announcements:null, members:null, contractors:null, project_contractors:null };
+// `writes` avance a chaque ecriture : une lecture partie avant est refaite, elle n'ecrase jamais ce qui vient d'etre enregistre
+let writes = 0;
+const cache = new Proxy({ tools:null, materials:null, todos:null, announcements:null, members:null, contractors:null, project_contractors:null },
+  { set(o, k, v) { o[k] = v; if (v === null) writes++; return true; } });
 const moduleFilters = {};
 
 const canManage = () => ['admin','chef'].includes(state.profile?.role);
@@ -2518,22 +3043,43 @@ const TABLE_ORDER = {
   contractors:   ['name', true],
   project_contractors: ['created_at', true],
 };
+// Une lecture ratee rend une liste vide, mais on s'en souvient : « je n'ai pas pu lire » n'est jamais montre comme « rien a faire »,
+// et la lecture suivante reessaie.
+const loadFailed = new Set();
+const loadingNow = {};
+const TABLE_WORDS = { tools: 'les outils', materials: 'le matériel', todos: 'les tâches', announcements: 'les messages', contractors: 'les intervenants', project_contractors: 'les intervenants', projects: 'les chantiers', assignments: 'le planning', members: "l'équipe" };
+// `query` : une fonction qui lance la lecture. `old` : ce qu'on avait deja ; sans reseau, on le garde plutot que de vider l'ecran.
+let staleAt = 0;
+async function readTable(key, query, old = null) {
+  const who = state.user?.id;
+  for (let tries = 0; ; tries++) {
+    const at = writes, { data, error } = await query();
+    if (who !== state.user?.id) return [];          // quelqu'un d'autre s'est connecte entre-temps
+    if (error && old && !loadFailed.has(key)) {
+      if (Date.now() - staleAt > 10000) { staleAt = Date.now(); notify("Je n'ai pas pu tout relire. Tu vois ce que j'avais déjà.", 'info'); }
+      return old;
+    }
+    if (error) { loadFailed.add(key); notify(`Je n'ai pas pu lire ${TABLE_WORDS[key]}. ${friendly(error.message)}`, 'error'); return []; }
+    if (at !== writes && tries < 3) continue;
+    loadFailed.delete(key);
+    return data || [];
+  }
+}
 async function loadTable(table, force=false) {
-  if (!force && cache[table]) return cache[table];
+  if (!force && cache[table] && !loadFailed.has(table)) return cache[table];
+  if (!force && loadingNow[table]) return loadingNow[table];
   const [col, asc] = TABLE_ORDER[table];
-  const { data, error } = await supa.from(table).select('*').order(col, { ascending: asc });
-  if (error) { notify(`${table} : ${error.message}`, 'error'); cache[table] = []; return []; }
-  cache[table] = data || [];
-  return cache[table];
+  const who = state.user?.id, job = (async () => { const rows = await readTable(table, () => supa.from(table).select('*').order(col, { ascending: asc }), cache[table]); return who === state.user?.id ? (cache[table] = rows) : rows; })();
+  loadingNow[table] = job;
+  try { return await job; } finally { if (loadingNow[table] === job) delete loadingNow[table]; }
 }
 async function loadMembers(force=false) {
-  if (!force && cache.members) return cache.members;
+  if (!force && cache.members && !loadFailed.has('members')) return cache.members;
   if (!state.company) { cache.members = []; return []; }
-  const { data } = await supa.from('profiles')
-    .select('id, first_name, last_name, email, role')
-    .eq('company_id', state.company.id).not('role', 'is', null);
-  cache.members = data || [];
-  return cache.members;
+  const who = state.user?.id, co = state.company.id, rows = await readTable('members', () => supa.from('profiles')
+    .select('id, first_name, last_name, email, role, status')
+    .eq('company_id', co).not('role', 'is', null), cache.members);
+  return who === state.user?.id ? (cache.members = rows) : rows;
 }
 function memberName(id) {
   const m = (cache.members || []).find(x => x.id === id);
@@ -2574,14 +3120,7 @@ const MSG_PRIO = {
   urgent:    ['Urgent',      'bg-rose-900/70 text-rose-300',   'border-rose-500/60'],
 };
 
-function sortTodos(list) {
-  const prio = { urgente:0, normale:1, basse:2 };
-  return [...list].sort((a, b) =>
-    (a.done - b.done)
-    || ((a.due_date || '9999') < (b.due_date || '9999') ? -1 : (a.due_date || '9999') > (b.due_date || '9999') ? 1 : 0)
-    || (prio[a.priority] - prio[b.priority])
-  );
-}
+const sortTodos = E.sortTodos;
 function sortMessages(list) {
   return [...list].sort((a, b) => (b.pinned - a.pinned) || (new Date(b.created_at) - new Date(a.created_at)));
 }
@@ -2595,7 +3134,7 @@ function dueBadge(t) {
 
 // ---- Dictée vocale (pratique sur chantier, gants aux mains) ----
 const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-function micButton(target) {
+function micButton(target, sep = ' ') {
   if (!SpeechRec || !target) return null;
   const b = document.createElement('button');
   b.type = 'button';
@@ -2610,7 +3149,8 @@ function micButton(target) {
     rec.interimResults = false;
     rec.onresult = ev => {
       const t = ev.results[0][0].transcript;
-      target.value = target.value ? target.value + ' ' + t : t;
+      target.value = target.value ? target.value + sep + t : t;
+      target.dispatchEvent(new Event('input', { bubbles: true }));
     };
     rec.onerror = () => notify('Dictée indisponible', 'error');
     rec.onend = () => { rec = null; b.classList.remove('bg-rose-600'); };
@@ -3131,12 +3671,10 @@ const MODULES = {
           const { error } = await supa.rpc('set_todo_done', { p_todo_id: t.id, p_done: !t.done });
           if (error) { notify(error.message, 'error'); return; }
           // Mise a jour locale, sans recharger toute la liste
-          t.done = !t.done;
-          t.done_at = t.done ? new Date().toISOString() : null;
-          t.done_by = t.done ? state.user.id : null;
-          if (t.done) notify('Tâche terminée', 'success');
+          const up = floorAfter(t.project_id, () => Object.assign(t, todoState(!t.done)));
+          if (t.done) notify(up || 'Tâche terminée', 'success');
           redraw();
-          loadRewards(true);   // un etage de plus ? un trophee ?
+          settle();   // un trophee ? on regarde quand c'est calme
         });
         if (canManage()) row.addEventListener('click', () => MODULES.todos.edit(t));
         box.appendChild(row);
@@ -3248,32 +3786,43 @@ async function addJournalEntry(project, content, file) {
     ({ error } = await supa.from('project_notes').insert({ company_id: project.company_id, project_id: project.id, content, photo_path }));
     if (error && photo_path) await supa.storage.from(PHOTO_BUCKET).remove([photo_path]);
   }
-  if (!error) loadRewards(true);   // la serie du journal, les trophees photo
+  if (!error) {
+    // le journal du jour compte tout de suite ; la base confirme quand c'est calme
+    if (rewards) {
+      if (photo_path) rewards.counts.photos++;
+      const d = rewards.week.find(x => String(x.day).slice(0, 10) === todayISO());
+      if (d && !d.filled) { d.filled = true; rewards.counts.journal_days++; }
+    }
+    settle();
+  }
   return error || null;
 }
 
 // Bouton photo de la barre du bas : on prend la photo d'abord, on choisit le chantier ensuite
-async function openQuickPhoto(file) {
+// projectId : chantier deja choisi ; stay : rester ou l'on est au lieu d'ouvrir le journal (renvoie le chantier une fois la photo partie)
+async function openQuickPhoto(file, { projectId = null, stay = null } = {}) {
   if (!state.projects.length) await loadProjects();
   // Les chantiers ouverts d'abord ; celui ou je suis place aujourd'hui est propose d'office
   const open = state.projects.filter(p => !['termine', 'archive'].includes(p.status));
-  const list = open.length ? open : state.projects;
+  const list = [...(open.length ? open : state.projects)];
   if (!list.length) { notify("Aucun chantier pour l'instant : crée-en un pour y ranger tes photos.", 'info'); return; }
   const { data: mine } = await supa.from('assignments').select('*').eq('user_id', state.user.id).eq('day', todayISO());
-  const todayId = (mine || [])[0]?.project_id;
+  const todayId = (mine || [])[0]?.project_id, chosen = projectId || todayId;
+  if (projectId && !list.some(p => p.id === projectId)) list.unshift(state.projects.find(p => p.id === projectId));
   const input = 'w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2.5 focus:outline-none focus:border-brand-500';
   const url = URL.createObjectURL(file);
   const el = openSheet('Nouvelle photo', `
     <form data-form="quick-photo" class="space-y-3 px-2">
       <img alt="Photo à ajouter" class="w-full max-h-56 object-cover rounded-xl bg-ink-900">
       <label class="block text-sm font-medium">Chantier
-        <select name="project" class="${input} mt-1">${list.map(p => `<option value="${escapeHtml(p.id)}" ${p.id === todayId ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}</select>
-        ${todayId && list.some(p => p.id === todayId) ? '<span class="block text-xs text-slate-500 font-normal mt-1">Ton chantier du jour est déjà choisi.</span>' : ''}
+        <select name="project" class="${input} mt-1">${list.map(p => `<option value="${escapeHtml(p.id)}" ${p.id === chosen ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}</select>
+        ${!projectId && todayId && list.some(p => p.id === todayId) ? '<span class="block text-xs text-slate-500 font-normal mt-1">Ton chantier du jour est déjà choisi.</span>' : ''}
       </label>
       <div class="flex gap-2">
         <textarea name="content" rows="2" maxlength="5000" placeholder="Un mot sur la photo (facultatif)" class="${input} flex-1 text-sm"></textarea>
         <div data-bind="mic" class="self-start"></div>
       </div>
+      <p data-bind="photo-error" class="text-sm text-rose-300" role="alert" hidden></p>
       <button type="submit" class="w-full bg-brand-500 hover:bg-brand-400 text-onbrand font-bold py-3 rounded-lg transition">Ajouter au journal</button>
     </form>`);
   $('img', el).src = url;
@@ -3286,8 +3835,10 @@ async function openQuickPhoto(file) {
     const btn = form.querySelector('button[type=submit]');
     btn.disabled = true; btn.textContent = 'Envoi de la photo…';
     const error = await addJournalEntry(project, form.elements.content.value.trim(), file);
-    if (error) { btn.disabled = false; btn.textContent = 'Ajouter au journal'; notify(error.message, 'error'); return; }
+    if (error) { const box = $('[data-bind="photo-error"]', el);   // la photo et le texte restent a l'ecran
+      btn.disabled = false; btn.textContent = 'Réessayer'; box.hidden = false; box.textContent = `La photo n'est pas partie. ${friendly(error.message)}`; return; }
     URL.revokeObjectURL(url); el.remove();
+    if (stay) return stay(project);
     notify(`Photo ajoutée au journal de ${project.name}`, 'success');
     openNotesModal(project);
   });
@@ -3297,7 +3848,7 @@ async function openQuickPhoto(file) {
 // PLANNING (qui est sur quel chantier, semaine par semaine)
 // ============================================================
 // Le planning suit les dates des chantiers : un chantier est « prevu » un jour donne d'apres son debut et sa fin
-const inDates = (p, d) => (!p.start_date || d >= p.start_date) && (!p.end_date || d <= p.end_date);
+const inDates = E.inDates;
 const hasDates = p => !!(p.start_date || p.end_date);
 const fmtShort = iso => dateOf(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
 const projectRange = p => p.start_date ? `${fmtShort(p.start_date)}${p.end_date ? ' → ' + fmtShort(p.end_date) : ''}`
@@ -3412,7 +3963,8 @@ async function renderPlanning(host, force) {
     const sel = e.target.closest('select[data-user]'); if (!sel) return;
     const { user, day } = sel.dataset;
     const { error } = sel.value
-      ? await supa.from('assignments').upsert({ company_id: state.company.id, project_id: sel.value, user_id: user, day }, { onConflict: 'user_id,day' })
+      ? await supa.from('assignments').upsert({ company_id: state.company.id, project_id: sel.value, user_id: user, day,
+          created_at: new Date().toISOString(), created_by: state.user.id }, { onConflict: 'user_id,day' })   // date renouvelee : la cloche de la personne le signale
       : await supa.from('assignments').delete().eq('user_id', user).eq('day', day);
     if (error) { notify(error.message, 'error'); renderPage(); return; }
     // La carte « Chantiers de la semaine » suit tout de suite
@@ -3695,7 +4247,7 @@ function openInviteModal() {
 // ============================================================
 // Tout est calcule par la base a partir du vrai travail (team_rewards) : rien ne se triche depuis l'appli.
 // Pas de classement : les recompenses sont celles de toute l'equipe.
-const FLOORS = 6;
+const FLOORS = E.FLOORS;
 const TROPHIES = [
   { code:'premiere_photo',   icon:'📸', name:'1re photo',         how:"Ajoute une photo au journal d'un chantier.",                    prog: r => [r.counts.photos, 1] },
   { code:'semaine_pleine',   icon:'🔥', name:'Semaine pleine',    how:"Le journal rempli 5 jours d'affilée.",                          prog: r => [r.streak, 5] },
@@ -3715,41 +4267,53 @@ const TROPHIES = [
 ];
 let rewards = null;              // derniere reponse de la base
 let rewardsLoading = null;
-const celebrated = new Set();    // etages deja fetes pendant cette session
-const floorOf = p => p.total ? Math.floor(p.done / p.total * FLOORS) : 0;
+// Avancement d'un chantier { done, total, floor, part }. Avec la liste des taches, l'etage le plus haut atteint est garde :
+// ajouter du travail ne fait jamais redescendre l'immeuble. Sans elle (pas lue, ou 1000 lignes : liste coupee), calcul direct.
+const progressOf = p => E.progress({ done: p.done || 0, total: p.total || 0 },
+  cache.todos && !loadFailed.has('todos') && cache.todos.length < 1000 ? cache.todos.filter(t => t.project_id === p.id) : null);
+const floorOf = p => progressOf(p).floor;
+// « Étage 4 posé : Villa Martin. » si ce que fait `change` vient de finir un etage ; sinon ''
+function floorAfter(projectId, change) {
+  const p = state.projects.find(x => x.id === projectId), before = p ? floorOf(p) : 0;
+  change();
+  const now = p ? floorOf(p) : 0;
+  return now > before ? `Étage ${now} posé : ${p.name}.` : '';
+}
+// Les recompenses sont relues quand tout est calme, 12 s apres le dernier geste : une serie de coches n'est jamais coupee par une fete
+let settleTimer = 0;
+function settle(ms = 12000) {
+  clearTimeout(settleTimer);
+  settleTimer = setTimeout(async () => {
+    if (!state.profile) return;
+    if (!allCalm()) return settle(5000);
+    await loadRewards(true).catch(() => {});
+    home?.patch();
+  }, ms);
+}
+// Rien en cours : pas de fenetre ouverte, pas de saisie, pas d'enregistrement
+const allCalm = () => !$('[data-modal]') && !document.activeElement?.matches?.('input, textarea, select') && !home?.busy();
 const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
 
 async function loadRewards(force = false) {
   if (!state.profile?.company_id) return null;
   if (rewards && !force) return rewards;
   if (rewardsLoading) return rewardsLoading;
+  const who = state.user?.id;
   rewardsLoading = (async () => {
     const { data, error } = await supa.rpc('team_rewards');
-    if (error || !data) return rewards;
-    const before = rewards;
+    if (error || !data || who !== state.user?.id) return rewards;
     rewards = data;
-    const events = [];
-    if (before) for (const p of data.projects) {
-      const old = before.projects.find(x => x.id === p.id), f = floorOf(p), key = `${p.id}:${f}`;
-      if (old && f > floorOf(old) && !celebrated.has(key)) { celebrated.add(key); events.push({ floor: f, project: p }); }
-    }
-    (data.fresh || []).forEach(code => { const t = TROPHIES.find(x => x.code === code); if (t) events.push({ trophy: t }); });
+    const events = (data.fresh || []).map(code => TROPHIES.find(x => x.code === code)).filter(Boolean);
     if (events.length) celebrate(events);
     return rewards;
   })();
   try { return await rewardsLoading; } finally { rewardsLoading = null; }
 }
 
-// Petite fete a l'ecran : un etage termine ou un nouveau trophee
-function celebrate(events) {
+// Petite fete a l'ecran : un nouveau trophee (un etage pose est seulement ecrit, sans rien interrompre)
+function celebrate(trophies) {
   $$('[data-celebrate]').forEach(m => m.remove());
-  const lines = events.slice(0, 4).map(e => {
-    if (e.trophy) return { icon: e.trophy.icon, title: `Nouveau trophée : ${e.trophy.name}`, text: e.trophy.how };
-    const left = FLOORS - e.floor;
-    return { icon: '🏗️', title: left ? `Étage ${e.floor} terminé` : 'Dernier étage posé',
-             text: left ? `${e.project.name} : plus que ${plural(left, 'étage')} avant la fin du chantier.`
-                        : `${e.project.name} : toutes les tâches sont faites, le chantier est monté jusqu'au toit.` };
-  });
+  const lines = trophies.slice(0, 4).map(t => ({ icon: t.icon, title: `Nouveau trophée : ${t.name}`, text: t.how }));
   const colors = ['#fbbf24', '#f59e0b', '#fb7185', '#38bdf8', '#34d399', '#f8fafc'];
   const confetti = [...Array(28)].map((_, i) =>
     `<i style="left:${(i * 37) % 100}%;background:${colors[i % colors.length]};animation-delay:${(i % 7) * 0.12}s;animation-duration:${2.2 + (i % 5) * 0.35}s"></i>`).join('');
@@ -3787,11 +4351,12 @@ function weekDots(r, small = false) {
       return `<div class="day-dot ${d.filled ? 'on' : ''} ${day === r.today ? 'today' : ''} ${small ? 'sm' : ''}">${small ? '' : `<b>${d.filled ? '✓' : ''}</b><span>${WEEK_LABELS[i]}</span>`}</div>`; }).join('')}
   </div>`;
 }
-function streakTitle(r) {
-  return r.streak >= 2 ? `${r.streak} jours d'affilée` : r.streak === 1 ? "1 jour, c'est parti" : 'La série démarre à la première note';
+function journalTitle(r) {
+  const n = Number(r.counts?.journal_days) || 0;   // un total : il ne baisse jamais, meme apres une absence
+  return n ? `${plural(n, 'jour')} de journal` : 'Le journal est encore vide';
 }
 function building(p) {
-  const f = p.status === 'termine' ? FLOORS : floorOf(p), part = p.total ? Math.round((p.done / p.total * FLOORS - f) * 100) : 0;
+  const g = progressOf(p), f = p.status === 'termine' ? FLOORS : g.floor, part = p.status === 'termine' ? 0 : Math.round(g.part * 100);
   return `<div class="bld" role="img" aria-label="Étage ${f} sur ${FLOORS}">
     <div class="bld-roof ${f === FLOORS ? 'on' : ''}"></div>
     ${[...Array(FLOORS)].map((_, i) => { const n = FLOORS - i;
@@ -3802,15 +4367,12 @@ function building(p) {
 
 async function renderRewards(host) {
   host.innerHTML = '<div class="spinner mx-auto my-10"></div>';
-  const r = await loadRewards(true);
+  const [r] = await Promise.all([loadRewards(true), loadTable('todos', true)]);
   if (state.page !== 'rewards') return;
   if (!r) { host.innerHTML = '<p class="text-sm text-slate-500">Les trophées ne sont pas disponibles pour l\'instant. Réessaie dans un instant.</p>'; return; }
 
   const today = r.week.find(d => String(d.day).slice(0, 10) === r.today);
-  const streakHint = !today ? 'Dimanche : repos. La série ne bouge pas.'
-    : today.filled ? "C'est fait pour aujourd'hui. À demain !"
-    : r.streak ? "Pas encore de note aujourd'hui : une photo suffit pour continuer la série."
-    : "Une note ou une photo dans le journal d'un chantier, et la série démarre.";
+  const dayHint = !today ? 'Dimanche : repos.' : today.filled ? "C'est noté pour aujourd'hui." : "Une photo ou deux mots gardent la trace du jour.";
 
   const active = r.projects.filter(p => p.status !== 'termine');
   const shown = [...active, ...r.projects.filter(p => p.status === 'termine').slice(0, 2)];
@@ -3824,19 +4386,15 @@ async function renderRewards(host) {
           <div class="text-sm text-slate-400">Monté jusqu'au toit. Bravo l'équipe !</div>
         </div>
       </div>`;
-    const f = floorOf(p), pct = p.total ? Math.round(p.done / p.total * 100) : 0;
-    const need = p.total ? Math.ceil((f + 1) * p.total / FLOORS) - p.done : 0;
-    const hint = !p.total ? 'Pas encore de tâche sur ce chantier. Ajoutes-en dans « À prévoir » pour commencer à monter.'
-      : f === FLOORS ? 'Toutes les tâches sont faites : le chantier est monté jusqu\'au toit.'
-      : `Encore ${plural(need, 'tâche')} pour poser l'étage ${f + 1}.`;
+    const g = progressOf(p), f = g.floor;
     return `
       <div class="glass rounded-2xl p-4 md:p-5 flex items-center gap-4">
         ${building(p)}
         <div class="min-w-0 flex-1">
           <div class="font-semibold truncate">${escapeHtml(p.name)}</div>
           <div class="text-2xl font-bold mt-1">Étage ${f} <span class="text-base font-semibold text-slate-500">sur ${FLOORS}</span></div>
-          <div class="text-sm text-slate-400">${p.total ? `${plural(p.done, 'tâche')} ${p.done > 1 ? 'faites' : 'faite'} sur ${p.total} · ${pct} %` : 'Aucune tâche'}</div>
-          <div class="text-xs text-slate-500 mt-1.5">${hint}</div>
+          <div class="text-sm text-slate-400">${g.total ? `${plural(g.done, 'tâche')} ${g.done > 1 ? 'faites' : 'faite'} sur ${g.total} · ${Math.round(g.done / g.total * 100)} %` : 'Aucune tâche'}</div>
+          <div class="text-xs text-slate-500 mt-1.5">${escapeHtml(E.goal(g))}</div>
         </div>
       </div>`;
   };
@@ -3861,9 +4419,9 @@ async function renderRewards(host) {
       <div class="glass rounded-2xl p-5 md:p-6">
         <div class="flex items-start justify-between gap-4 flex-wrap">
           <div class="min-w-0">
-            <div class="text-xs uppercase tracking-wider text-slate-500 mb-1">Journal rempli</div>
-            <div class="text-2xl md:text-3xl font-bold"><span aria-hidden="true">🔥</span> ${escapeHtml(streakTitle(r))}</div>
-            <p class="text-sm text-slate-400 mt-2">${streakHint} <span class="text-slate-500">Le week-end ne casse pas la série.</span></p>
+            <div class="text-xs uppercase tracking-wider text-slate-500 mb-1">Journal de l'équipe</div>
+            <div class="text-2xl md:text-3xl font-bold"><span aria-hidden="true">📔</span> ${escapeHtml(journalTitle(r))}</div>
+            <p class="text-sm text-slate-400 mt-2">${dayHint}</p>
           </div>
           ${weekDots(r)}
         </div>
@@ -3871,7 +4429,7 @@ async function renderRewards(host) {
 
       <div>
         <h2 class="text-lg font-semibold">Le chantier qui monte</h2>
-        <p class="text-sm text-slate-400 mb-3">Chaque tâche cochée pose une brique. Six étages, et le chantier est fini.</p>
+        <p class="text-sm text-slate-400 mb-3">Chaque tâche cochée fait monter l'immeuble. Six étages, comptés sur 6 tâches au moins. Ajouter des tâches ne fait jamais redescendre.</p>
         ${shown.length ? `<div class="grid grid-cols-1 lg:grid-cols-2 gap-3">${shown.map(projectCard).join('')}</div>`
           : '<div class="glass rounded-2xl p-5 text-sm text-slate-500">Aucun chantier en cours. Dès qu\'un chantier est planifié, son immeuble apparaît ici.</div>'}
       </div>
@@ -3906,9 +4464,9 @@ async function paintRewardsCard(box) {
   box.hidden = false;
   box.innerHTML = `
     <button type="button" class="glass rounded-2xl p-4 md:p-5 w-full text-left flex items-center gap-3 md:gap-4 hover:border-brand-500/40 transition">
-      <span class="text-3xl" aria-hidden="true">🔥</span>
+      <span class="text-3xl" aria-hidden="true">📔</span>
       <span class="flex-1 min-w-0">
-        <span class="block font-bold truncate">Journal : ${escapeHtml(streakTitle(r).toLowerCase())}</span>
+        <span class="block font-bold truncate">${escapeHtml(journalTitle(r))}</span>
         <span class="block text-sm text-slate-400 truncate">${plural(r.trophies.length, 'trophée')} sur ${TROPHIES.length}${top ? ` · ${escapeHtml(top.name)} : étage ${floorOf(top)} sur ${FLOORS}` : ''}</span>
       </span>
       <span class="hidden sm:block">${weekDots(r, true)}</span>
@@ -4129,12 +4687,19 @@ async function paintPushCard(box) {
 async function logout() {
   // Plus de rappels sur cet appareil une fois deconnecte (ils reprennent a la prochaine connexion)
   if (lsGet(pushFlag()) === '1') await withTimeout(disablePush(true), 3000).catch(() => {});
-  rewards = null; celebrated.clear();
   await supa.auth.signOut();
-  state.user = state.profile = state.company = null;
+  wipe();
+  showAuth();
+}
+// Plus rien de la personne precedente en memoire
+function wipe() {
+  home?.close(); home = null; renderTurn++;
+  rewards = null; rewardsLoading = null; clearTimeout(settleTimer); notifs = [];
+  state.user = state.profile = state.company = null; state.plan = null; state.sponsor = null;
   state.projects = [];
   Object.keys(cache).forEach(k => cache[k] = null);
-  showAuth();
+  Object.keys(loadingNow).forEach(k => delete loadingNow[k]);
+  loadFailed.clear(); draftKeep = { who: null, text: '', ids: new Map() };
 }
 
 async function loadProfile() {
@@ -4238,7 +4803,7 @@ function logVisit(signedIn) {
 // Auto-refresh on auth change (other tab logout, etc.)
 if (supa) {
   supa.auth.onAuthStateChange((event) => {
-    if (event === 'SIGNED_OUT') showAuth();
+    if (event === 'SIGNED_OUT') { if (state.user) wipe(); showAuth(); }
   });
 }
 

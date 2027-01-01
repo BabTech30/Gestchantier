@@ -20,7 +20,8 @@
 <div id="root" class="min-h-screen"></div>
 
 <!-- TOAST -->
-<div id="toast" class="fixed top-5 right-5 z-50 space-y-2"></div>
+<div id="toast" role="status" class="fixed top-5 right-5 z-50 space-y-2"></div>
+<div id="say" class="sr-only" role="status" aria-live="polite"></div>
 
 <!-- TEMPLATES -->
 
@@ -32,7 +33,7 @@
 </template>
 
 <template id="tpl-setup">
-  <div class="min-h-screen flex items-center justify-center p-6">
+  <div class="screen min-h-screen flex items-center justify-center px-6">
     <div class="glass anim-in rounded-2xl p-8 w-full max-w-md shadow-glow">
       <div class="flex items-center gap-3 mb-1">
         <div class="w-10 h-10 rounded-xl bg-brand-500 flex items-center justify-center text-onbrand font-black text-lg">GC</div>
@@ -59,7 +60,7 @@
 </template>
 
 <template id="tpl-auth">
-  <div class="min-h-screen flex items-center justify-center p-6">
+  <div class="screen min-h-screen flex items-center justify-center px-6">
     <div class="anim-in w-full max-w-md">
       <div class="text-center mb-8">
         <div class="inline-flex items-center gap-3 mb-3">
@@ -129,7 +130,7 @@
 </template>
 
 <template id="tpl-onboarding">
-  <div class="min-h-screen flex items-center justify-center p-6">
+  <div class="screen min-h-screen flex items-center justify-center px-6">
     <div class="glass anim-in rounded-2xl p-8 w-full max-w-md shadow-glow">
       <h1 class="text-2xl font-bold mb-1">Bienvenue !</h1>
       <p class="text-slate-400 text-sm mb-6">Créons ton entreprise. Une fois validée par notre équipe, tu pourras inviter ton équipe.</p>
@@ -162,7 +163,7 @@
 </template>
 
 <template id="tpl-newpass">
-  <div class="min-h-screen flex items-center justify-center p-6">
+  <div class="screen min-h-screen flex items-center justify-center px-6">
     <div class="glass anim-in rounded-2xl p-8 w-full max-w-md">
       <h1 class="text-xl font-bold mb-1">Nouveau mot de passe</h1>
       <p class="text-slate-400 text-sm mb-6">Choisis ton nouveau mot de passe : 8 caractères minimum, avec une majuscule, une minuscule et un chiffre.</p>
@@ -183,7 +184,7 @@
 </template>
 
 <template id="tpl-mfa">
-  <div class="min-h-screen flex items-center justify-center p-6">
+  <div class="screen min-h-screen flex items-center justify-center px-6">
     <div class="glass anim-in rounded-2xl p-8 w-full max-w-md">
       <h1 class="text-xl font-bold mb-1">Code de sécurité</h1>
       <p class="text-slate-400 text-sm mb-6">Ouvre ton application d'authentification et saisis le code à 6 chiffres affiché pour GestChantier.</p>
@@ -197,7 +198,7 @@
 </template>
 
 <template id="tpl-pending">
-  <div class="min-h-screen flex items-center justify-center p-6">
+  <div class="screen min-h-screen flex items-center justify-center px-6">
     <div class="glass anim-in rounded-2xl p-8 w-full max-w-md text-center">
       <div class="w-16 h-16 mx-auto mb-4 rounded-full bg-brand-500/20 flex items-center justify-center">
         <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
@@ -214,7 +215,7 @@
   <div class="min-h-screen flex">
 
     <!-- SIDEBAR -->
-    <aside class="hidden md:flex flex-col w-60 border-r border-ink-700/50 bg-ink-900/60 backdrop-blur-xl">
+    <aside class="safe-top hidden md:flex flex-col w-60 border-r border-ink-700/50 bg-ink-900/60 backdrop-blur-xl">
       <div class="p-5 flex items-center gap-3 border-b border-ink-700/50">
         <div class="w-9 h-9 rounded-lg bg-brand-500 flex items-center justify-center text-onbrand font-black">GC</div>
         <div>
@@ -300,7 +301,7 @@
 
     <!-- MAIN -->
     <main class="flex-1 min-w-0">
-      <header class="border-b border-ink-700/50 px-5 md:px-8 py-4 flex items-center justify-between sticky top-0 bg-ink-900/70 backdrop-blur-xl z-20">
+      <header class="topbar border-b border-ink-700/50 px-5 md:px-8 flex items-center justify-between sticky top-0 bg-ink-900/70 backdrop-blur-xl z-20">
         <div>
           <div class="text-xs text-slate-500 uppercase tracking-wider" data-bind="company-name"></div>
           <h1 class="text-lg md:text-xl font-bold" data-bind="page-title">Tableau de bord</h1>
@@ -346,12 +347,16 @@
 </template>
 
 <template id="tpl-page-dashboard">
-  <div class="anim-in space-y-6">
-    <div class="flex items-center justify-between gap-3 -mb-2">
+  <div class="home space-y-6">
+    <div class="flex items-center justify-between gap-3 -mb-2 anim-in">
       <div data-bind="home-hint" class="min-w-0"></div>
       <div data-bind="home-switch" class="flex items-center shrink-0"></div>
     </div>
-    <div data-bind="village" hidden></div>
+    <!-- L'établi reste hors des blocs animés : sur téléphone il est fixé à l'écran -->
+    <div class="home-main">
+      <div data-bind="village" class="anim-in" hidden></div>
+      <section data-bind="etabli" class="etabli" aria-label="L'établi" hidden></section>
+    </div>
     <div data-bind="notices" class="space-y-3" hidden></div>
     <div data-bind="push-card" hidden></div>
     <div data-bind="rewards-card" data-classic hidden></div>

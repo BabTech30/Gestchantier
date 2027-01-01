@@ -103,21 +103,33 @@ db.project_contractors = [
   { id:'pc-1', company_id:C, project_id:'p-1', contractor_id:'ct-1', role:'Tableau et prises', price_ht:4200, status:'en_cours', start_date:null, end_date:null, notes:null, created_at:ts(-10) },
 ];
 let n = 100;
+const offline = { data:null, error:{ message:'TypeError: Failed to fetch' } };
+const netFault = async (write, run, name) => { (window.__calls ||= []).push(name); await window.__before?.(name);
+  const m = window.__net; if (m === 'tout' || (write && m === 'avant')) return offline;
+  const r = await run(); return write && m === 'apres' ? offline : r; };
+window.__db = db;
 class Q {
   constructor(t){ this.t=t; this.op='select'; this.filters=[]; this.payload=null; this.one=false; }
-  select(){ return this; } order(){ return this; } limit(n){ this.max=n; return this; } single(){ this.one=true; return this; }
+  select(){ this.back=true; return this; } order(){ return this; } limit(n){ this.max=n; return this; } single(){ this.one=true; return this; }
   eq(k,v){ this.filters.push(r => r[k]===v); return this; }
+  in(k,v){ this.filters.push(r => v.includes(r[k])); return this; }
   gt(k,v){ this.filters.push(r => r[k]>v); return this; } gte(k,v){ this.filters.push(r => r[k]>=v); return this; } lte(k,v){ this.filters.push(r => r[k]<=v); return this; }
-  upsert(p){ this.op='upsert'; this.payload=p; return this; }
+  upsert(p,o={}){ this.op='upsert'; this.payload=p; this.opt=o; return this; }
   is(k,v){ this.filters.push(r => (r[k]??null)===v); return this; }
   not(k,op,v){ this.filters.push(r => (r[k]??null)!==v); return this; }
   maybeSingle(){ this.one=true; return this; }
   insert(p){ this.op='insert'; this.payload=p; return this; }
   update(p){ this.op='update'; this.payload=p; return this; }
   delete(){ this.op='delete'; return this; }
-  then(res, rej){ return Promise.resolve(this.run()).then(res, rej); }
+  // Pannes simulees par les tests : window.__net = 'avant' (rien ne part), 'apres' (ecrit, mais la reponse se perd), 'tout' ; window.__ko = [tables illisibles]
+  then(res, rej){ return netFault(this.op !== 'select', () => this.run(), this.t + ':' + this.op).then(res, rej); }
   run(){
     const tbl = db[this.t] || (db[this.t]=[]);
+    if (this.op === 'select' && (window.__ko || []).includes(this.t)) return offline;
+    // Comme la vraie base : un compagnon ne change ni les taches, ni le materiel, ni les outils, ni le planning
+    if (this.op !== 'select' && ['todos','materials','tools','assignments'].includes(this.t) && !['admin','chef'].includes(ROLE)) { window.__refus = (window.__refus||0)+1;
+      return ['insert','upsert'].includes(this.op) ? { data:null, error:{ code:'42501', message:'new row violates row-level security policy' } } : { data:[], error:null }; }
+    const out = rows => ({ data: this.back ? (this.one ? rows[0] || null : rows.map(r => ({ ...r }))) : null, error:null });
     // Comme la vraie base : un compagnon ne lit ni le carnet d'intervenants ni les prix (et on note toute tentative)
     if (['contractors','project_contractors'].includes(this.t) && !['admin','chef'].includes(ROLE)) { window.__refus = (window.__refus||0)+1; return { data: this.op==='select' ? [] : null, error: this.op==='select' ? null : { message:'refusé' } }; }
     const match = r => this.filters.every(f => f(r));
@@ -128,11 +140,14 @@ class Q {
       if ((this.op === 'insert' || targets.some(r => !act(r))) && tbl.filter(r => act(r) && !targets.includes(r)).length >= pl.max_open_projects)
         return { data:null, error:{ message:`L'offre ${pl.name} est limitée à ${pl.max_open_projects} chantiers actifs (planifiés ou en cours). Termine un chantier, ou change d'offre dans « Mon offre ».` } };
     }
-    const mk = p => ({ id:'x-'+(n++), created_at:new Date().toISOString(), author_id:uid, created_by:uid, ...p });
-    if (this.op==='upsert') { const p=this.payload, old=tbl.find(r => r.user_id===p.user_id && r.day===p.day); if (old) Object.assign(old, p); else tbl.push(mk(p)); return { data:null, error:null }; }
+    const mk = p => ({ ...(this.t==='todos' ? { done:false, done_at:null, done_by:null } : {}), id:'x-'+(n++), created_at:new Date().toISOString(), updated_at:new Date().toISOString(), author_id:uid, created_by:uid, ...p });
+    if (this.op==='upsert') { const keys = (this.opt.onConflict || 'id').split(','), hit = [];
+      [].concat(this.payload).forEach(p => { const old = tbl.find(r => keys.every(k => r[k] === p[k]));
+        if (old && this.opt.ignoreDuplicates) return; if (old) { Object.assign(old, p); hit.push(old); } else { const r = mk(p); tbl.push(r); hit.push(r); } });
+      return out(hit); }
     if (this.op==='insert') { const rows=[].concat(this.payload).map(mk); tbl.push(...rows); return { data:rows[0], error:null }; }
-    if (this.op==='update') { tbl.filter(match).forEach(r => Object.assign(r, this.payload)); return { data:null, error:null }; }
-    if (this.op==='delete') { for (let i=tbl.length-1;i>=0;i--) if (match(tbl[i])) tbl.splice(i,1); return { data:null, error:null }; }
+    if (this.op==='update') { const rows = tbl.filter(match); rows.forEach(r => Object.assign(r, { updated_at:new Date().toISOString() }, this.payload)); return out(rows); }
+    if (this.op==='delete') { const gone = tbl.filter(match); gone.forEach(r => tbl.splice(tbl.indexOf(r), 1)); return out(gone); }
     let rows = tbl.filter(match).map(r => ({...r}));
     if (this.t==='projects_safe') rows.forEach(r => { delete r.budget_ht; delete r.budget_ttc; });
     if (this.t==='project_notes') rows.sort((a,b) => b.created_at.localeCompare(a.created_at));
@@ -230,7 +245,9 @@ export function createClient(){
     functions: { invoke: async () => ({ data: { sent: reminders.devices.length ? 1 : 0, removed: 0, failed: 0, devices: reminders.devices.length }, error: null }) },
     storage: { from: () => ({ createSignedUrls: async paths => ({ data: paths.map(path => ({ path, signedUrl: PHOTO })), error:null }),
       upload: async () => ({ data:{}, error:null }), remove: async () => ({ data:[], error:null }) }) },
-    rpc: async (fn, a) => {
+    rpc: (fn, a) => netFault(fn === 'set_todo_done', () => rpc(fn, a), 'rpc:' + fn),
+  };
+  async function rpc(fn, a) {
       if (fn === 'log_visit') return { data:null, error:null };
       if (fn === 'team_rewards') return ROLE === 'super' ? { data:null, error:{ message:'Accès refusé' } } : { data: teamRewards(), error:null };
       if (fn === 'my_reminders') return { data: myReminders(a.p_endpoint), error:null };
@@ -280,6 +297,6 @@ export function createClient(){
         members: db.profiles.filter(p => p.company_id === C).map(p => ({ ...p, phone: p.id === 'u-admin' ? '06 12 34 56 78' : null, last_seen_at: ts(0, 8), last_sign_in_at: ts(0, 7) })),
         projects: db.projects, counts:{ todos_open:7, todos_done:1, materials:7, tools:6, messages:3, notes:3, invitations:0 } }, error:null };
       if (fn === 'admin_overview') return { data: adminOverview(), error:null };
-      if (fn === 'approve_company') { const c = extraCompanies.find(c => c.id === a.p_company_id); c.status = 'active'; log('Entreprise approuvée', c.name); return { data:null, error:null }; } if (fn==='set_todo_done') { const t=db.todos.find(x=>x.id===a.p_todo_id); t.done=a.p_done; t.done_by=a.p_done?uid:null; t.done_at=a.p_done?new Date().toISOString():null; } return { data:null, error:null }; },
-  };
+      if (fn === 'approve_company') { const c = extraCompanies.find(c => c.id === a.p_company_id); c.status = 'active'; log('Entreprise approuvée', c.name); return { data:null, error:null }; } if (fn==='set_todo_done') { const t=db.todos.find(x=>x.id===a.p_todo_id); t.done=a.p_done; t.done_by=a.p_done?uid:null; t.done_at=a.p_done?new Date().toISOString():null; } return { data:null, error:null }; }
 }
+window.__seed?.(db, { day, ts });   // les tests preparent leurs donnees ici
