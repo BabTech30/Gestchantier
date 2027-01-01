@@ -66,7 +66,7 @@ GestChantier-SaaS/
 ## ▶️ Démarrer en local
 
 **Option 1 — Manuel (5 min) :**
-1. Applique les migrations SQL dans Supabase (SQL Editor) **dans l'ordre** : `001`, `002`, puis `004` → `018`.
+1. Applique les migrations SQL dans Supabase (SQL Editor) **dans l'ordre** : `001`, `002`, puis `004` → `019`.
 2. Crée ton compte super-admin dans Supabase Auth, puis exécute `sql/003_seed_super_admin.sql` (en dernier).
 3. Ouvre `public/app.html` dans un navigateur (double-clic ou `python3 -m http.server` dans `/public`).
 4. Pour utiliser un autre projet Supabase, change `DEFAULT_CFG` (URL + clé publishable) dans `public/app.html`.

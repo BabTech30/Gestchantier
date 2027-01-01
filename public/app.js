@@ -345,6 +345,62 @@ function openPanel(title, html, wide = false) {
   return el;
 }
 
+// Panneau qui monte du bas de l'ecran (telephone)
+function openSheet(title, html) {
+  const el = document.createElement('div');
+  el.className = 'fixed inset-0 z-40 bg-black/70 backdrop-blur-sm flex items-end justify-center';
+  el.dataset.modal = '';
+  el.innerHTML = `
+    <div class="sheet glass rounded-t-3xl px-4 pt-3 w-full max-w-lg max-h-[88vh] overflow-y-auto" role="dialog" aria-label="${escapeHtml(title)}">
+      <div class="w-10 h-1 rounded-full bg-ink-600 mx-auto mb-3"></div>
+      <div class="flex items-center justify-between gap-3 mb-2 px-2">
+        <h2 class="text-lg font-bold min-w-0 truncate">${escapeHtml(title)}</h2>
+        <button type="button" data-action="close" class="text-slate-400 hover:text-white p-2 -mr-2" aria-label="Fermer">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div data-bind="body">${html}</div>
+    </div>`;
+  el.addEventListener('click', e => { if (e.target === el || e.target.closest('[data-action="close"]')) el.remove(); });
+  document.body.appendChild(el);
+  return el;
+}
+
+// Menu « Plus » : les pages moins frequentes, puis les reglages
+const ico = d => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const MORE_ICONS = {
+  todos:     '<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
+  materials: '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.27 6.96L12 12.01l8.73-5.05M12 22.08V12"/>',
+  tools:     '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+  messages:  '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  team:      '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+  account:   '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  refresh:   '<path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>',
+  logout:    '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+  sun:       '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon:      '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+};
+function openMore() {
+  const pages = MORE_PAGES.filter(p => pagesFor(state.profile.role).includes(p));
+  const row = (attr, icon, label, on = false) => `<button type="button" ${attr} class="sheet-row ${on ? 'on' : ''}">${ico(MORE_ICONS[icon])}<span>${label}</span></button>`;
+  const el = openSheet('Plus', `
+    ${pages.map(p => row(`data-go="${p}"`, p, PAGE_TITLES[p], state.page === p)).join('')}
+    <div class="border-t border-ink-700/50 my-2"></div>
+    ${row('data-do="account"', 'account', 'Mon compte')}
+    ${row('data-do="theme"', isLight() ? 'moon' : 'sun', isLight() ? 'Passer en thème sombre' : 'Passer en thème clair')}
+    ${row('data-do="refresh"', 'refresh', 'Rafraîchir')}
+    ${row('data-do="logout"', 'logout', 'Déconnexion')}
+    <p class="text-xs text-slate-500 px-3 pt-3">${escapeHtml(`${state.profile.first_name || ''} ${state.profile.last_name || ''}`.trim() || state.profile.email)} · ${escapeHtml(ROLE_LABELS[state.profile.role] || '')}</p>`);
+  el.addEventListener('click', e => {
+    const b = e.target.closest('[data-go], [data-do]'); if (!b) return;
+    el.remove();
+    if (b.dataset.go) return navigate(b.dataset.go);
+    ({ account: openAccount, refresh: () => renderPage(true), logout,
+       theme: () => { const light = !isLight(); document.documentElement.classList.toggle('light', light);
+                      try { localStorage.setItem('gc.theme', light ? 'light' : 'dark'); } catch (err) {} paintThemeButtons(); } })[b.dataset.do]?.();
+  });
+}
+
 // Mon compte : changer son mot de passe, exporter les donnees (patron)
 function openAccount() {
   const input = 'w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2.5 focus:outline-none focus:border-brand-500';
@@ -461,13 +517,15 @@ async function refreshBell() {
   const me = state.user.id;
   const q = (table, filter = x => x) => filter(supa.from(table).select('*').gt('created_at', since))
     .order('created_at', { ascending: false }).limit(20).then(r => r.data || []);
-  const [todos, msgs, assigns, notes] = await Promise.all([
+  const [notices, todos, msgs, assigns, notes] = await Promise.all([
+    q('platform_notices', x => x.gt('expires_at', new Date().toISOString())),
     q('todos', x => x.eq('assigned_to', me).eq('done', false)),
     q('announcements'),
     q('assignments', x => x.eq('user_id', me).gte('day', todayISO())),
     canManage() ? q('project_notes') : [],
   ]);
   notifs = [
+    ...notices.map(n => ({ at: n.created_at, page: 'dashboard', title: 'Message de GestChantier', text: n.title })),
     ...todos.filter(t => t.created_by !== me).map(t => ({ at: t.created_at, page: 'todos', title: 'Nouvelle tâche pour toi', text: t.title, project: t.project_id })),
     ...msgs.filter(m => m.author_id !== me).map(m => ({ at: m.created_at, page: 'messages', title: 'Nouveau message', text: m.title })),
     ...assigns.filter(a => a.created_by !== me).map(a => ({ at: a.created_at, page: 'planning', title: `Planning du ${fmtDay(a.day)}`, text: '', project: a.project_id })),
@@ -541,6 +599,10 @@ function showApp() {
   bind(node, 'full-name',    `${state.profile.first_name || ''} ${state.profile.last_name || ''}`.trim() || state.profile.email);
   bind(node, 'role-label',   ROLE_LABELS[state.profile.role] || '-');
   bind(node, 'avatar',       initials(state.profile.first_name, state.profile.last_name));
+  const isSuper = state.profile.role === 'super_admin';
+  if (isSuper) { bind(node, 'home-label', 'Pilotage'); bind(node, 'home-tab', 'Pilotage'); }
+  // Sur telephone, ces boutons sont ranges dans « Plus » (le super-admin, lui, n'a pas de « Plus »)
+  if (!isSuper) $$('[data-mobile-more]', node).forEach(b => b.classList.add('hidden', 'md:block'));
 
   // Filter nav by role
   $$('[data-role]', node).forEach(el => {
@@ -558,8 +620,12 @@ function showApp() {
   $$('[data-action="refresh"]', node).forEach(b => b.addEventListener('click', () => renderPage(true)));
   $$('[data-action="account"]', node).forEach(b => b.addEventListener('click', openAccount));
   $$('[data-action="bell"]', node).forEach(b => b.addEventListener('click', openBell));
+  $$('[data-action="more"]', node).forEach(b => b.addEventListener('click', openMore));
+  const quick = $('[data-bind="quick-photo"]', node);
+  quick?.addEventListener('change', () => { const f = quick.files[0]; quick.value = ''; if (f) openQuickPhoto(f); });
 
   render(node);
+  if (!pagesFor(state.profile.role).includes(state.page)) state.page = 'dashboard';
   navigate(state.page);
   refreshBell();
 }
@@ -595,7 +661,20 @@ const PRIO_COLORS = {
 // ============================================================
 // NAVIGATION
 // ============================================================
+const PAGE_TITLES = { dashboard:'Tableau de bord', projects:'Chantiers', planning:'Planning', todos:'À prévoir', materials:'Matériel', tools:'Outillage',
+                      messages:'Messages', team:'Équipe', companies:'Entreprises', users:'Utilisateurs', notices:'Annonces', log:'Journal' };
+// Pages rangees dans « Plus » sur telephone
+const MORE_PAGES = ['todos', 'materials', 'tools', 'messages', 'team'];
+const ADMIN_PAGES = ['dashboard', 'companies', 'users', 'notices', 'log'];
+// Chaque role a son propre menu : le super-admin ne voit pas les ecrans d'artisan, et inversement
+function pagesFor(role) {
+  if (role === 'super_admin') return ADMIN_PAGES;
+  return ['dashboard', 'projects', 'planning', 'todos', 'materials', 'tools', 'messages', ...(role === 'ouvrier' ? [] : ['team'])];
+}
+
 function navigate(page) {
+  if (!pagesFor(state.profile.role).includes(page)) page = 'dashboard';
+  const changed = state.page !== page;
   state.page = page;
   $$('.nav-btn').forEach(b => {
     const active = b.dataset.page === page;
@@ -604,8 +683,13 @@ function navigate(page) {
     b.classList.toggle('text-slate-400',  !active);
     b.classList.toggle('hover:bg-ink-700/50', !active);
   });
-  bind(document, 'page-title', { dashboard:'Tableau de bord', projects:'Chantiers', planning:'Planning', todos:'À prévoir', materials:'Matériel', tools:'Outillage', messages:'Messages', team:'Équipe', companies:'Entreprises' }[page] || '');
-  if (page === 'dashboard' && state.profile.role === 'super_admin') bind(document, 'page-title', 'Pilotage');
+  $$('.tab-btn').forEach(b => {
+    const active = b.dataset.page ? b.dataset.page === page : MORE_PAGES.includes(page);
+    b.classList.toggle('on', active);
+    if (active) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  });
+  bind(document, 'page-title', page === 'dashboard' && state.profile.role === 'super_admin' ? 'Pilotage' : PAGE_TITLES[page] || '');
+  if (changed) window.scrollTo(0, 0);
   renderPage();
 }
 
@@ -613,12 +697,12 @@ async function renderPage(force=false) {
   const host = $('#page');
   if (!host) return;
   host.innerHTML = '';
-  if (state.page === 'dashboard') await renderDashboard(host, force);
+  if (state.profile.role === 'super_admin') await renderAdminPage(host, force);
+  else if (state.page === 'dashboard') await renderDashboard(host, force);
   else if (state.page === 'projects')  await renderProjects(host, force);
   else if (state.page === 'planning')  await renderPlanning(host, force);
   else if (MODULES[state.page])        await renderModule(host, MODULES[state.page], force);
   else if (state.page === 'team')      await renderTeam(host, force);
-  else if (state.page === 'companies') await renderCompanies(host, force);
   if (force) refreshBell();
 }
 
@@ -648,6 +732,29 @@ function userStatus(u) {
   if (u.status === 'suspended') return ['Suspendu', 'bg-orange-900/60 text-orange-300'];
   return ['Actif', 'bg-emerald-900/60 text-emerald-300'];
 }
+// ---------- Espace super-admin : Pilotage, Entreprises, Utilisateurs, Annonces, Journal ----------
+let adminCache = null;
+// Filtres et recherches : gardes d'un ecran a l'autre
+const adminUI = { companies: 'all', users: 'all', q: { companies: '', users: '', log: '' }, noticeTarget: '' };
+const B_MAIN = 'bg-brand-500 hover:bg-brand-400 text-onbrand', B_SOFT = 'bg-ink-700 hover:bg-ink-600',
+      B_OK = 'bg-emerald-600 hover:bg-emerald-500 text-white', B_DANGER = 'bg-rose-700/80 hover:bg-rose-600 text-white';
+const A_BTN = 'text-sm font-bold px-3.5 py-2 rounded-lg whitespace-nowrap transition';
+const aBtn = (cls, action, id, label) => `<button type="button" class="${cls} ${A_BTN}" data-do="${action}" data-id="${escapeHtml(id)}">${label}</button>`;
+const aMail = email => email ? `<a href="mailto:${encodeURIComponent(email)}" class="${B_SOFT} ${A_BTN}">Écrire</a>` : '';
+const aTel = phone => phone ? `<a href="tel:${escapeHtml(String(phone).replace(/[^+\d]/g, ''))}" class="${B_SOFT} ${A_BTN}">Appeler</a>` : '';
+const daysSince = d => d ? Math.floor((Date.now() - new Date(d).getTime()) / 86400e3) : null;
+// Une entreprise active qu'on n'a pas vue depuis 2 semaines merite un coup de fil
+const isQuiet = c => c.status === 'active' && (daysSince(c.last_activity) === null || daysSince(c.last_activity) >= 14);
+const letters = name => String(name || '?').trim().split(/\s+/).slice(0, 2).map(w => w.charAt(0)).join('').toUpperCase();
+const aCard = (title, hint, body) => `
+  <div class="glass rounded-2xl p-5 md:p-6">
+    <h2 class="text-lg font-semibold ${hint ? 'mb-1' : 'mb-4'}">${title}</h2>
+    ${hint ? `<p class="text-sm text-slate-400 mb-4">${hint}</p>` : ''}
+    ${body}
+  </div>`;
+const aEmpty = t => `<p class="text-sm text-slate-500">${t}</p>`;
+const aAvatar = text => `<div class="w-11 h-11 rounded-xl bg-brand-500/15 text-brand-400 font-black flex items-center justify-center shrink-0">${escapeHtml(text)}</div>`;
+
 async function adminAction(fn, args, okMsg) {
   const { error } = await supa.rpc(fn, args);
   if (error) { notify(error.message, 'error'); return; }
@@ -662,10 +769,10 @@ async function resetUserPassword(id, email) {
   const el = openPanel('Mot de passe provisoire', `
     <p class="text-sm text-slate-400 mb-4">Nouveau mot de passe de <b class="text-slate-200">${escapeHtml(email)}</b>. Il ne sera plus affiché : note-le maintenant.</p>
     <div class="flex gap-2">
-      <input readonly value="${escapeHtml(temp)}" class="flex-1 bg-ink-900 border border-ink-700 rounded-lg px-3 py-2.5 font-mono text-lg tracking-wider">
+      <input readonly value="${escapeHtml(temp)}" class="flex-1 min-w-0 bg-ink-900 border border-ink-700 rounded-lg px-3 py-2.5 font-mono text-lg tracking-wider">
       <button type="button" data-action="copy" class="bg-brand-500 hover:bg-brand-400 text-onbrand font-bold px-4 rounded-lg">Copier</button>
     </div>
-    <p class="text-sm text-slate-400 mt-4">Transmets-le par téléphone ou par SMS, puis demande-lui de le changer dans <b class="text-slate-200">Mon compte</b> (icône en haut à droite).</p>`);
+    <p class="text-sm text-slate-400 mt-4">Transmets-le par téléphone ou par SMS, puis demande-lui de le changer dans <b class="text-slate-200">Mon compte</b>.</p>`);
   $('[data-action="copy"]', el).addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(temp); notify('Copié', 'success'); } catch (e) { $('input', el).select(); }
   });
@@ -675,10 +782,8 @@ async function resetUserPassword(id, email) {
 async function openCompanyDetail(id) {
   const { data: d, error } = await supa.rpc('admin_company_detail', { p_company_id: id });
   if (error) { notify(error.message, 'error'); return; }
-  const th = t => `<th class="text-left font-medium px-3 py-2 whitespace-nowrap">${t}</th>`;
-  const td = (t, cls = '') => `<td class="px-3 py-2 align-top ${cls}">${t}</td>`;
   const link = (href, label) => label ? `<a href="${href}${encodeURIComponent(label)}" class="underline">${escapeHtml(label)}</a>` : '';
-  const chip = (label, value) => `<div class="bg-ink-900/50 rounded-lg px-3 py-2"><div class="text-[11px] uppercase tracking-wide text-slate-500">${label}</div><div class="font-bold">${value}</div></div>`;
+  const chip = (label, value) => `<div class="bg-ink-900/50 rounded-lg px-3 py-2"><div class="text-[11px] uppercase tracking-wide text-slate-500">${label}</div><div class="font-bold">${escapeHtml(value)}</div></div>`;
   const c = d.company, n = d.counts;
   openPanel(c.name, `
     <p class="text-sm text-slate-400 mb-4">${escapeHtml(c.trade || 'Métier non précisé')} · ${escapeHtml((COMPANY_STATUS[c.status] || [c.status])[0])} · inscrite le ${fmtDate(c.created_at)}</p>
@@ -687,51 +792,85 @@ async function openCompanyDetail(id) {
       ${chip('Matériel', n.materials)}${chip('Outils', n.tools)}${chip('Messages', n.messages)}${chip('Invitations en cours', n.invitations)}
     </div>
     <h3 class="font-semibold mb-2">Équipe (${d.members.length})</h3>
-    <div class="overflow-x-auto -mx-3 mb-6"><table class="w-full text-sm">
-      <thead class="text-xs uppercase tracking-wide text-slate-500"><tr>${['Nom', 'Email', 'Téléphone', 'Rôle', 'État', 'Dernière activité'].map(th).join('')}</tr></thead>
-      <tbody class="divide-y divide-ink-700/50">${d.members.map(m => `<tr>
-        ${td(escapeHtml(`${m.first_name || ''} ${m.last_name || ''}`.trim() || '-'), 'font-medium whitespace-nowrap')}
-        ${td(link('mailto:', m.email))}${td(link('tel:', m.phone) || '-', 'whitespace-nowrap')}
-        ${td(escapeHtml(ROLE_LABELS[m.role] || '-'), 'whitespace-nowrap')}
-        ${td(`<span class="badge ${userStatus({ ...m, company_id: id })[1]} whitespace-nowrap">${userStatus({ ...m, company_id: id })[0]}</span>`)}
-        ${td(fmtAgo(m.last_seen_at || m.last_sign_in_at), 'whitespace-nowrap text-slate-400')}
-      </tr>`).join('')}</tbody></table></div>
+    <div class="space-y-2 mb-6">${d.members.map(m => `
+      <div class="p-3 rounded-lg bg-ink-900/50">
+        <div class="flex items-center justify-between gap-2">
+          <div class="font-medium min-w-0 truncate">${escapeHtml(`${m.first_name || ''} ${m.last_name || ''}`.trim() || '-')}</div>
+          <span class="badge ${userStatus({ ...m, company_id: id })[1]} whitespace-nowrap">${userStatus({ ...m, company_id: id })[0]}</span>
+        </div>
+        <div class="text-xs text-slate-400 mt-0.5">${escapeHtml(ROLE_LABELS[m.role] || '-')} · vu ${fmtAgo(m.last_seen_at || m.last_sign_in_at)}</div>
+        <div class="text-xs text-slate-400 mt-0.5 break-all">${[link('mailto:', m.email), link('tel:', m.phone)].filter(Boolean).join(' · ')}</div>
+      </div>`).join('')}</div>
     <h3 class="font-semibold mb-2">Chantiers (${d.projects.length})</h3>
-    ${d.projects.length ? `<div class="overflow-x-auto -mx-3"><table class="w-full text-sm">
-      <thead class="text-xs uppercase tracking-wide text-slate-500"><tr>${['Chantier', 'Statut', 'Client', 'Adresse', 'Dates', 'Budget HT'].map(th).join('')}</tr></thead>
-      <tbody class="divide-y divide-ink-700/50">${d.projects.map(p => `<tr>
-        ${td(`<div class="font-medium">${escapeHtml(p.name)}</div><div class="text-xs text-slate-500">${escapeHtml(p.reference || '')}</div>`)}
-        ${td(`<span class="badge ${STATUS_COLORS[p.status]} whitespace-nowrap">${escapeHtml(STATUS_LABELS[p.status] || p.status)}</span>`)}
-        ${td(`${escapeHtml(p.client_name || '-')}<div class="text-xs text-slate-500">${link('tel:', p.client_phone)} ${link('mailto:', p.client_email)}</div>`)}
-        ${td(escapeHtml([p.address, p.zip_code, p.city].filter(Boolean).join(' ') || '-'), 'text-slate-400')}
-        ${td(p.start_date ? `${fmtDate(p.start_date)} → ${p.end_date ? fmtDate(p.end_date) : '…'}` : '-', 'whitespace-nowrap text-slate-400')}
-        ${td(p.budget_ht != null ? fmtMoney(p.budget_ht) : '-', 'whitespace-nowrap')}
-      </tr>`).join('')}</tbody></table></div>` : '<p class="text-sm text-slate-500">Aucun chantier.</p>'}`, true);
+    ${d.projects.length ? `<div class="space-y-2">${d.projects.map(p => `
+      <div class="p-3 rounded-lg bg-ink-900/50">
+        <div class="flex items-center justify-between gap-2">
+          <div class="font-medium min-w-0 truncate">${escapeHtml(p.name)}</div>
+          <span class="badge ${STATUS_COLORS[p.status] || ''} whitespace-nowrap">${escapeHtml(STATUS_LABELS[p.status] || p.status)}</span>
+        </div>
+        <div class="text-xs text-slate-400 mt-0.5">${escapeHtml([p.reference, p.client_name, [p.address, p.zip_code, p.city].filter(Boolean).join(' ')].filter(Boolean).join(' · ') || '-')}</div>
+        <div class="text-xs text-slate-400 mt-0.5">${p.start_date ? `${fmtDate(p.start_date)} → ${p.end_date ? fmtDate(p.end_date) : '…'}` : 'Dates non fixées'}${p.budget_ht != null ? ` · ${fmtMoney(p.budget_ht)} HT` : ''}</div>
+      </div>`).join('')}</div>` : aEmpty('Aucun chantier.')}`, true);
 }
 
-async function renderAdminDashboard(host) {
-  const [{ data, error }, { data: log }] = await Promise.all([supa.rpc('admin_overview'), supa.rpc('admin_recent_log')]);
-  if (error) { notify(error.message, 'error'); return; }
-  const { visits, users, companies } = data;
+async function renderAdminPage(host, force) {
+  const page = state.page;
+  host.innerHTML = '<div class="spinner mx-auto my-10"></div>';
+  if (force || !adminCache) {
+    const { data, error } = await supa.rpc('admin_overview');
+    if (error) { notify(error.message, 'error'); host.innerHTML = aEmpty("Les données n'ont pas pu être chargées. Appuie sur Rafraîchir."); return; }
+    adminCache = data;
+  }
+  const wrap = document.createElement('div');
+  wrap.className = 'anim-in space-y-5';
+  await ({ dashboard: adminPilotage, companies: adminCompanies, users: adminUsers, notices: adminNotices, log: adminLog })[page](wrap, adminCache);
+  if (state.page !== page || !host.isConnected) return;   // on a change d'ecran pendant le chargement
+  wrap.addEventListener('click', e => adminClick(e, adminCache));
+  host.innerHTML = '';
+  host.appendChild(wrap);
+}
+
+function adminClick(e, { companies, users }) {
+  const b = e.target.closest('[data-do]'); if (!b) return;
+  const id = b.dataset.id;
+  const name = (companies.find(c => c.id === id) || {}).name || (users.find(u => u.id === id) || {}).email || '';
+  ({
+    'approve':          () => adminAction('approve_company', { p_company_id: id }, 'Entreprise validée'),
+    'reject':           () => confirm(`Refuser « ${name} » ?`) && adminAction('reject_company', { p_company_id: id }, 'Entreprise refusée'),
+    'suspend-company':  () => confirm(`Suspendre « ${name} » ? Tous ses membres perdent l'accès.`) && adminAction('admin_set_company_status', { p_company_id: id, p_status: 'suspended' }, 'Entreprise suspendue'),
+    'activate-company': () => adminAction('admin_set_company_status', { p_company_id: id, p_status: 'active' }, 'Entreprise réactivée'),
+    'suspend-user':     () => confirm(`Suspendre le compte ${name} ?`) && adminAction('admin_set_user_status', { p_user_id: id, p_status: 'suspended' }, 'Compte suspendu'),
+    'activate-user':    () => adminAction('admin_set_user_status', { p_user_id: id, p_status: 'active' }, 'Compte réactivé'),
+    'view-company':     () => openCompanyDetail(id),
+    'reset-password':   () => confirm(`Créer un nouveau mot de passe pour ${name} ? L'ancien ne fonctionnera plus et ses appareils seront déconnectés.`) && resetUserPassword(id, name),
+    'notice-to':        () => { adminUI.noticeTarget = id; navigate('notices'); },
+    'delete-notice':    () => confirm('Retirer cette annonce ? Elle disparaît tout de suite chez les artisans.') && adminAction('admin_delete_notice', { p_notice_id: id }, 'Annonce retirée'),
+    'goto':             () => { if (b.dataset.filter) adminUI[b.dataset.page] = b.dataset.filter; navigate(b.dataset.page); },
+  })[b.dataset.do]?.();
+}
+
+// ---- Pilotage : les chiffres, ce qui attend une decision, qui relancer ----
+function adminPilotage(wrap, { visits, users, companies }) {
   const sum = (days, key) => visits.slice(-days).reduce((n, v) => n + (key ? v[key] : v.visitor + v.member), 0);
   const since = h => users.filter(u => u.last_seen_at && Date.now() - new Date(u.last_seen_at) < h * 3600e3).length;
   const pending = companies.filter(c => c.status === 'pending');
+  const quiet = companies.filter(isQuiet);
   const unfinished = users.filter(u => !u.company_id && u.role !== 'super_admin');
   const newUsers7 = users.filter(u => Date.now() - new Date(u.created_at) < 7 * 86400e3).length;
 
-  const kpi = (label, value, color, hint = '') => `
-    <div class="glass rounded-2xl p-5">
-      <div class="text-xs uppercase tracking-wider text-slate-500 mb-2">${escapeHtml(label)}</div>
+  const kpi = (label, value, color, hint, page, filter) => `
+    <${page ? `button type="button" data-do="goto" data-page="${page}" ${filter ? `data-filter="${filter}"` : ''}` : 'div'} class="glass rounded-2xl p-4 md:p-5 text-left">
+      <div class="text-[11px] md:text-xs uppercase tracking-wider text-slate-500 mb-1.5">${escapeHtml(label)}</div>
       <div class="text-2xl md:text-3xl font-bold ${color}">${escapeHtml(value)}</div>
-      ${hint ? `<div class="text-xs text-slate-500 mt-1">${escapeHtml(hint)}</div>` : ''}
-    </div>`;
+      <div class="text-xs text-slate-500 mt-1">${escapeHtml(hint)}</div>
+    </${page ? 'button' : 'div'}>`;
 
   // Graphique : visites par jour sur 30 jours (barres empilees)
   const max = Math.max(1, ...visits.map(v => v.visitor + v.member));
   const dayLabel = d => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { day:'2-digit', month:'short' });
   const chart = sum(30) === 0
     ? '<p class="text-sm text-slate-500 py-8 text-center">Le comptage vient de démarrer : les visites apparaîtront ici.</p>'
-    : `<div class="flex items-end gap-[3px] h-40" role="img" aria-label="Visites par jour sur 30 jours">
+    : `<div class="flex items-end gap-[3px] h-36" role="img" aria-label="Visites par jour sur 30 jours">
         ${visits.map(v => `
           <div class="flex-1 h-full flex flex-col justify-end" title="${dayLabel(v.day)} : ${escapeHtml(v.member)} connecté(s), ${escapeHtml(v.visitor)} visiteur(s)">
             <div class="bg-sky-500 rounded-t-sm" style="height:${v.visitor / max * 100}%"></div>
@@ -739,120 +878,215 @@ async function renderAdminDashboard(host) {
           </div>`).join('')}
       </div>
       <div class="flex justify-between text-[11px] text-slate-500 mt-2"><span>${dayLabel(visits[0].day)}</span><span>${dayLabel(visits[14].day)}</span><span>Aujourd'hui</span></div>
-      <div class="flex flex-wrap gap-4 text-xs text-slate-400 mt-3">
+      <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-400 mt-3">
         <span class="flex items-center gap-1.5"><i class="w-3 h-3 rounded-sm bg-brand-500 inline-block"></i>Utilisateurs connectés</span>
         <span class="flex items-center gap-1.5"><i class="w-3 h-3 rounded-sm bg-sky-500 inline-block"></i>Visiteurs non connectés</span>
         <span class="text-slate-500">Jour le plus fort : ${max} visite(s)</span>
       </div>`;
 
-  const btn = (cls, action, id, label) => `<button class="${cls} text-xs font-bold px-3 py-1.5 rounded-lg whitespace-nowrap" data-do="${action}" data-id="${id}">${label}</button>`;
-  const th = t => `<th class="text-left font-medium px-3 py-2 whitespace-nowrap">${t}</th>`;
-  const td = (t, cls = '') => `<td class="px-3 py-2.5 align-top ${cls}">${t}</td>`;
-  const badge = ([label, cls]) => `<span class="badge ${cls} whitespace-nowrap">${label}</span>`;
+  const row = (main, sub, actions) => `
+    <div class="flex flex-wrap items-center justify-between gap-3 p-3 rounded-lg bg-ink-900/50">
+      <div class="min-w-0"><div class="font-medium break-words">${main}</div><div class="text-xs text-slate-500 break-words">${sub}</div></div>
+      <div class="flex flex-wrap gap-2">${actions}</div>
+    </div>`;
 
-  const wrap = document.createElement('div');
-  wrap.className = 'anim-in space-y-5';
   wrap.innerHTML = `
+    ${pending.length ? aCard(`À valider <span class="text-amber-400">(${pending.length})</span>`, "Ces entreprises viennent de s'inscrire. Elles n'ont accès à rien tant que tu ne les as pas validées.",
+      `<div class="space-y-2">${pending.map(c => row(escapeHtml(c.name),
+        `${escapeHtml(c.trade || 'Métier non précisé')} · ${escapeHtml(c.owner_email || '')} · demande ${fmtAgo(c.created_at)}`,
+        aBtn(B_OK, 'approve', c.id, 'Valider') + aBtn(B_DANGER, 'reject', c.id, 'Refuser') + aBtn(B_SOFT, 'view-company', c.id, 'Voir'))).join('')}</div>`) : ''}
+
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
-      ${kpi('Demandes en attente', pending.length, pending.length ? 'text-amber-400' : 'text-slate-400', pending.length ? 'À valider ci-dessous' : 'Rien à valider')}
-      ${kpi('Entreprises actives', companies.filter(c => c.status === 'active').length, 'text-emerald-400', `${companies.length} au total`)}
-      ${kpi('Comptes', users.length, 'text-brand-400', `${newUsers7} créé(s) sur 7 jours`)}
-      ${kpi('Inscriptions non terminées', unfinished.length, unfinished.length ? 'text-orange-400' : 'text-slate-400', 'Compte créé, sans entreprise')}
+      ${kpi('À valider', pending.length, pending.length ? 'text-amber-400' : 'text-slate-400', pending.length ? 'Entreprises en attente' : 'Rien à valider', 'companies', 'pending')}
+      ${kpi('Entreprises actives', companies.filter(c => c.status === 'active').length, 'text-emerald-400', `${companies.length} au total`, 'companies', 'active')}
+      ${kpi('Comptes', users.length, 'text-brand-400', `${newUsers7} créé(s) sur 7 jours`, 'users', 'all')}
+      ${kpi('Utilisateurs actifs', since(24 * 7), 'text-emerald-400', `sur 7 jours · ${since(24)} aujourd'hui`, 'users', 'active')}
       ${kpi("Visites aujourd'hui", sum(1), 'text-sky-400', `dont ${sum(1, 'member')} connecté(s)`)}
       ${kpi('Visites sur 7 jours', sum(7), 'text-sky-400', `dont ${sum(7, 'member')} connecté(s)`)}
       ${kpi('Visites sur 30 jours', sum(30), 'text-sky-400', `dont ${sum(30, 'member')} connecté(s)`)}
-      ${kpi('Utilisateurs actifs', since(24 * 7), 'text-emerald-400', `sur 7 jours · ${since(24)} aujourd'hui`)}
+      ${kpi('Inscriptions non finies', unfinished.length, unfinished.length ? 'text-orange-400' : 'text-slate-400', 'Compte créé, sans entreprise', 'users', 'nocompany')}
     </div>
 
-    <div class="glass rounded-2xl p-6">
-      <h2 class="text-lg font-semibold mb-1">Demandes en attente</h2>
-      <p class="text-sm text-slate-400 mb-4">Les entreprises qui viennent de s'inscrire. Elles n'ont accès à rien tant que tu ne les as pas approuvées.</p>
-      <div class="space-y-2">
-        ${pending.length ? pending.map(c => `
-          <div class="flex flex-wrap items-center justify-between gap-3 p-3 rounded-lg bg-ink-900/50">
-            <div class="min-w-0">
-              <div class="font-medium">${escapeHtml(c.name)}</div>
-              <div class="text-xs text-slate-500">${escapeHtml(c.trade || 'Métier non précisé')} · ${escapeHtml(c.owner_email || '')} · demande ${fmtAgo(c.created_at)}</div>
+    ${aCard('Fréquentation', "Nombre d'ouvertures du site par jour, sur 30 jours.", chart)}
+
+    ${aCard(`À relancer <span class="text-slate-500 font-normal">(${quiet.length})</span>`, 'Entreprises actives qui ne sont pas venues depuis 2 semaines ou plus.',
+      quiet.length ? `<div class="space-y-2">${quiet.map(c => row(escapeHtml(c.name),
+        `${escapeHtml(c.owner_name || c.owner_email || 'Patron inconnu')} · ${c.last_activity ? `pas vue depuis ${daysSince(c.last_activity)} jours` : 'jamais venue'}`,
+        aMail(c.owner_email) + aTel(c.owner_phone) + aBtn(B_SOFT, 'view-company', c.id, 'Voir'))).join('')}</div>` : aEmpty('Personne à relancer : toutes les entreprises actives sont venues récemment.'))}
+
+    ${aCard(`Inscriptions non terminées <span class="text-slate-500 font-normal">(${unfinished.length})</span>`, "Ils ont créé un compte mais n'ont pas encore créé leur entreprise.",
+      unfinished.length ? `<div class="space-y-2">${unfinished.map(u => row(escapeHtml(`${u.first_name || ''} ${u.last_name || ''}`.trim() || u.email),
+        `${escapeHtml(u.email)} · compte créé ${fmtAgo(u.created_at)}${u.confirmed === false ? ' · email non confirmé' : ''}`,
+        aMail(u.email))).join('')}</div>` : aEmpty('Aucune inscription en suspens.'))}`;
+}
+
+// Recherche + filtres en pastilles, sans recharger les donnees
+function adminList(wrap, { key, placeholder, filters, items, text, card, empty }) {
+  wrap.innerHTML = `
+    <div class="space-y-3">
+      <input type="search" placeholder="${placeholder}" value="${escapeHtml(adminUI.q[key])}" aria-label="${placeholder}"
+             class="w-full bg-ink-900 border border-ink-700 rounded-xl px-4 py-3 focus:outline-none focus:border-brand-500">
+      <div class="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1" data-bind="chips"></div>
+    </div>
+    <div data-bind="list" class="grid grid-cols-1 gap-3 lg:grid-cols-2"></div>`;
+  const chips = $('[data-bind="chips"]', wrap), list = $('[data-bind="list"]', wrap), input = $('input', wrap);
+  if (filters && !filters.some(f => f[0] === adminUI[key])) adminUI[key] = filters[0][0];
+  const paint = () => {
+    const q = adminUI.q[key];
+    const byText = items.filter(x => textMatch(q, text(x)));
+    if (filters) chips.innerHTML = filters.map(([id, label, test]) =>
+      `<button type="button" data-filter="${id}" class="chip-btn ${adminUI[key] === id ? 'on' : ''}" aria-pressed="${adminUI[key] === id}">${label} <span class="opacity-70">${byText.filter(test).length}</span></button>`).join('');
+    else chips.remove();
+    const shown = filters ? byText.filter(filters.find(f => f[0] === adminUI[key])[2]) : byText;
+    list.innerHTML = shown.length ? shown.map(card).join('') : `<div class="lg:col-span-2">${aEmpty(empty)}</div>`;
+  };
+  input.addEventListener('input', () => { adminUI.q[key] = input.value; paint(); });
+  chips.addEventListener('click', e => { const b = e.target.closest('[data-filter]'); if (b) { adminUI[key] = b.dataset.filter; paint(); } });
+  paint();
+}
+
+function adminCompanies(wrap, { companies }) {
+  const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
+  adminList(wrap, {
+    key: 'companies', placeholder: 'Rechercher une entreprise, un patron…', items: companies,
+    filters: [['all', 'Toutes', () => true], ['pending', 'À valider', c => c.status === 'pending'], ['active', 'Actives', c => c.status === 'active'],
+              ['quiet', 'À relancer', isQuiet], ['suspended', 'Suspendues', c => c.status === 'suspended'], ['rejected', 'Refusées', c => c.status === 'rejected']],
+    text: c => [c.name, c.trade, c.owner_email, c.owner_name],
+    empty: 'Aucune entreprise ne correspond.',
+    card: c => `
+      <div class="glass rounded-2xl p-4">
+        <div class="flex items-start gap-3">
+          ${aAvatar(letters(c.name))}
+          <div class="min-w-0 flex-1">
+            <div class="flex items-start justify-between gap-2">
+              <div class="font-bold truncate">${escapeHtml(c.name)}</div>
+              <span class="badge ${(COMPANY_STATUS[c.status] || ['', 'bg-slate-700'])[1]} whitespace-nowrap shrink-0">${escapeHtml((COMPANY_STATUS[c.status] || [c.status])[0])}</span>
             </div>
-            <div class="flex gap-2">
-              ${btn('bg-emerald-600 hover:bg-emerald-500 text-white', 'approve', c.id, 'Approuver')}
-              ${btn('bg-rose-700/80 hover:bg-rose-600 text-white', 'reject', c.id, 'Rejeter')}
-            </div>
-          </div>`).join('') : '<p class="text-sm text-slate-500">Aucune demande en attente.</p>'}
-      </div>
-    </div>
-
-    <div class="glass rounded-2xl p-6">
-      <h2 class="text-lg font-semibold mb-1">Fréquentation</h2>
-      <p class="text-sm text-slate-400 mb-5">Nombre d'ouvertures du site par jour, sur 30 jours.</p>
-      ${chart}
-    </div>
-
-    <div class="glass rounded-2xl p-6">
-      <h2 class="text-lg font-semibold mb-4">Entreprises <span class="text-slate-500 font-normal">(${companies.length})</span></h2>
-      ${companies.length ? `<div class="overflow-x-auto -mx-3"><table class="w-full text-sm">
-        <thead class="text-xs uppercase tracking-wide text-slate-500"><tr>${['Entreprise', 'Statut', 'Membres', 'Chantiers', 'Créée le', 'Dernière activité', ''].map(th).join('')}</tr></thead>
-        <tbody class="divide-y divide-ink-700/50">
-          ${companies.map(c => `<tr>
-            ${td(`<div class="font-medium">${escapeHtml(c.name)}</div><div class="text-xs text-slate-500">${escapeHtml(c.trade || '-')}</div>`)}
-            ${td(badge(COMPANY_STATUS[c.status] || [escapeHtml(c.status), 'bg-slate-700']))}
-            ${td(escapeHtml(c.members))}${td(escapeHtml(c.projects))}
-            ${td(fmtDate(c.created_at), 'whitespace-nowrap text-slate-400')}
-            ${td(fmtAgo(c.last_activity), 'whitespace-nowrap text-slate-400')}
-            ${td(`<div class="flex gap-2 justify-end">${btn('bg-brand-500 hover:bg-brand-400 text-onbrand', 'view-company', c.id, 'Voir la fiche')}${
-                 c.status === 'active' ? btn('bg-ink-700 hover:bg-ink-600', 'suspend-company', c.id, 'Suspendre')
-               : c.status === 'suspended' ? btn('bg-emerald-600 hover:bg-emerald-500 text-white', 'activate-company', c.id, 'Réactiver') : ''}</div>`)}
-          </tr>`).join('')}
-        </tbody></table></div>` : '<p class="text-sm text-slate-500">Aucune entreprise pour l\'instant.</p>'}
-    </div>
-
-    <div class="glass rounded-2xl p-6">
-      <h2 class="text-lg font-semibold mb-4">Utilisateurs <span class="text-slate-500 font-normal">(${users.length})</span></h2>
-      <div class="overflow-x-auto -mx-3"><table class="w-full text-sm">
-        <thead class="text-xs uppercase tracking-wide text-slate-500"><tr>${['Utilisateur', 'Entreprise', 'Rôle', 'État', 'Inscrit le', 'Dernière activité', ''].map(th).join('')}</tr></thead>
-        <tbody class="divide-y divide-ink-700/50">
-          ${users.map(u => `<tr>
-            ${td(`<div class="font-medium">${escapeHtml(`${u.first_name || ''} ${u.last_name || ''}`.trim() || '-')}</div><div class="text-xs text-slate-500">${escapeHtml(u.email)}</div>`)}
-            ${td(escapeHtml(u.company_name || '-'))}
-            ${td(escapeHtml(ROLE_LABELS[u.role] || '-'), 'whitespace-nowrap')}
-            ${td(badge(userStatus(u)))}
-            ${td(fmtDate(u.created_at), 'whitespace-nowrap text-slate-400')}
-            ${td(fmtAgo(u.last_seen_at || u.last_sign_in_at), 'whitespace-nowrap text-slate-400')}
-            ${td(u.role === 'super_admin' ? '' : `<div class="flex gap-2 justify-end">${btn('bg-ink-700 hover:bg-ink-600', 'reset-password', u.id, 'Nouveau mot de passe')}${
-                 !u.company_id ? ''
-               : u.status === 'active' ? btn('bg-ink-700 hover:bg-ink-600', 'suspend-user', u.id, 'Suspendre')
-               : u.status === 'suspended' ? btn('bg-emerald-600 hover:bg-emerald-500 text-white', 'activate-user', u.id, 'Réactiver') : ''}</div>`)}
-          </tr>`).join('')}
-        </tbody></table></div>
-    </div>
-
-    <div class="glass rounded-2xl p-6">
-      <h2 class="text-lg font-semibold mb-1">Journal de mes actions</h2>
-      <p class="text-sm text-slate-400 mb-4">Les 30 dernières actions faites depuis ce compte.</p>
-      ${(log || []).length ? `<div class="space-y-1">${log.map(l => `
-        <div class="flex flex-wrap justify-between gap-x-4 text-sm p-2 rounded-lg hover:bg-ink-800/50">
-          <span><b class="font-medium">${escapeHtml(l.action)}</b> <span class="text-slate-400">· ${escapeHtml(l.target || '')}</span></span>
-          <span class="text-slate-500 whitespace-nowrap">${fmtDateTime(l.at)}</span>
-        </div>`).join('')}</div>` : '<p class="text-sm text-slate-500">Aucune action pour l\'instant.</p>'}
-    </div>`;
-
-  wrap.addEventListener('click', e => {
-    const b = e.target.closest('[data-do]'); if (!b) return;
-    const id = b.dataset.id;
-    const name = (companies.find(c => c.id === id) || {}).name || (users.find(u => u.id === id) || {}).email || '';
-    const actions = {
-      'approve':          () => adminAction('approve_company', { p_company_id: id }, 'Entreprise approuvée'),
-      'reject':           () => confirm(`Rejeter « ${name} » ?`) && adminAction('reject_company', { p_company_id: id }, 'Entreprise rejetée'),
-      'suspend-company':  () => confirm(`Suspendre « ${name} » ? Tous ses membres perdent l'accès.`) && adminAction('admin_set_company_status', { p_company_id: id, p_status: 'suspended' }, 'Entreprise suspendue'),
-      'activate-company': () => adminAction('admin_set_company_status', { p_company_id: id, p_status: 'active' }, 'Entreprise réactivée'),
-      'suspend-user':     () => confirm(`Suspendre le compte ${name} ?`) && adminAction('admin_set_user_status', { p_user_id: id, p_status: 'suspended' }, 'Compte suspendu'),
-      'activate-user':    () => adminAction('admin_set_user_status', { p_user_id: id, p_status: 'active' }, 'Compte réactivé'),
-      'view-company':     () => openCompanyDetail(id),
-      'reset-password':   () => confirm(`Créer un nouveau mot de passe pour ${name} ? L'ancien ne fonctionnera plus et ses appareils seront déconnectés.`) && resetUserPassword(id, name),
-    };
-    actions[b.dataset.do]?.();
+            <div class="text-xs text-slate-400">${escapeHtml(c.trade || 'Métier non précisé')} · ${plural(Number(c.members) || 0, 'membre')} · ${plural(Number(c.projects) || 0, 'chantier')}</div>
+            <div class="text-xs text-slate-500 break-words">${escapeHtml(c.owner_name || c.owner_email || 'Patron inconnu')} · ${c.status === 'pending' ? `demande ${fmtAgo(c.created_at)}` : c.last_activity ? `vue ${fmtAgo(c.last_activity)}` : 'jamais venue'}</div>
+            ${isQuiet(c) ? '<span class="badge bg-orange-900/60 text-orange-300 whitespace-nowrap mt-1.5">À relancer</span>' : ''}
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-2 mt-3">
+          ${c.status === 'pending' ? aBtn(B_OK, 'approve', c.id, 'Valider') + aBtn(B_DANGER, 'reject', c.id, 'Refuser') : ''}
+          ${aBtn(c.status === 'pending' ? B_SOFT : B_MAIN, 'view-company', c.id, 'Voir la fiche')}
+          ${aMail(c.owner_email)}${aTel(c.owner_phone)}
+          ${c.status === 'active' ? aBtn(B_SOFT, 'notice-to', c.id, 'Annonce') + aBtn(B_SOFT, 'suspend-company', c.id, 'Suspendre') : ''}
+          ${c.status === 'suspended' ? aBtn(B_OK, 'activate-company', c.id, 'Réactiver') : ''}
+        </div>
+      </div>`,
   });
-  host.appendChild(wrap);
+}
+
+function adminUsers(wrap, { users }) {
+  const others = u => u.role !== 'super_admin';
+  adminList(wrap, {
+    key: 'users', placeholder: 'Rechercher un nom, un email, une entreprise…', items: users,
+    filters: [['all', 'Tous', () => true], ['active', 'Actifs', u => others(u) && u.company_id && u.status === 'active'],
+              ['pending', 'En attente', u => others(u) && u.company_id && u.status === 'pending'],
+              ['suspended', 'Suspendus', u => u.status === 'suspended'], ['nocompany', 'Sans entreprise', u => others(u) && !u.company_id]],
+    text: u => [u.first_name, u.last_name, u.email, u.company_name, ROLE_LABELS[u.role]],
+    empty: 'Aucun utilisateur ne correspond.',
+    card: u => {
+      const [label, cls] = userStatus(u);
+      const me = u.id === state.user.id;
+      return `
+      <div class="glass rounded-2xl p-4">
+        <div class="flex items-start gap-3">
+          ${aAvatar(initials(u.first_name, u.last_name) || letters(u.email))}
+          <div class="min-w-0 flex-1">
+            <div class="font-bold truncate">${escapeHtml(`${u.first_name || ''} ${u.last_name || ''}`.trim() || '-')}${me ? ' <span class="text-slate-500 font-normal">(toi)</span>' : ''}</div>
+            <div class="text-xs text-slate-400 break-all">${escapeHtml(u.email)}</div>
+            <div class="text-xs text-slate-500">${escapeHtml([u.company_name, ROLE_LABELS[u.role]].filter(Boolean).join(' · ') || 'Sans entreprise')} · vu ${fmtAgo(u.last_seen_at || u.last_sign_in_at)}</div>
+            <div class="flex flex-wrap gap-1.5 mt-1.5">
+              <span class="badge ${cls} whitespace-nowrap">${label}</span>
+              ${u.confirmed === false ? '<span class="badge bg-rose-900/60 text-rose-300 whitespace-nowrap">Email non confirmé</span>' : ''}
+            </div>
+          </div>
+        </div>
+        ${u.role === 'super_admin' ? '' : `<div class="flex flex-wrap gap-2 mt-3">
+          ${aMail(u.email)}${aTel(u.phone)}
+          ${aBtn(B_SOFT, 'reset-password', u.id, 'Nouveau mot de passe')}
+          ${!u.company_id ? '' : u.status === 'active' ? aBtn(B_SOFT, 'suspend-user', u.id, 'Suspendre') : u.status === 'suspended' ? aBtn(B_OK, 'activate-user', u.id, 'Réactiver') : ''}
+        </div>`}
+      </div>`;
+    },
+  });
+}
+
+// ---- Annonces : un message affiche chez les artisans (accueil + cloche) ----
+async function adminNotices(wrap, { companies }) {
+  const { data, error } = await supa.from('platform_notices').select('*').order('created_at', { ascending: false }).limit(100);
+  if (error) notify(error.message, 'error');
+  const notices = data || [];
+  const active = companies.filter(c => c.status === 'active');
+  const target = active.some(c => c.id === adminUI.noticeTarget) ? adminUI.noticeTarget : '';
+  const nameOf = id => id ? (companies.find(c => c.id === id) || {}).name || 'Entreprise supprimée' : 'Toutes les entreprises';
+  const live = notices.filter(n => new Date(n.expires_at) > new Date()), old = notices.filter(n => !live.includes(n));
+  const input = 'w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2.5 focus:outline-none focus:border-brand-500';
+  const item = (n, on) => `
+    <div class="p-3 rounded-lg bg-ink-900/50">
+      <div class="font-medium break-words">${escapeHtml(n.title)}</div>
+      ${n.body ? `<div class="text-sm text-slate-300 whitespace-pre-line break-words mt-0.5">${escapeHtml(n.body)}</div>` : ''}
+      <div class="text-xs text-slate-500 mt-1.5">Pour ${escapeHtml(nameOf(n.company_id))} · envoyée ${fmtAgo(n.created_at)} · ${on ? `visible jusqu'au ${fmtDate(n.expires_at)}` : `terminée le ${fmtDate(n.expires_at)}`}</div>
+      <div class="mt-2.5">${aBtn(B_SOFT, 'delete-notice', n.id, on ? 'Retirer' : 'Effacer')}</div>
+    </div>`;
+  wrap.innerHTML = `
+    ${aCard('Nouvelle annonce', "Elle s'affiche en haut de l'accueil des artisans et dans leur cloche. Elle n'envoie pas d'email.", `
+      <form data-form="notice" class="space-y-3">
+        <label class="block text-sm font-medium">Pour qui ?
+          <select name="company" class="${input} mt-1">
+            <option value="">Toutes les entreprises</option>
+            ${active.map(c => `<option value="${escapeHtml(c.id)}" ${c.id === target ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
+          </select>
+        </label>
+        <label class="block text-sm font-medium">Titre
+          <input name="title" required maxlength="120" placeholder="Ex : Nouveau, le planning se copie d'une semaine à l'autre" class="${input} mt-1">
+        </label>
+        <label class="block text-sm font-medium">Message (facultatif)
+          <textarea name="body" rows="4" maxlength="2000" placeholder="Quelques lignes simples." class="${input} mt-1"></textarea>
+        </label>
+        <label class="block text-sm font-medium">Visible pendant
+          <select name="days" class="${input} mt-1"><option value="7">7 jours</option><option value="30" selected>30 jours</option><option value="90">90 jours</option></select>
+        </label>
+        <button type="submit" class="w-full ${B_MAIN} font-bold py-3 rounded-lg transition">Envoyer l'annonce</button>
+      </form>`)}
+    ${aCard(`En cours <span class="text-slate-500 font-normal">(${live.length})</span>`, '', live.length ? `<div class="space-y-2">${live.map(n => item(n, true)).join('')}</div>` : aEmpty("Aucune annonce affichée en ce moment."))}
+    ${old.length ? aCard(`Terminées <span class="text-slate-500 font-normal">(${old.length})</span>`, '', `<div class="space-y-2">${old.map(n => item(n, false)).join('')}</div>`) : ''}`;
+  const form = $('form', wrap);
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = form.elements, company = f.company.value || null;
+    if (!confirm(`Envoyer cette annonce à ${company ? `« ${nameOf(company)} »` : 'toutes les entreprises'} ?`)) return;
+    const btn = form.querySelector('button[type=submit]');
+    btn.disabled = true;
+    const { error } = await supa.rpc('admin_send_notice', { p_title: f.title.value.trim(), p_body: f.body.value.trim(), p_company_id: company, p_days: Number(f.days.value) });
+    btn.disabled = false;
+    if (error) { notify(error.message, 'error'); return; }
+    adminUI.noticeTarget = '';
+    notify('Annonce envoyée', 'success'); renderPage(true);
+  });
+}
+
+// ---- Journal : tout ce qui a ete fait depuis l'espace super-admin ----
+async function adminLog(wrap) {
+  const { data, error } = await supa.rpc('admin_recent_log');
+  if (error) notify(error.message, 'error');
+  const log = data || [];
+  wrap.innerHTML = `<p class="text-sm text-slate-400">Chaque action faite depuis cet espace est notée ici, avec la date et l'auteur. Les 200 dernières sont affichées.</p>`;
+  const box = document.createElement('div'); box.className = 'space-y-5';
+  adminList(box, {
+    key: 'log', placeholder: 'Rechercher une action, une entreprise, un email…', items: log, filters: null,
+    text: l => [l.action, l.target, l.actor_email],
+    empty: log.length ? 'Aucune action ne correspond.' : "Aucune action pour l'instant.",
+    card: l => `
+      <div class="glass rounded-xl px-4 py-3">
+        <div class="flex justify-between gap-3 text-sm"><b class="font-semibold">${escapeHtml(l.action)}</b><span class="text-xs text-slate-500 whitespace-nowrap">${fmtDateTime(l.at)}</span></div>
+        <div class="text-sm text-slate-400 break-words">${escapeHtml(l.target || '')}</div>
+        ${l.actor_email ? `<div class="text-xs text-slate-500 mt-0.5">par ${escapeHtml(l.actor_email)}</div>` : ''}
+      </div>`,
+  });
+  wrap.appendChild(box);
 }
 
 async function renderDashboard(host, force) {
@@ -860,9 +1094,8 @@ async function renderDashboard(host, force) {
   if (force || !state.projects.length) await loadProjects();
   const projects = state.projects;
 
-  const isSuper = state.profile.role === 'super_admin';
-  if (isSuper) return renderAdminDashboard(host);
-  const showFinance = ['admin','chef','super_admin'].includes(state.profile.role);
+  const isSuper = false;   // le super-admin a son propre espace (renderAdminPage)
+  const showFinance = ['admin','chef'].includes(state.profile.role);
 
   const kpis = [
     { label:'Chantiers actifs', value: projects.filter(p => p.status === 'en_cours').length, color:'text-amber-400' },
@@ -874,6 +1107,29 @@ async function renderDashboard(host, force) {
     const ca = projects.filter(p => ['en_cours','termine'].includes(p.status)).reduce((s,p) => s + Number(p.budget_ht || 0), 0);
     kpis[3] = { label:'CA en cours', value: fmtMoney(ca), color:'text-brand-400' };
   }
+
+  // Annonces de GestChantier (envoyees depuis l'espace super-admin) : en haut, jusqu'a « J'ai lu »
+  const noticesEl = $('[data-bind="notices"]', node);
+  const readKey = `gc.notices.${state.user.id}`;
+  const readIds = () => { try { return JSON.parse(localStorage.getItem(readKey) || '[]'); } catch (e) { return []; } };
+  const { data: allNotices } = await supa.from('platform_notices').select('*').gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false }).limit(5);
+  const paintNotices = () => {
+    const list = (allNotices || []).filter(n => !readIds().includes(n.id));
+    noticesEl.hidden = !list.length;
+    noticesEl.innerHTML = list.map(n => `
+      <div class="glass rounded-2xl p-4 md:p-5 border-l-4 border-l-brand-500">
+        <div class="text-[11px] uppercase tracking-wider text-brand-400 font-bold mb-1">Message de GestChantier</div>
+        <div class="font-semibold">${escapeHtml(n.title)}</div>
+        ${n.body ? `<div class="text-sm text-slate-300 whitespace-pre-line mt-1">${escapeHtml(n.body)}</div>` : ''}
+        <button type="button" data-read="${escapeHtml(n.id)}" class="mt-3 bg-ink-700 hover:bg-ink-600 text-sm font-bold px-3.5 py-2 rounded-lg transition">J'ai lu</button>
+      </div>`).join('');
+  };
+  noticesEl.addEventListener('click', e => {
+    const b = e.target.closest('[data-read]'); if (!b) return;
+    try { localStorage.setItem(readKey, JSON.stringify([...readIds(), b.dataset.read].slice(-50))); } catch (err) {}
+    paintNotices();
+  });
+  paintNotices();
 
   const kpisEl = $('[data-bind="kpis"]', node);
   kpisEl.innerHTML = kpis.map(k => `
@@ -1716,6 +1972,64 @@ async function compressImage(file, max = 1600) {
   return new Promise((ok, ko) => canvas.toBlob(b => b ? ok(b) : ko(new Error('image')), 'image/jpeg', 0.82));
 }
 
+// Ajoute une note (et sa photo) au journal d'un chantier. Renvoie l'erreur, ou null si tout s'est bien passe.
+async function addJournalEntry(project, content, file) {
+  let photo_path = null, error = null;
+  if (file) {
+    try {
+      const blob = await compressImage(file);
+      photo_path = `${project.company_id}/${project.id}/${crypto.randomUUID()}.jpg`;
+      ({ error } = await supa.storage.from(PHOTO_BUCKET).upload(photo_path, blob, { contentType: 'image/jpeg' }));
+    } catch (e) { error = { message: "Cette image n'a pas pu être lue. Essaie avec une autre photo." }; }
+  }
+  if (!error) {
+    ({ error } = await supa.from('project_notes').insert({ company_id: project.company_id, project_id: project.id, content, photo_path }));
+    if (error && photo_path) await supa.storage.from(PHOTO_BUCKET).remove([photo_path]);
+  }
+  return error || null;
+}
+
+// Bouton photo de la barre du bas : on prend la photo d'abord, on choisit le chantier ensuite
+async function openQuickPhoto(file) {
+  if (!state.projects.length) await loadProjects();
+  // Les chantiers ouverts d'abord ; celui ou je suis place aujourd'hui est propose d'office
+  const open = state.projects.filter(p => !['termine', 'archive'].includes(p.status));
+  const list = open.length ? open : state.projects;
+  if (!list.length) { notify("Aucun chantier pour l'instant : crée-en un pour y ranger tes photos.", 'info'); return; }
+  const { data: mine } = await supa.from('assignments').select('*').eq('user_id', state.user.id).eq('day', todayISO());
+  const todayId = (mine || [])[0]?.project_id;
+  const input = 'w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2.5 focus:outline-none focus:border-brand-500';
+  const url = URL.createObjectURL(file);
+  const el = openSheet('Nouvelle photo', `
+    <form data-form="quick-photo" class="space-y-3 px-2">
+      <img alt="Photo à ajouter" class="w-full max-h-56 object-cover rounded-xl bg-ink-900">
+      <label class="block text-sm font-medium">Chantier
+        <select name="project" class="${input} mt-1">${list.map(p => `<option value="${escapeHtml(p.id)}" ${p.id === todayId ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}</select>
+        ${todayId && list.some(p => p.id === todayId) ? '<span class="block text-xs text-slate-500 font-normal mt-1">Ton chantier du jour est déjà choisi.</span>' : ''}
+      </label>
+      <div class="flex gap-2">
+        <textarea name="content" rows="2" maxlength="5000" placeholder="Un mot sur la photo (facultatif)" class="${input} flex-1 text-sm"></textarea>
+        <div data-bind="mic" class="self-start"></div>
+      </div>
+      <button type="submit" class="w-full bg-brand-500 hover:bg-brand-400 text-onbrand font-bold py-3 rounded-lg transition">Ajouter au journal</button>
+    </form>`);
+  $('img', el).src = url;
+  const form = $('form', el);
+  const mic = micButton(form.elements.content);
+  if (mic) $('[data-bind="mic"]', el).appendChild(mic);
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const project = state.projects.find(p => p.id === form.elements.project.value);
+    const btn = form.querySelector('button[type=submit]');
+    btn.disabled = true; btn.textContent = 'Envoi de la photo…';
+    const error = await addJournalEntry(project, form.elements.content.value.trim(), file);
+    if (error) { btn.disabled = false; btn.textContent = 'Ajouter au journal'; notify(error.message, 'error'); return; }
+    URL.revokeObjectURL(url); el.remove();
+    notify(`Photo ajoutée au journal de ${project.name}`, 'success');
+    openNotesModal(project);
+  });
+}
+
 // ============================================================
 // PLANNING (qui est sur quel chantier, semaine par semaine)
 // ============================================================
@@ -1872,18 +2186,7 @@ async function openNotesModal(project) {
     if (!content && !file) { notify('Écris une note ou ajoute une photo.', 'info'); return; }
     const btn = form.querySelector('button[type=submit]');
     btn.disabled = true;
-    let photo_path = null, error = null;
-    if (file) {
-      try {
-        const blob = await compressImage(file);
-        photo_path = `${project.company_id}/${project.id}/${crypto.randomUUID()}.jpg`;
-        ({ error } = await supa.storage.from(PHOTO_BUCKET).upload(photo_path, blob, { contentType: 'image/jpeg' }));
-      } catch (e) { error = { message: "Cette image n'a pas pu être lue. Essaie avec une autre photo." }; }
-    }
-    if (!error) {
-      ({ error } = await supa.from('project_notes').insert({ company_id: project.company_id, project_id: project.id, content, photo_path }));
-      if (error && photo_path) await supa.storage.from(PHOTO_BUCKET).remove([photo_path]);
-    }
+    const error = await addJournalEntry(project, content, file);
     btn.disabled = false;
     if (error) { notify(error.message, 'error'); return; }
     form.reset(); photoLabel.textContent = 'Ajouter une photo';
@@ -2011,67 +2314,6 @@ function openInviteModal() {
 
   document.body.appendChild(node);
   const modalEl = document.body.lastElementChild;
-}
-
-// ============================================================
-// COMPANIES (super-admin)
-// ============================================================
-async function renderCompanies(host) {
-  const node = tpl('tpl-page-companies');
-  const { data, error } = await supa.from('companies').select('*').order('created_at', { ascending: false });
-  if (error) { notify(error.message, 'error'); host.appendChild(node); return; }
-
-  const pending = data.filter(c => c.status === 'pending');
-  const all = data;
-
-  const pendingEl = $('[data-bind="pending"]', node);
-  if (!pending.length) {
-    pendingEl.innerHTML = '<p class="text-sm text-slate-500">Aucune entreprise en attente.</p>';
-  } else {
-    pending.forEach(c => {
-      const row = document.createElement('div');
-      row.className = 'flex items-center justify-between p-3 rounded-lg bg-ink-900/50';
-      row.innerHTML = `
-        <div>
-          <div class="font-medium">${escapeHtml(c.name)}</div>
-          <div class="text-xs text-slate-500">${escapeHtml(c.trade || '-')} &middot; créé le ${fmtDate(c.created_at)}</div>
-        </div>
-        <div class="flex gap-2">
-          <button class="approve text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3 py-1.5 rounded-lg">Approuver</button>
-          <button class="reject  text-xs bg-rose-700/80 hover:bg-rose-600 text-white font-bold px-3 py-1.5 rounded-lg">Rejeter</button>
-        </div>
-      `;
-      row.querySelector('.approve').addEventListener('click', async () => {
-        const { error } = await supa.rpc('approve_company', { p_company_id: c.id });
-        if (error) { notify(error.message, 'error'); return; }
-        notify('Entreprise approuvée', 'success'); renderPage(true);
-      });
-      row.querySelector('.reject').addEventListener('click', async () => {
-        if (!confirm(`Rejeter "${c.name}" ?`)) return;
-        const { error } = await supa.rpc('reject_company', { p_company_id: c.id });
-        if (error) { notify(error.message, 'error'); return; }
-        notify('Entreprise rejetée', 'success'); renderPage(true);
-      });
-      pendingEl.appendChild(row);
-    });
-  }
-
-  const allEl = $('[data-bind="all"]', node);
-  all.forEach(c => {
-    const row = document.createElement('div');
-    row.className = 'flex items-center justify-between p-3 rounded-lg hover:bg-ink-800/50';
-    const colors = { pending:'bg-amber-900/60 text-amber-300', active:'bg-emerald-900/60 text-emerald-300', suspended:'bg-orange-900/60 text-orange-300', rejected:'bg-rose-900/60 text-rose-300' };
-    row.innerHTML = `
-      <div>
-        <div class="font-medium">${escapeHtml(c.name)}</div>
-        <div class="text-xs text-slate-500">${escapeHtml(c.trade || '-')}</div>
-      </div>
-      <span class="badge ${colors[c.status] || 'bg-slate-700'}">${escapeHtml((COMPANY_STATUS[c.status] || [c.status])[0])}</span>
-    `;
-    allEl.appendChild(row);
-  });
-
-  host.appendChild(node);
 }
 
 // ============================================================

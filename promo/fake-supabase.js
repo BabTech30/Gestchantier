@@ -66,6 +66,16 @@ const db = {
   Object.entries(plan).forEach(([u, list]) => list.forEach((p, i) => p && db.assignments.push({ id:`as-${u}-${i}`, company_id:C, project_id:p, user_id:u, day:day(mon + i), created_by:'u-admin', created_at:ts(-1, 18) })));
   db.assignments.push({ id:'as-prev', company_id:C, project_id:'p-1', user_id:'u-ouv', day:day(mon + 5 - 7), created_by:'u-admin', created_at:ts(-8) }); }
 const PHOTO = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500"><defs><linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9e6df"/><stop offset="1" stop-color="#d6d2c8"/></linearGradient><linearGradient id="side" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#bdb8ac"/><stop offset="1" stop-color="#d2cdc2"/></linearGradient><linearGradient id="floor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8d8577"/><stop offset="1" stop-color="#6f685c"/></linearGradient><linearGradient id="sun" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff7d6" stop-opacity=".95"/><stop offset="1" stop-color="#fff7d6" stop-opacity="0"/></linearGradient></defs><rect width="800" height="500" fill="#cfcabf"/><polygon points="0,0 150,40 150,380 0,500" fill="url(#side)"/><polygon points="800,0 650,40 650,380 800,500" fill="#c9c4b8"/><rect x="150" y="40" width="500" height="340" fill="url(#wall)"/><polygon points="0,500 150,380 650,380 800,500" fill="url(#floor)"/><polygon points="0,0 150,40 650,40 800,0" fill="#f1efe9"/><g stroke="#b9b3a6" stroke-width="2"><line x1="275" y1="40" x2="275" y2="380"/><line x1="400" y1="40" x2="400" y2="380"/><line x1="525" y1="40" x2="525" y2="380"/><line x1="150" y1="210" x2="650" y2="210"/></g><g fill="#f7f5f0" opacity=".95"><rect x="266" y="40" width="18" height="340"/><rect x="391" y="40" width="18" height="230"/><rect x="150" y="202" width="250" height="16"/></g><g fill="#9a9488"><circle cx="165" cy="70" r="2.5"/><circle cx="165" cy="130" r="2.5"/><circle cx="165" cy="190" r="2.5"/><circle cx="165" cy="250" r="2.5"/><circle cx="165" cy="310" r="2.5"/><circle cx="510" cy="70" r="2.5"/><circle cx="510" cy="130" r="2.5"/><circle cx="510" cy="190" r="2.5"/><circle cx="510" cy="250" r="2.5"/><circle cx="510" cy="310" r="2.5"/><circle cx="540" cy="70" r="2.5"/><circle cx="540" cy="130" r="2.5"/><circle cx="540" cy="250" r="2.5"/><circle cx="540" cy="310" r="2.5"/><circle cx="635" cy="70" r="2.5"/><circle cx="635" cy="130" r="2.5"/><circle cx="635" cy="190" r="2.5"/><circle cx="635" cy="250" r="2.5"/><circle cx="635" cy="310" r="2.5"/></g><rect x="548" y="90" width="82" height="110" fill="#bfe3f5" stroke="#8b8577" stroke-width="5"/><line x1="589" y1="90" x2="589" y2="200" stroke="#8b8577" stroke-width="3"/><polygon points="548,200 630,200 520,470 330,470" fill="url(#sun)" opacity=".55"/><g stroke="#c9871a" stroke-width="7" stroke-linecap="round" fill="none"><line x1="205" y1="395" x2="240" y2="175"/><line x1="290" y1="395" x2="255" y2="175"/><line x1="214" y1="340" x2="282" y2="340"/><line x1="222" y1="285" x2="274" y2="285"/><line x1="231" y1="230" x2="265" y2="230"/></g><rect x="232" y="165" width="32" height="12" rx="3" fill="#8a5d10"/><g><rect x="440" y="392" width="62" height="58" rx="6" fill="#e2e8f0" stroke="#94a3b8" stroke-width="3"/><path d="M440 400 Q471 360 502 400" fill="none" stroke="#64748b" stroke-width="4"/><rect x="446" y="392" width="50" height="10" fill="#f8fafc"/></g><g transform="rotate(-8 610 430)"><rect x="560" y="418" width="120" height="26" rx="4" fill="#f59e0b"/><rect x="560" y="418" width="120" height="8" rx="4" fill="#fbbf24"/></g><rect x="335" y="440" width="70" height="12" rx="3" fill="#475569" transform="rotate(12 370 446)"/></svg>');
+db.platform_notices = [
+  { id:'pn-1', title:'Nouveau : le planning se copie d\'une semaine à l\'autre', body:'Ouvre le planning, puis « Copier la semaine précédente ».', company_id:null, created_by:'u-super', created_at:ts(-1, 10), expires_at:ts(29, 10) },
+  { id:'pn-0', title:'Maintenance terminée', body:'', company_id:null, created_by:'u-super', created_at:ts(-50, 10), expires_at:ts(-20, 10) },
+];
+const adminLogRows = [
+  { at:ts(0, 9), action:'Entreprise approuvée', target:'Toitures Roux', actor_email:'contact@gestchantier.example' },
+  { at:ts(-1, 10), action:'Annonce envoyée', target:'Nouveau : le planning se copie d\'une semaine à l\'autre → toutes les entreprises', actor_email:'contact@gestchantier.example' },
+  { at:ts(-2, 14), action:'Mot de passe réinitialisé', target:'m.roux@toitures-roux.example', actor_email:'contact@gestchantier.example' },
+  { at:ts(-12, 16), action:'Entreprise suspendue', target:'Elec Sud', actor_email:'contact@gestchantier.example' },
+];
 const mfa = { factors: [] };
 db.projects_safe = db.projects;
 let n = 100;
@@ -99,9 +109,10 @@ class Q {
 }
 // Donnees du tableau de bord super-admin (demo)
 const extraCompanies = [
-  { id:'c-2', name:'Babtech', trade:'Chauffagiste', status:'pending', created_at:ts(0, 9), members:1, projects:0, last_activity:ts(0, 9), owner_email:'contact@babtech.example' },
-  { id:'c-3', name:'Toitures Roux', trade:'Couvreur', status:'active', created_at:ts(-21), members:6, projects:9, last_activity:ts(-1, 17), owner_email:'m.roux@toitures-roux.example' },
-  { id:'c-4', name:'Elec Sud', trade:'Électricien', status:'suspended', created_at:ts(-40), members:3, projects:4, last_activity:ts(-12), owner_email:'contact@elec-sud.example' },
+  { id:'c-2', name:'Babtech', trade:'Chauffagiste', status:'pending', created_at:ts(0, 9), members:1, projects:0, last_activity:ts(0, 9), owner_email:'contact@babtech.example', owner_name:'Léa Bernard', owner_phone:'06 11 22 33 44' },
+  { id:'c-3', name:'Toitures Roux', trade:'Couvreur', status:'active', created_at:ts(-21), members:6, projects:9, last_activity:ts(-1, 17), owner_email:'m.roux@toitures-roux.example', owner_name:'Marc Roux', owner_phone:'06 55 44 33 22' },
+  { id:'c-5', name:'Maçonnerie Vidal', trade:'Maçon', status:'active', created_at:ts(-60), members:2, projects:3, last_activity:ts(-19, 11), owner_email:'p.vidal@maconnerie-vidal.example', owner_name:'Pierre Vidal', owner_phone:'06 77 88 99 00' },
+  { id:'c-4', name:'Elec Sud', trade:'Électricien', status:'suspended', created_at:ts(-40), members:3, projects:4, last_activity:ts(-12), owner_email:'contact@elec-sud.example', owner_name:'Nadia Petit', owner_phone:null },
 ];
 function adminOverview() {
   const visits = [...Array(30).keys()].map(i => ({ day: day(i - 29), visitor: Math.round(3 + 4 * Math.abs(Math.sin(i * 1.7)) + i / 6), member: Math.round(2 + 6 * Math.abs(Math.cos(i * 0.9)) + i / 4) }));
@@ -109,7 +120,7 @@ function adminOverview() {
   users.unshift({ id:'u-x1', email:'contact@babtech.example', first_name:'Léa', last_name:'Bernard', role:'admin', status:'pending', company_id:'c-2', company_name:'Babtech', created_at:ts(0, 9), last_sign_in_at:ts(0, 9), last_seen_at:ts(0, 9) },
                 { id:'u-x2', email:'paul.durand@mail.example', first_name:'Paul', last_name:'Durand', role:null, status:'pending', company_id:null, company_name:null, created_at:ts(-1, 20), last_sign_in_at:ts(-1, 20), last_seen_at:null },
                 { id:'u-x3', email:'contact@elec-sud.example', first_name:'Nadia', last_name:'Petit', role:'admin', status:'active', company_id:'c-4', company_name:'Elec Sud', created_at:ts(-40), last_sign_in_at:ts(-12), last_seen_at:ts(-12) });
-  return { visits, users, companies: [{ id:C, name:'Dupont Plâtrerie', trade:'Plaquiste', status:'active', created_at:ts(-90), members:4, projects:5, last_activity:ts(0, 8), owner_email:'julien@dupont-platrerie.fr' }, ...extraCompanies] };
+  return { visits, users, companies: [{ id:C, name:'Dupont Plâtrerie', trade:'Plaquiste', status:'active', created_at:ts(-90), members:4, projects:5, last_activity:ts(0, 8), owner_email:'julien@dupont-platrerie.fr', owner_name:'Julien Dupont', owner_phone:'06 12 34 56 78' }, ...extraCompanies] };
 }
 export function createClient(){
   return {
@@ -124,12 +135,19 @@ export function createClient(){
       upload: async () => ({ data:{}, error:null }), remove: async () => ({ data:[], error:null }) }) },
     rpc: async (fn, a) => {
       if (fn === 'log_visit') return { data:null, error:null };
-      if (fn === 'admin_recent_log') return { data:[{ at:ts(0, 9), action:'Entreprise approuvée', target:'Toitures Roux', actor_email:'contact@gestchantier.example' }, { at:ts(-2, 14), action:'Mot de passe réinitialisé', target:'m.roux@toitures-roux.example', actor_email:'contact@gestchantier.example' }], error:null };
+      const log = (action, target) => adminLogRows.unshift({ at:new Date().toISOString(), action, target, actor_email:'contact@gestchantier.example' });
+      if (fn === 'admin_recent_log') return { data: adminLogRows, error:null };
+      if (fn === 'admin_send_notice') { const c = [...extraCompanies, db.companies[0]].find(x => x.id === a.p_company_id);
+        db.platform_notices.unshift({ id:'pn-'+(n++), title:a.p_title, body:a.p_body, company_id:a.p_company_id, created_by:uid, created_at:new Date().toISOString(), expires_at:new Date(Date.now() + a.p_days * 86400e3).toISOString() });
+        log('Annonce envoyée', `${a.p_title} → ${c ? c.name : 'toutes les entreprises'}`); return { data:'ok', error:null }; }
+      if (fn === 'admin_delete_notice') { const i = db.platform_notices.findIndex(x => x.id === a.p_notice_id); const [x] = db.platform_notices.splice(i, 1); log('Annonce retirée', x.title); return { data:null, error:null }; }
+      if (fn === 'admin_set_company_status') { const c = extraCompanies.find(x => x.id === a.p_company_id); if (c) { c.status = a.p_status; log(a.p_status === 'suspended' ? 'Entreprise suspendue' : 'Entreprise réactivée', c.name); } return { data:null, error:null }; }
+      if (fn === 'reject_company') { const c = extraCompanies.find(x => x.id === a.p_company_id); c.status = 'rejected'; log('Entreprise rejetée', c.name); return { data:null, error:null }; }
       if (fn === 'admin_reset_password') return { data:'Xk7mPq2wRt9Z', error:null };
       if (fn === 'admin_company_detail') return { data:{ company: db.companies[0],
         members: db.profiles.filter(p => p.company_id === C).map(p => ({ ...p, phone: p.id === 'u-admin' ? '06 12 34 56 78' : null, last_seen_at: ts(0, 8), last_sign_in_at: ts(0, 7) })),
         projects: db.projects, counts:{ todos_open:7, todos_done:1, materials:7, tools:6, messages:3, notes:3, invitations:0 } }, error:null };
       if (fn === 'admin_overview') return { data: adminOverview(), error:null };
-      if (fn === 'approve_company') { extraCompanies.find(c => c.id === a.p_company_id).status = 'active'; return { data:null, error:null }; } if (fn==='set_todo_done') { const t=db.todos.find(x=>x.id===a.p_todo_id); t.done=a.p_done; t.done_by=a.p_done?uid:null; t.done_at=a.p_done?new Date().toISOString():null; } return { data:null, error:null }; },
+      if (fn === 'approve_company') { const c = extraCompanies.find(c => c.id === a.p_company_id); c.status = 'active'; log('Entreprise approuvée', c.name); return { data:null, error:null }; } if (fn==='set_todo_done') { const t=db.todos.find(x=>x.id===a.p_todo_id); t.done=a.p_done; t.done_by=a.p_done?uid:null; t.done_at=a.p_done?new Date().toISOString():null; } return { data:null, error:null }; },
   };
 }

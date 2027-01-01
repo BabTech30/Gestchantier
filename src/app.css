@@ -39,6 +39,28 @@ html, body { background:var(--page); color:var(--fg); font-family:-apple-system,
 ::-webkit-scrollbar-thumb { background: rgb(var(--ink-700)); border-radius: 8px; }
 ::-webkit-scrollbar-thumb:hover { background: rgb(var(--ink-600)); }
 input, select, textarea { color-scheme: var(--scheme); }
+/* Telephone : barre de navigation en bas de l'ecran */
+.tabbar { padding-bottom: max(6px, env(safe-area-inset-bottom)); }
+.tab-btn { flex:1 1 0; min-width:0; display:flex; flex-direction:column; align-items:center; gap:3px; padding:5px 2px; font-size:11px; font-weight:600; line-height:1.2; color:rgb(var(--slate-500)); position:relative; -webkit-tap-highlight-color:transparent; }
+.tab-btn span { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tab-btn.on { color:#fbbf24; }
+html.light .tab-btn.on { color:#b45309; }
+.tab-btn.on::before { content:""; position:absolute; top:-6px; width:34px; height:3px; border-radius:0 0 4px 4px; background:#f59e0b; }
+.fab { flex:none; width:60px; height:60px; margin:-24px 6px 0; border-radius:9999px; display:flex; align-items:center; justify-content:center; cursor:pointer;
+       background:linear-gradient(135deg,#fbbf24,#f59e0b); color:#04060d; box-shadow:0 10px 24px -6px rgba(245,158,11,.6), 0 0 0 5px rgb(var(--ink-900)); -webkit-tap-highlight-color:transparent; }
+.fab:active { transform:scale(.94); }
+.fab:focus-within { outline:2px solid #fbbf24; outline-offset:4px; }
+/* Panneau qui monte du bas (menu « Plus », photo rapide) */
+.sheet { animation: sheetUp .28s cubic-bezier(.2,.7,.2,1) both; padding-bottom: max(20px, env(safe-area-inset-bottom)); }
+@keyframes sheetUp { from { transform: translateY(40px); opacity:0; } to { transform:none; opacity:1; } }
+.sheet-row { width:100%; display:flex; align-items:center; gap:14px; padding:13px 12px; border-radius:14px; font-weight:600; text-align:left; }
+.sheet-row:hover, .sheet-row:active { background:rgb(var(--ink-700) / .5); }
+.sheet-row svg { flex:none; color:rgb(var(--slate-400)); }
+.sheet-row.on, .sheet-row.on svg { color:#fbbf24; }
+html.light .sheet-row.on, html.light .sheet-row.on svg { color:#b45309; }
+/* Filtres en pastilles (espace super-admin) */
+.chip-btn { display:inline-flex; align-items:center; gap:6px; padding:7px 13px; border-radius:9999px; font-size:13px; font-weight:600; white-space:nowrap; background:rgb(var(--ink-800)); color:rgb(var(--slate-300)); border:1px solid rgb(var(--ink-700) / .6); }
+.chip-btn.on { background:#f59e0b; border-color:#f59e0b; color:#04060d; }
 .badge { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:9999px; font-size:11px; font-weight:600; }
 
 @tailwind components;
