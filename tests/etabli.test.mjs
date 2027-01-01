@@ -87,12 +87,102 @@ test("l'équipe d'un coup", () => {
   assert.equal(fri.source, '2027-03-12'); assert.equal(fri.target, '2027-03-15');
   const old = plan({ members: [M('karim')], assignments: [A('karim', 'martin', -10)] }); assert.equal(old.source, null); assert.equal(old.skipped[0].why, 'nothing');
 });
-test('la conséquence avant de déplacer', () => {
-  const d = { projects: [P('Petit'), P('Martin', { start_date: E.shift(day, 5), end_date: E.shift(day, 9) })], assignments: [A('karim', 'Petit', 1)], userId: 'karim', today: day, day: E.shift(day, 1) };
-  assert.deepEqual(E.moveEffects({ ...d, to: 'Martin' }), ["Petit n'aura plus personne demain.", 'Martin commence le 15 mars.']);
-  assert.deepEqual(E.moveEffects({ ...d, to: null }), ["Petit n'aura plus personne demain."]); assert.deepEqual(E.moveEffects({ ...d, to: 'Petit' }), []);
-  assert.deepEqual(E.moveEffects({ ...d, assignments: [A('karim', 'Petit', 1), A('julie', 'Petit', 1)], to: null }), []);
-  assert.deepEqual(E.moveEffects({ ...d, assignments: [], to: 'Martin', day: E.shift(day, 12) }), ['Martin devait finir le 19 mars.']);
+// ---------- les passages ----------
+const D = (...ns) => ns.map(x => Array.isArray(x) ? { d: E.shift(day, x[0]), s: x[1] } : { d: E.shift(day, x), s: 'jour' });
+const X = (id, who, project_id, days, more = {}) => ({ id, rev: 5, project_id, user_id: null, contractor_id: null, state: 'prevu', ...who, days, ...more });
+const K = { user_id: 'karim' }, J = { user_id: 'julie' }, Elec = { contractor_id: 'elec', name: 'Martin Élec', trade: 'Électricien' };
+const T = (id, more = {}) => ({ id, title: id, project_id: 'Martin', done: false, assigned_to: null, due_date: null, passage_id: null, step_id: null, updated_at: 'v1', ...more });
+const short = it => `${it.gone ? 'x' : ''}${it.project_id || ''}:${(it.days || []).map(x => Math.round((Date.parse(x.d) - Date.parse(day)) / 864e5) + ({ matin: 'm', aprem: 'a' })[x.s] ?? '').join()}`.replace(/NaN/g, '');
+const ds = l => l.map(x => `${Math.round((Date.parse(x.d) - Date.parse(day)) / 864e5)}${{ matin: 'm', aprem: 'a' }[x.s] || ''}`).join();
+const by = (r, id) => r.items.find(x => x.id === id);
+const answer = r => ({ ok: true, at: 'AT', steps: [], lines: [], items: r.items.filter(x => !x.gone).map(x => ({ id: x.id, rev: 99 })) });
+const row = (who, project_id, n, s) => ({ ...who, project_id, d: n == null ? undefined : E.shift(day, n), s });
+
+test('passages : lire une journée', () => {
+  const p = [X('a', K, 'Petit', D([0, 'aprem'])), X('b', K, 'Martin', D([0, 'matin'], 1)), X('c', J, 'Martin', D(0))];
+  assert.deepEqual(E.onDay(p, day).map(x => x.p.id), ['b', 'c', 'a']);
+  assert.ok(E.clash('jour', 'matin')); assert.ok(!E.clash('matin', 'aprem')); assert.equal(E.lastDay(p[1]), E.shift(day, 1));
+  assert.ok(E.todayTask(T('t', { passage_id: 'b', due_date: E.shift(day, 1) }), p, day)); assert.ok(!E.todayTask(T('t', { due_date: E.shift(day, 1) }), p, day));
+  assert.equal(E.daysWords(D(0), day), "aujourd'hui"); assert.equal(E.daysWords([], day), 'date à fixer'); assert.equal(E.daysWords(D([1, 'matin']), day), 'demain, le matin');
+  assert.equal(E.daysWords(D(5, 6, 7), day), 'lun. 15 au mer. 17 mars'); assert.equal(E.daysWords(D(2, 5, 9), day), 'ven. 12 au lun. 15, ven. 19 mars', 'le week-end ne coupe pas'); assert.equal(E.daysWords(D(5, [6, 'matin']), day), 'lun. 15, mar. 16 mars le matin');
+});
+test('placer : rejoindre ou créer, et annuler', () => {
+  const p = [X('a', K, 'Martin', D(0, 1))];
+  let r = E.place({ passages: p, rows: [row(K, 'Martin', 5)] }); assert.equal(r.items.length, 1); assert.equal(ds(by(r, 'a').days), '0,1,5', '4 jours : on prolonge'); assert.equal(by(r, 'a').seen, 5);
+  const u = r.undo(answer(r)); assert.equal(ds(u[0].days), '0,1'); assert.equal(u[0].seen, 99);
+  r = E.place({ passages: p, rows: [row(K, 'Martin', 6)] }); assert.notEqual(r.items[0].id, 'a', '5 jours : un nouveau passage'); assert.equal(r.items[0].seen, null);
+  r = E.place({ passages: [X('a', K, 'Martin', D([0, 'matin']))], rows: [row(K, 'Martin', 0, 'aprem')] }); assert.equal(ds(r.items[0].days), '0', 'matin + après-midi = journée');
+  r = E.place({ passages: [X('a', K, 'Martin', D([0, 'matin']))], rows: [row(K, 'Petit', 0, 'aprem')] }); assert.equal(r.items.length, 1); assert.equal(ds(r.items[0].days), '0a', 'deux chantiers le même jour');
+  r = E.place({ passages: [], todos: [T('t', { assigned_to: 'julie' })], rows: [row(K, 'Martin', 2), row(K, 'Martin', 1)], take: ['t'], add: [{ title: 'Poser', step_id: 's' }] });
+  assert.deepEqual(r.items[0].take, ['t']); assert.equal(ds(r.items[0].days), '1,2');
+  const back = r.undo({ ...answer(r), steps: ['st'] })[0]; assert.ok(back.gone); assert.deepEqual(back.free, [{ id: 't', assigned_to: 'julie' }]); assert.deepEqual(back.unstep, ['st']); assert.equal(back.drop[0].at, 'AT'); assert.equal(back.drop[0].id, r.items[0].add[0].id);
+});
+test('placer un intervenant : sa tâche, et jamais un passage déjà vérifié', () => {
+  let r = E.place({ passages: [], who: Elec, rows: [row({ contractor_id: 'elec' }, 'Martin', 1)] }); assert.equal(r.items[0].add[0].title, 'Électricité'); assert.equal(r.items[0].add[0].step_name, 'Électricité');
+  r = E.place({ passages: [X('v', Elec, 'Martin', D(-1), { state: 'verifie' })], who: Elec, rows: [row({ contractor_id: 'elec' }, 'Martin', 1)] }); assert.equal(r.items.length, 1); assert.notEqual(r.items[0].id, 'v'); assert.equal(r.items[0].add[0].title, 'Électricité, 2e passage');
+  r = E.place({ passages: [X('v', Elec, 'Martin', [])], who: Elec, rows: [row({ contractor_id: 'elec' }, 'Martin', 30)] }); assert.equal(r.items[0].id, 'v', 'date à fixer : on la fixe'); assert.equal(r.items[0].add.length, 0);
+  r = E.place({ passages: [], who: { name: 'X' }, rows: [row({ contractor_id: 'x' }, 'Martin')] }); assert.equal(r.items[0].add[0].title, 'Intervention'); assert.equal(r.items[0].add[0].step_name, undefined); assert.deepEqual(r.items[0].days, []);
+  r = E.place({ passages: [X('o', Elec, 'Petit', D(1))], who: Elec, rows: [row({ contractor_id: 'elec' }, 'Martin', 1)] }); assert.ok(!r.busy, 'un intervenant déjà ailleurs ne bloque pas');
+  assert.equal(E.tradeWork('Plombier chauffagiste'), 'Plomberie'); assert.equal(E.tradeWork('grutier'), 'Grutier'); assert.equal(E.tradeWork(null), '');
+});
+test('déjà pris ailleurs', () => {
+  const p = [X('a', K, 'Petit', D(0, 1))], rows = [row(K, 'Martin', 0), row(K, 'Martin', 2)];
+  let r = E.place({ passages: p, rows }); assert.equal(r.items, undefined); assert.deepEqual(r.busy.map(x => [x.project_id, x.s]), [['Petit', 'jour']]);
+  r = E.place({ passages: p, rows, mode: 'move' }); assert.equal(ds(by(r, 'a').days), '1'); assert.equal(ds(r.items.find(x => x.id !== 'a').days), '0,2');
+  r = E.place({ passages: p, rows, mode: 'keep' }); assert.equal(r.items.length, 1); assert.equal(ds(r.items[0].days), '2');
+  r = E.place({ passages: p, rows: [row(K, 'Martin', 0)], mode: 'share' }); assert.equal(ds(by(r, 'a').days), '0m,1'); assert.equal(ds(r.items.find(x => x.id !== 'a').days), '0a');
+  r = E.place({ passages: p, rows: [row(K, 'Martin', 0, 'matin')], mode: 'move' }); assert.equal(ds(by(r, 'a').days), '0a,1', "on n'enlève que le matin");
+  r = E.place({ passages: [X('a', K, 'Petit', D(0))], rows: [row(K, 'Martin', 0)], mode: 'move' }); assert.ok(by(r, 'a').gone, 'plus de jour ni de tâche : il disparaît');
+  const back = r.undo(answer(r)).find(x => x.id === 'a'); assert.equal(back.seen, null); assert.equal(ds(back.days), '0');
+  r = E.place({ passages: [X('a', K, 'Petit', D(0))], todos: [T('t', { project_id: 'Petit', passage_id: 'a' })], rows: [row(K, 'Martin', 0)], mode: 'move' }); assert.ok(!by(r, 'a').gone, 'une tâche à faire : date à fixer'); assert.equal(by(r, 'a').days.length, 0);
+  assert.equal(E.place({ passages: p, rows: [row(K, 'Martin', 0)], mode: 'keep' }).items.length, 0);
+});
+test('retirer, remplacer, changer de passage', () => {
+  const p = X('a', K, 'Martin', D(-1, 0, 1)), t = T('t', { passage_id: 'a', assigned_to: 'karim' }), done = T('f', { passage_id: 'a', done: true });
+  let r = E.removeDay({ passages: [p], todos: [t], p, d: day }); assert.equal(ds(r.items[0].days), '-1,1');
+  r = E.dropFuture({ passages: [p], todos: [t, done], p, from: day }); assert.equal(ds(r.items[0].days), '-1'); assert.deepEqual(r.items[0].free, [{ id: 't' }]); assert.deepEqual(r.undo(answer(r))[0].take, ['t']);
+  const e = X('e', Elec, 'Martin', D(1, 2)), auto = T('z', { title: 'Électricité', passage_id: 'e' });
+  r = E.dropFuture({ passages: [e], todos: [auto, T('w', { passage_id: 'e' })], p: e, from: day }); assert.ok(r.items[0].gone); assert.deepEqual(r.items[0].drop, [{ id: 'z', at: 'v1' }], 'la tâche créée toute seule part aussi');
+  const back = r.undo(answer(r))[0]; assert.deepEqual(back.add, [{ id: 'z', title: 'Électricité', step_id: null }]); assert.deepEqual(back.take, ['w']); assert.equal(back.state, 'prevu');
+  r = E.replaceBy({ passages: [p], todos: [t], p, user_id: 'julie', from: day }); assert.equal(ds(by(r, 'a').days), '-1'); const n = r.items.find(x => x.id !== 'a'); assert.equal(n.user_id, 'julie'); assert.equal(ds(n.days), '0,1'); assert.deepEqual(n.take, ['t']);
+  r = E.change({ passages: [p, X('b', J, 'Martin', D(3))], todos: [t], p: X('b', J, 'Martin', D(3)), want: { take: ['t'] } }); assert.deepEqual(by(r, 'a').free, [{ id: 't' }]); assert.deepEqual(by(r, 'b').take, ['t']);
+  r = E.change({ passages: [p, X('b', K, 'Petit', D(3))], p, want: { days: D(1, 3) } }); assert.equal(r.busy[0].project_id, 'Petit');
+  r = E.change({ passages: [p, X('b', K, 'Petit', D(3, 4))], p, want: { days: D(1, 3) }, mode: 'move' }); assert.equal(ds(by(r, 'b').days), '4'); assert.equal(ds(by(r, 'a').days), '1,3');
+});
+test('décaler', () => {
+  const g = (a, b) => E.gapBetween(E.shift(day, a), E.shift(day, b));
+  assert.deepEqual(g(0, 7), { week: 1 }); assert.deepEqual(g(0, 5), { work: 3 }); assert.deepEqual(g(5, 0), { work: -3 });
+  assert.equal(ds(E.slide(D(-1, 0, 1, 2), day, g(0, 1))), '-1,1,2,5', 'le passé ne bouge pas, le week-end est sauté');
+  assert.equal(ds(E.slide(D(3), day, { week: 1 })), '10', 'un samedi reste un samedi');
+  assert.equal(ds(E.slide(D(12), day, { week: 1 })), '20', 'le lundi de Pâques est sauté');
+  assert.equal(ds(E.slide(D(1, 2), day, { work: -3 })), '0,1', 'jamais avant aujourd\'hui');
+  const p = [X('a', K, 'Martin', D(0, 1)), X('b', J, 'Martin', D(1)), X('c', K, 'Petit', D(2)), X('e', Elec, 'Martin', D(2))];
+  let r = E.shiftSite({ passages: p, site: 'Martin', from: day, gap: { work: 1 } });
+  assert.deepEqual(r.rows.map(x => [x.p.id, x.hit?.project_id || '']), [['a', 'Petit'], ['b', ''], ['e', '']]); assert.deepEqual(r.items.map(x => x.id), ['b', 'e'], 'celui qui est gêné ne bouge pas');
+  r = E.shiftSite({ passages: p, site: 'Martin', from: day, gap: { work: 1 }, pick: new Set(['b']) }); assert.deepEqual(r.items.map(x => x.id), ['b']);
+});
+test("reprendre la semaine d'avant", () => {
+  const mon = E.shift(day, 5), p = [X('a', K, 'Martin', D(-2, -1, [0, 'matin'])), X('b', J, 'Fini', D(0)), X('e', Elec, 'Martin', D(0)), X('c', K, 'Petit', D(6))];
+  const r = E.copyWeek({ passages: p, members: [M('karim'), M('julie')], projects: [P('Martin'), P('Petit'), P('Fini', { status: 'termine' })], monday: mon, today: day });
+  assert.equal(r.people, 1); assert.equal(r.items.length, 1); assert.equal(r.items[0].project_id, 'Martin'); assert.equal(ds(r.items[0].days.filter(x => x.d >= mon)), '5,7m', 'mardi déjà pris ; ni intervenant ni chantier fini');
+});
+test('la conséquence avant de changer', () => {
+  const projects = [P('Martin', { start_date: E.shift(day, 5), end_date: E.shift(day, 9) }), P('Petit')], before = [X('a', K, 'Petit', D(1))];
+  const r = E.place({ passages: before, rows: [row(K, 'Martin', 1)], mode: 'move' });
+  assert.deepEqual(E.effects({ before, after: r.after, projects, today: day, dest: 'Martin', days: [E.shift(day, 1)] }), ["Petit n'aura plus personne demain.", 'Martin commence le 15 mars.']);
+  const two = [...before, X('e', Elec, 'Petit', D(1))], q = E.place({ passages: two, rows: [row(K, 'Martin', 1)], mode: 'move' });
+  assert.deepEqual(E.effects({ before: two, after: q.after, projects, today: day }), [], "un intervenant reste : ce n'est pas « personne »");
+  assert.deepEqual(E.effects({ before: [], after: [], projects, today: day, dest: 'Martin', days: [E.shift(day, 12)] }), ['Martin doit finir le 19 mars.']);
+});
+test('« C\'est fini ? » : la carte d\'un intervenant', () => {
+  const data = { projects: [P('martin')], passages: [X('e', Elec, 'martin', D(0))], todos: [{ id: 'x', done: false, created_at: at(-3), due_date: day, passage_id: 'e', project_id: 'martin' }] };
+  assert.deepEqual(keys(data), []); assert.deepEqual(keys(data, 15), ['passage:e'], 'le soir du dernier jour, une seule carte');
+  assert.deepEqual(keys({ ...data, passages: [X('e', Elec, 'martin', D(3), { state: 'fini' })] }), ['passage:e']); assert.deepEqual(keys({ ...data, passages: [X('e', Elec, 'martin', D(-1), { state: 'verifie' })], todos: base().todos }), []);
+  assert.deepEqual(keys({ ...data, later: { 'passage:e': day } }, 15), [], 'mise de côté, sa tâche ne revient pas par derrière');
+});
+test('deux chantiers hier : les deux sont recopiés ; absent : plus demandé', () => {
+  const w = { members: [M('k')], projects: [P('m'), P('p')], today: day, hour: 10, assignments: [{ user_id: 'k', project_id: 'm', day: E.shift(day, -1), slot: 'matin' }, { user_id: 'k', project_id: 'p', day: E.shift(day, -1), slot: 'aprem' }, { contractor_id: 'e', user_id: null, project_id: 'm', day: E.shift(day, -1), slot: 'jour' }] };
+  assert.deepEqual(E.teamPlan(w).rows.map(r => [r.project_id, r.s]), [['m', 'matin'], ['p', 'aprem']]); assert.equal(E.teamPlan({ ...w, off: id => id === 'k' }), null);
 });
 test('une lecture ratée ne dit jamais que tout va bien', () => {
   assert.deepEqual(keys({ failed: new Set(['materials', 'assignments', 'todos', 'announcements']) }), ['err:assignments', 'err:materials', 'err:todos', 'err:announcements']);
