@@ -33,3 +33,6 @@ build/
 # Cache divers
 .cache/
 *.cache
+
+# Netlify (local)
+.netlify/

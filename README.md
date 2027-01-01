@@ -2,6 +2,15 @@
 
 Application SaaS de gestion de chantier pour artisans BTP (plaquistes, plombiers, électriciens, maçons, etc.).
 
+## 🔗 Liens
+
+- **Application en ligne** : https://gestchantier-app.netlify.app
+- **Netlify** : https://app.netlify.com/projects/gestchantier-app
+- **Supabase** : https://supabase.com/dashboard/project/btxottwdtqfqtievrwwd (Paris)
+- **Fiche à envoyer à un testeur** : [`docs/mode-emploi-testeur.md`](docs/mode-emploi-testeur.md)
+
+Le site est publié à la main depuis la branche de travail : il n'est pas encore relié à GitHub.
+
 ## 🏗️ Stack
 
 - **Frontend** : React + Tailwind CSS (en HTML monofichier au démarrage)
