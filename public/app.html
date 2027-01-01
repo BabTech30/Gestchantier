@@ -347,14 +347,19 @@
 
 <template id="tpl-page-dashboard">
   <div class="anim-in space-y-6">
+    <div class="flex items-center justify-between gap-3 -mb-2">
+      <div data-bind="home-hint" class="min-w-0"></div>
+      <div data-bind="home-switch" class="flex items-center shrink-0"></div>
+    </div>
+    <div data-bind="village" hidden></div>
     <div data-bind="notices" class="space-y-3" hidden></div>
     <div data-bind="push-card" hidden></div>
-    <div data-bind="rewards-card" hidden></div>
+    <div data-bind="rewards-card" data-classic hidden></div>
     <div data-bind="sponsor-card" hidden></div>
-    <div class="grid grid-cols-2 md:grid-cols-4 gap-4" data-bind="kpis"></div>
-    <div class="grid grid-cols-2 md:grid-cols-4 gap-4" data-bind="alerts"></div>
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6" data-bind="widgets"></div>
-    <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4" data-bind="kpis" data-classic></div>
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4" data-bind="alerts" data-classic></div>
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6" data-bind="widgets" data-classic></div>
+    <div class="grid grid-cols-1 xl:grid-cols-2 gap-6" data-classic>
       <div class="glass rounded-2xl p-6">
         <h2 class="text-lg font-semibold mb-4">Activité récente</h2>
         <div data-bind="recent" class="space-y-2"></div>

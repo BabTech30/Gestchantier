@@ -1109,6 +1109,252 @@ function adminOffers(wrap, { companies, offers }) {
 }
 
 // ============================================================
+// ACCUEIL « VILLAGE » : le tableau de bord sous forme de petit village
+// ============================================================
+// Chaque bâtiment est une rubrique de l'appli et montre ce qui s'y passe aujourd'hui.
+// Un appui : l'essentiel dans une fiche, puis « Entrer » ouvre le vrai écran.
+// Dessin original (SVG) ; les couleurs suivent le thème (voir .village dans src/app.css).
+const homeMode = () => lsGet('gc.home') === 'village' ? 'village' : 'classic';
+function homeSwitch() {
+  const m = homeMode();
+  const b = (k, l) => `<button type="button" data-home="${k}" aria-pressed="${m === k}" class="px-3.5 py-1.5 rounded-full text-sm font-bold transition ${m === k ? 'bg-brand-500 text-onbrand' : 'text-slate-400 hover:text-slate-200'}">${l}</button>`;
+  return `<div class="inline-flex bg-ink-800 border border-ink-700 rounded-full p-1" role="group" aria-label="Présentation de l'accueil">${b('classic', 'Classique')}${b('village', 'Village')}</div>`;
+}
+const V_ROOF = { amber: ['#f59e0b', '#d97706'], teal: ['#0d9488', '#0f766e'], indigo: ['#6366f1', '#4f46e5'], rose: ['#e11d48', '#be123c'], slate: ['#64748b', '#475569'], sky: ['#0ea5e9', '#0284c7'] };
+const V_PAWN = ['#10b981', '#38bdf8', '#a78bfa', '#f472b6', '#fb923c', '#34d399'];
+const V_BADGE = { amber: '#f59e0b', rose: '#f43f5e', green: '#10b981', orange: '#fb923c' };
+const vShort = (s, n = 15) => { s = String(s || '').trim(); return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; };
+const vRow = (main, sub = '', right = '') => `
+  <div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-ink-900/50">
+    <div class="min-w-0"><div class="font-medium truncate">${main}</div>${sub ? `<div class="text-xs text-slate-400 truncate">${sub}</div>` : ''}</div>
+    ${right ? `<div class="shrink-0">${right}</div>` : ''}
+  </div>`;
+const vTag = (text, tone = 'slate') => `<span class="badge ${{ rose: 'bg-rose-900/60 text-rose-300', amber: 'bg-amber-900/60 text-amber-300', green: 'bg-emerald-900/60 text-emerald-300', orange: 'bg-orange-900/60 text-orange-300', slate: 'bg-ink-700 text-slate-300' }[tone]} whitespace-nowrap">${text}</span>`;
+
+// Le dessin. `b` decrit chaque batiment : { label, sub, n, tone, aria }.
+function villageSvg(b, { sites, pawns, team, van, lit, at }) {
+  const o = [], top = [];
+  const shadow = (x, y, w) => `<ellipse class="v-shadow" cx="${x + w / 2}" cy="${y}" rx="${w / 2 + 4}" ry="6"/>`;
+  const win = (x, y) => `<rect class="v-glow" x="${x - 3}" y="${y - 3}" width="17" height="17" rx="3"/><rect class="v-win" x="${x}" y="${y}" width="11" height="11" rx="1.5"/>`;
+  const house = (x, y, w, c, { rh = 36, wh = 30, doorAt = .5, wins = 2, sign } = {}) => {
+    const [a, d] = V_ROOF[c], dx = x + w * doorAt - 7, s = [shadow(x, y + rh + wh + 2, w)];
+    s.push(`<rect class="v-wall" x="${x + 3}" y="${y + rh - 2}" width="${w - 6}" height="${wh + 2}"/><rect class="v-wall2" x="${x + 3}" y="${y + rh + wh - 5}" width="${w - 6}" height="5"/>`);
+    s.push(`<rect x="${x}" y="${y}" width="${w}" height="${rh}" rx="3" fill="${a}"/><rect x="${x}" y="${y + rh / 2 - 2}" width="${w}" height="4" fill="${d}"/><rect x="${x}" y="${y + rh - 5}" width="${w}" height="5" rx="2" fill="${d}"/>`);
+    for (let i = 1; i < 6; i++) s.push(`<rect x="${x + (w / 6) * i - .5}" y="${y + 3}" width="1" height="${rh - 8}" fill="${d}" opacity=".45"/>`);
+    s.push(`<rect class="v-door" x="${dx}" y="${y + rh + wh - 20}" width="14" height="20" rx="2"/><circle class="v-win" cx="${dx + 10.5}" cy="${y + rh + wh - 9}" r="1.2"/>`);
+    [...Array(wins)].map((_, i) => x + 12 + i * ((w - 35) / Math.max(1, wins - 1))).filter(wx => Math.abs(wx + 5.5 - (dx + 7)) > 15).forEach(wx => s.push(win(wx, y + rh + 6)));
+    if (sign) s.push(`<rect class="v-card" x="${x + w / 2 - 13}" y="${y - 15}" width="26" height="18" rx="4" stroke="${a}" stroke-width="1.5"/><text x="${x + w / 2}" y="${y - 2}" text-anchor="middle" font-size="12">${sign}</text>`);
+    return s.join('');
+  };
+  const tree = (x, y, s = 1) => `<ellipse class="v-shadow" cx="${x}" cy="${y + 13 * s}" rx="${9 * s}" ry="3.5"/><rect class="v-trunk" x="${x - 2}" y="${y + 2 * s}" width="4" height="${11 * s}"/><circle class="v-tree" cx="${x}" cy="${y - 4 * s}" r="${10 * s}"/><circle class="v-tree2" cx="${x - 3 * s}" cy="${y - 7 * s}" r="${5.5 * s}"/>`;
+  // un lampadaire allume par jour de journal d'affilee (cinq au plus)
+  const lamp = (x, y, on) => (on ? `<circle class="v-glow v-halo" cx="${x}" cy="${y}" r="20"/><circle class="v-glow" cx="${x}" cy="${y}" r="9"/>` : '') + `<rect class="v-sub" x="${x - 1}" y="${y}" width="2" height="16"/><circle class="${on ? 'v-lamp' : 'v-lamp-off'}" data-lamp="${on ? 'on' : 'off'}" cx="${x}" cy="${y}" r="3.2"/>`;
+  const person = (x, y, c) => `<ellipse class="v-shadow" cx="${x}" cy="${y + 12}" rx="6.5" ry="2.6"/><rect x="${x - 5}" y="${y - 2}" width="10" height="13" rx="4" fill="${c}"/><circle cx="${x}" cy="${y - 6}" r="4.6" fill="#f1c9a5"/><path d="M${x - 5.4} ${y - 6.5} a5.4 5.4 0 0 1 10.8 0 z" fill="#fbbf24"/><rect x="${x - 6.4}" y="${y - 7.3}" width="12.8" height="1.8" rx=".9" fill="#f59e0b"/>`;
+  const road = (x, y, w, h) => `<rect class="v-edge" x="${x - 2}" y="${y - 2}" width="${w + 4}" height="${h + 4}" rx="10"/><rect class="v-path" x="${x}" y="${y}" width="${w}" height="${h}" rx="8"/>`;
+  // chantier : six etages, un etage plein par sixieme de taches faites
+  const site = (x, y, w, floor, crane) => {
+    const fh = 13, h = FLOORS * (fh + 2), s = [shadow(x, y + h + 2, w)];
+    for (let i = 0; i < FLOORS; i++) { const fy = y + h - (i + 1) * (fh + 2);
+      s.push(i < floor ? `<rect x="${x}" y="${fy}" width="${w}" height="${fh}" rx="2" fill="#f59e0b"/><rect x="${x}" y="${fy + fh - 3}" width="${w}" height="3" rx="1.5" fill="#d97706"/>` + [0, 1, 2].map(k => `<rect x="${x + 7 + k * ((w - 22) / 2)}" y="${fy + 3}" width="8" height="6" rx="1" fill="#04060d" opacity=".45"/>`).join('')
+                       : `<rect class="v-dash" x="${x + .5}" y="${fy + .5}" width="${w - 1}" height="${fh - 1}" rx="2"/>`); }
+    s.push(`<rect class="v-sub" x="${x - 4}" y="${y - 2}" width="1.6" height="${h + 2}" opacity=".8"/><rect class="v-sub" x="${x + w + 2.4}" y="${y - 2}" width="1.6" height="${h + 2}" opacity=".8"/>`);
+    if (crane) s.push(`<rect x="${x + w + 12}" y="${y - 34}" width="3" height="${h + 34}" fill="#f59e0b"/><rect x="${x - 8}" y="${y - 34}" width="${w + 32}" height="3" fill="#f59e0b"/><rect class="v-sub" x="${x + 6}" y="${y - 31}" width="1" height="16"/><rect class="v-sub" x="${x + 2}" y="${y - 15}" width="9" height="6"/><rect class="v-wall2" x="${x + w + 8}" y="${y + h - 4}" width="11" height="6"/>`);
+    return s.join('');
+  };
+  const lot = (x, y, w) => `<rect class="v-dash" x="${x}" y="${y + 52}" width="${w}" height="38" rx="4"/><rect class="v-trunk" x="${x + w / 2 - 1}" y="${y + 60}" width="2" height="22"/><rect class="v-card" x="${x + w / 2 - 15}" y="${y + 56}" width="30" height="13" rx="2" stroke="#f59e0b" stroke-width="1.2"/><rect x="${x + w / 2 - 10}" y="${y + 61}" width="20" height="3" rx="1.5" fill="#f59e0b"/>`;
+  // un batiment = une zone qu'on peut toucher ou atteindre au clavier
+  const zone = (key, [x, y, w, h], body) => { const i = b[key]; if (!i) return;
+    o.push(`<g data-b="${escapeHtml(key)}" role="button" tabindex="0" aria-label="${escapeHtml(i.aria)}">${body}<rect class="v-focus" x="${x - 6}" y="${y - 6}" width="${w + 12}" height="${h + 12}" rx="14"/><rect class="v-hit" x="${x - 6}" y="${y - 6}" width="${w + 12}" height="${h + 12}"/></g>`); };
+  const pill = (key, cx, y, an = 'mid', extra = '') => { const i = b[key]; if (!i) return;
+    const label = escapeHtml(i.label), w = Math.max(i.label.length * 6.7 + 20 + (i.n != null ? 28 : 0), i.sub ? i.sub.length * 5.1 + 20 : 0), x = Math.max(4, Math.min(386 - w, an === 'end' ? cx - w : an === 'start' ? cx : cx - w / 2)), bw = i.n != null ? Math.max(22, String(i.n).length * 6.5 + 12) : 0;
+    top.push(`<g data-b="${escapeHtml(key)}" data-pill data-cx="${cx}" data-an="${an}" ${extra} aria-hidden="true"><rect class="v-pill" x="${x}" y="${y}" width="${w}" height="${i.sub ? 33 : 22}" rx="11"/><text class="v-ink" data-t x="${x + 10}" y="${y + 15.5}" font-size="12" font-weight="700">${label}</text>`
+      + (i.n != null ? `<rect data-br x="${x + w - bw - 4}" y="${y + 3.5}" width="${bw}" height="15" rx="7.5" fill="${V_BADGE[i.tone] || V_BADGE.amber}"/><text data-bt x="${x + w - bw / 2 - 4}" y="${y + 14.7}" text-anchor="middle" font-size="10.5" font-weight="800" fill="#04060d">${escapeHtml(i.n)}</text>` : '')
+      + (i.sub ? `<text class="v-sub" data-s x="${x + 10}" y="${y + 27.5}" font-size="10">${escapeHtml(i.sub)}</text>` : '') + '</g>'); };
+
+  // ---- sol, chemins, verdure ----
+  o.push('<rect class="v-ground" width="390" height="590"/>');
+  [[30, 40, 70, 40], [296, 14, 86, 44], [10, 300, 60, 30], [320, 520, 70, 50], [120, 560, 90, 30], [200, 150, 40, 30]].forEach(([x, y, w, h], i) => o.push(`<rect class="${i % 2 ? 'v-grass2' : 'v-grass'}" x="${x}" y="${y}" width="${w}" height="${h}" rx="18" opacity=".7"/>`));
+  o.push(road(-10, 292, 410, 30), road(180, 132, 30, 340), road(64, 250, 30, 60), road(292, 250, 30, 60), road(74, 322, 30, 50), road(286, 322, 30, 50), road(180, 448, 130, 28));
+  for (let x = 6; x < 390; x += 26) o.push(`<rect class="v-edge" x="${x}" y="306" width="12" height="2" rx="1"/>`);
+  [[18, 120, 1], [44, 138, .8], [18, 560, .85], [368, 440, .9], [244, 548, .8], [150, 350, .7], ...(van ? [] : [[30, 490, 1], [62, 520, .85]])].forEach(a => o.push(tree(...a)));
+  [[170, 286], [222, 332], [110, 286], [282, 332], [170, 440]].forEach((a, i) => o.push(lamp(...a, i < lit)));
+
+  // ---- batiments ----
+  zone('todos', [140, 29, 110, 81], house(140, 44, 110, 'amber', { wins: 3, sign: '📋' }));
+  zone('planning', [26, 151, 100, 81], house(26, 166, 100, 'indigo', { doorAt: .55, sign: '📅' }));
+  const S = [[244, 150, 56], [326, 150, 46]];
+  sites.forEach((p, i) => zone(`site:${p.id}`, [S[i][0] - 4, S[i][1] - (i ? 0 : 34), S[i][2] + (i ? 8 : 24), 92 + (i ? 0 : 34)], site(...S[i], p.floor, !i)));
+  if (sites.length < 2) zone('projects', sites.length ? [322, 198, 54, 46] : [240, 198, 136, 46], S.slice(sites.length).map(a => lot(...a)).join(''));
+  zone('messages', [316, 26, 42, 36], `<rect class="v-trunk" x="322" y="36" width="2" height="26"/><rect class="v-trunk" x="350" y="36" width="2" height="26"/><rect class="v-card v-board" x="316" y="26" width="42" height="26" rx="3"/><rect x="321" y="31" width="14" height="7" fill="#fbbf24"/><rect class="v-sub" x="338" y="31" width="15" height="4"/><rect class="v-sub" x="321" y="41" width="20" height="3"/><rect x="344" y="39" width="9" height="8" fill="#38bdf8"/>`);
+  zone('materials', [22, 353, 128, 87], house(22, 368, 122, 'teal', { wins: 3, rh: 34, doorAt: .3, sign: '📦' })
+    + `<rect class="v-wall" x="112" y="418" width="30" height="16" rx="3"/><rect x="134" y="422" width="14" height="12" rx="3" fill="#0ea5e9"/><circle class="v-door" cx="119" cy="436" r="3.4"/><circle class="v-door" cx="141" cy="436" r="3.4"/>`);
+  zone('tools', [250, 353, 104, 81], house(250, 368, 104, 'slate', { rh: 34, sign: '🔧' }));
+  zone('rewards', [110, 483, 108, 71], house(110, 498, 84, 'rose', { rh: 28, wh: 26, sign: '🏆' }) + `<rect class="v-sub" x="202" y="506" width="1.6" height="30"/><path d="M203.6 506 h15 l-4 5 4 5 h-15 z" fill="#e11d48"/>`);
+  if (team) zone('team', [290, 477, 84, 71], house(290, 492, 84, 'sky', { rh: 28, wh: 26, sign: '👷' }));
+  else o.push(tree(318, 512, 1.1), tree(350, 524, .9));
+  if (van) zone('contractors', [14, 468, 64, 50], `<rect class="v-path" x="14" y="474" width="64" height="42" rx="8"/><ellipse class="v-shadow" cx="46" cy="510" rx="24" ry="4"/><rect x="24" y="486" width="32" height="20" rx="3" fill="#f8fafc"/><rect x="24" y="497" width="32" height="3" fill="#f59e0b"/><rect x="54" y="491" width="14" height="15" rx="3" fill="#cbd5e1"/><rect x="58" y="493" width="8" height="6" rx="1" fill="#38bdf8"/><circle class="v-door" cx="33" cy="508" r="3.6"/><circle class="v-door" cx="60" cy="508" r="3.6"/>`);
+
+  // ---- l'equipe, la ou le planning l'a placee aujourd'hui ----
+  const SPOT = [[[226, 194], [226, 212], [226, 230]], [[336, 230], [349, 232], [362, 230]]];
+  pawns.forEach((list, i) => list.slice(0, 3).forEach((c, k) => o.push(person(...SPOT[i][k], c))));
+
+  // ---- etiquettes (au-dessus de tout) ----
+  pill('todos', 132, 58, 'end'); pill('planning', 8, 244, 'start'); pill('projects', 300, 92); pill('messages', 338, 64);
+  // les deux chantiers se partagent la largeur sous les immeubles : celui de droite d'abord, l'autre prend la place qui reste
+  if (sites[1]) pill(`site:${sites[1].id}`, 386, 247, 'end');
+  if (sites[0]) pill(`site:${sites[0].id}`, sites[1] ? 280 : 340, 247, 'end', `data-min="140"${sites[1] ? ' data-left-of' : ''}`);
+  pill('materials', 83, 446); pill('tools', 302, 446); pill('rewards', 154, 562); pill('team', 332, 556); pill('contractors', 8, 522, 'start');
+
+  return `<svg viewBox="0 0 390 590" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Le village de ton entreprise : chaque bâtiment ouvre une rubrique">${o.join('')}${top.join('')}
+    <g class="v-me" style="transform:translate(${at[0]}px,${at[1]}px)" aria-hidden="true">${person(0, 0, '#f43f5e')}<path class="v-mark" d="M-5 -22 h10 l-5 6 z" fill="#fbbf24"/></g></svg>`;
+}
+// Ajuste chaque etiquette a la largeur reelle de son texte (les polices varient d'un telephone a l'autre)
+function fitVillagePills(svg) {
+  let last = 0;   // bord gauche de l'etiquette precedente
+  $$('[data-pill]', svg).forEach(g => {
+    const t = $('[data-t]', g), s = $('[data-s]', g), br = $('[data-br]', g), bt = $('[data-bt]', g), r = $('rect', g);
+    let tw = 0, sw = 0;
+    try { tw = t.getComputedTextLength(); sw = s ? s.getComputedTextLength() : 0; } catch (e) { return; }
+    if (!tw) return;
+    const bw = br ? Number(br.getAttribute('width')) : 0;
+    let cx = Number(g.dataset.cx);
+    if (g.hasAttribute('data-left-of') && last) cx = last - 4;
+    // une etiquette ancree a gauche ou a droite ne depasse jamais sa place : on raccourcit le nom s'il le faut
+    const room = g.dataset.an === 'end' ? cx - Number(g.dataset.min || 4) : g.dataset.an === 'start' ? 386 - cx : 382;
+    for (let txt = t.textContent; tw + 20 + (bw ? bw + 6 : 0) > room && txt.length > 5;) {
+      txt = txt.replace(/…$/, '').slice(0, -1).trimEnd() + '…'; t.textContent = txt; tw = t.getComputedTextLength();
+    }
+    const w = Math.max(tw + 20 + (bw ? bw + 6 : 0), sw + 20), x = Math.max(4, Math.min(386 - w, g.dataset.an === 'end' ? cx - w : g.dataset.an === 'start' ? cx : cx - w / 2));
+    r.setAttribute('x', x); r.setAttribute('width', w); t.setAttribute('x', x + 10);
+    if (s) s.setAttribute('x', x + 10);
+    if (br) { br.setAttribute('x', x + w - bw - 4); bt.setAttribute('x', x + w - bw / 2 - 4); }
+    last = x;
+  });
+}
+
+async function paintVillage(box, force) {
+  const manager = canManage(), today = todayISO(), me = state.profile.id;
+  const [r, todos, materials, tools, msgs, members, team] = await Promise.all([
+    loadRewards().catch(() => null), loadTable('todos', force), loadTable('materials', force), loadTable('tools', force),
+    loadTable('announcements', force), loadMembers(force),
+    supa.from('assignments').select('*').eq('day', today).then(x => x.data || []),
+  ]);
+  const prog = id => (r?.projects || []).find(p => p.id === id) || { done: 0, total: 0 };
+  const active = state.projects.filter(p => ['en_cours', 'planifie'].includes(p.status)).map(p => ({ ...p, ...prog(p.id), floor: floorOf(prog(p.id)) }))
+    .sort((a, b) => (a.status === 'en_cours' ? 0 : 1) - (b.status === 'en_cours' ? 0 : 1) || b.floor - a.floor);
+  const sites = active.slice(0, 2);
+  const open = sortTodos(todos.filter(t => !t.done)), late = open.filter(t => t.due_date && t.due_date < today), dueToday = open.filter(t => t.due_date === today);
+  const toOrder = materials.filter(m => m.status === 'a_commander').sort((a, b) => (a.needed_by || '9').localeCompare(b.needed_by || '9'));
+  const broken = tools.filter(t => t.status !== 'ok');
+  const since = new Date(lsGet(seenKey()) || Date.now() - 7 * 86400e3).getTime();
+  const fresh = msgs.filter(m => new Date(m.created_at).getTime() > since && m.author_id !== me);
+  const placed = team.filter(a => members.some(m => m.id === a.user_id));
+  const onSite = id => placed.filter(a => a.project_id === id);
+  const myProject = state.projects.find(p => p.id === team.find(a => a.user_id === me)?.project_id);
+  const showVan = manager && planCan('contractors');
+
+  const b = {
+    todos: { label: 'Bureau', sub: open.length ? `${plural(open.length, 'tâche')} à faire` : 'rien en attente', n: late.length || null, tone: 'rose',
+      aria: `Bureau, à prévoir : ${plural(open.length, 'tâche')} à faire${late.length ? `, dont ${late.length} en retard` : ''}` },
+    planning: { label: 'Planning', sub: manager ? (placed.length ? `${placed.length} placé${placed.length > 1 ? 's' : ''} aujourd’hui` : 'personne aujourd’hui') : (myProject ? `toi : ${vShort(myProject.name, 14)}` : 'rien pour toi ce jour'),
+      aria: `Planning : ${manager ? `${plural(placed.length, 'personne')} sur les chantiers aujourd'hui` : myProject ? `aujourd'hui tu es sur ${myProject.name}` : "tu n'es placé sur aucun chantier aujourd'hui"}` },
+    projects: { label: 'Chantiers', n: active.length || null, sub: active.length ? '' : 'aucun en cours', aria: `Chantiers : ${active.length} en cours ou planifiés` },
+    messages: { label: 'Messages', n: fresh.length || null, aria: `Messages : ${fresh.length ? plural(fresh.length, 'nouveau message').replace('nouveau messages', 'nouveaux messages') : 'rien de nouveau'}` },
+    materials: { label: 'Dépôt', n: toOrder.length || null, tone: 'rose', sub: toOrder.length ? 'à commander' : 'rien à commander', aria: `Dépôt, matériel : ${toOrder.length ? `${toOrder.length} à commander` : 'rien à commander'}` },
+    tools: { label: 'Atelier', n: broken.length || null, tone: 'orange', sub: broken.length ? 'à réparer' : tools.length ? `${plural(tools.length, 'outil')} · tout est là` : 'aucun outil',
+      aria: `Atelier, outillage : ${broken.length ? `${broken.length} à réparer` : 'tout est en état'}` },
+    rewards: { label: `Trophées · ${r ? r.trophies.length : 0} sur ${TROPHIES.length}`, aria: `Trophées : ${r ? r.trophies.length : 0} sur ${TROPHIES.length}` },
+    team: manager ? { label: 'Équipe', n: members.length, tone: 'green', aria: `Équipe : ${plural(members.length, 'personne')}` } : null,
+    contractors: showVan ? { label: 'Intervenants', aria: 'Intervenants et sous-traitants' } : null,
+  };
+  sites.forEach((p, i) => { b[`site:${p.id}`] = { label: vShort(p.name, i ? 13 : 17), sub: p.status === 'planifie' && !p.floor ? 'planifié' : `étage ${p.floor} sur ${FLOORS}`, aria: `Chantier ${p.name} : étage ${p.floor} sur ${FLOORS}` }; });
+  const color = id => V_PAWN[Math.max(0, members.findIndex(m => m.id === id)) % V_PAWN.length];
+  const pawns = sites.map(p => onSite(p.id).filter(a => a.user_id !== me).map(a => color(a.user_id)));
+  const toSee = [late.length, toOrder.length, broken.length, fresh.length].filter(Boolean).length;
+
+  const SPOTS = { todos: [195, 118], planning: [81, 238], projects: [272, 232], messages: [337, 70], materials: [59, 440], tools: [302, 440], rewards: [152, 556], team: [332, 552], contractors: [90, 500] };
+  sites.forEach((p, i) => { SPOTS[`site:${p.id}`] = i ? [349, 236] : [272, 232]; });
+  const lit = Math.min(5, r?.streak || 0), mySite = myProject && sites.find(p => p.id === myProject.id);
+  const at = mySite ? SPOTS[`site:${mySite.id}`] : [196, 338];
+
+  box.hidden = false;
+  box.innerHTML = `
+    <div class="village -mx-5 md:mx-auto md:max-w-xl">${villageSvg(b, { sites, pawns, team: manager, van: showVan, lit, at })}</div>`;
+  const hint = $('[data-bind="home-hint"]', box.parentNode);
+  if (hint) hint.innerHTML = `<div class="font-bold text-slate-200 leading-tight" data-bind="to-see">${toSee ? `${plural(toSee, 'chose')} à voir` : 'Tout est calme'}</div>
+    <div class="text-xs text-slate-400 leading-tight mt-0.5 truncate">Touche un bâtiment</div>`;
+  const svg = $('svg', box), meEl = $('.v-me', svg);
+  requestAnimationFrame(() => fitVillagePills(svg));
+
+  // ---- les fiches ----
+  const names = list => list.map(a => escapeHtml(memberName(a.user_id))).join(', ');
+  const due = t => t.due_date ? (t.due_date < today ? vTag('En retard', 'rose') : t.due_date === today ? vTag("Aujourd'hui", 'amber') : vTag(fmtDate(t.due_date))) : '';
+  const none = t => `<p class="text-sm text-slate-500 px-1">${t}</p>`;
+  const sheets = {
+    todos: () => ({ title: '📋 Bureau · À prévoir', page: 'todos', cta: 'Entrer dans le bureau',
+      lead: open.length ? `${plural(open.length, 'tâche')} à faire${late.length ? `, dont <b class="text-rose-300">${late.length} en retard</b>` : ''}${dueToday.length ? `, ${dueToday.length} pour aujourd'hui` : ''}.` : 'Aucune tâche en attente.',
+      rows: open.slice(0, 4).map(t => vRow(escapeHtml(t.title), escapeHtml(projectName(t.project_id) || 'Général'), due(t))).join('') }),
+    planning: () => ({ title: '📅 Planning', page: 'planning', cta: 'Ouvrir le planning',
+      lead: manager ? (placed.length ? `${plural(placed.length, 'personne')} sur les chantiers aujourd'hui.` : "Personne n'est placé sur un chantier aujourd'hui.")
+                    : (myProject ? "Aujourd'hui, tu es sur :" : "Tu n'es placé sur aucun chantier aujourd'hui."),
+      rows: manager ? members.slice(0, 8).map(m => { const p = state.projects.find(x => x.id === placed.find(a => a.user_id === m.id)?.project_id);
+                return vRow(escapeHtml(memberName(m.id)), escapeHtml(ROLE_LABELS[m.role] || ''), p ? vTag(escapeHtml(vShort(p.name, 20)), 'green') : vTag('Non placé')); }).join('')
+            : (myProject ? vRow(escapeHtml(myProject.name), escapeHtml(projectAddress(myProject))) : '') }),
+    projects: () => ({ title: '🏗️ Chantiers', page: 'projects', cta: 'Ouvrir les chantiers',
+      lead: active.length ? `${plural(active.length, 'chantier')} en cours ou planifié${active.length > 1 ? 's' : ''}. Chaque tâche cochée fait monter l'immeuble.` : 'Aucun chantier en cours. Le terrain est libre.',
+      rows: active.slice(0, 6).map(p => vRow(escapeHtml(p.name), escapeHtml(STATUS_LABELS[p.status]) + (onSite(p.id).length ? ` · ${onSite(p.id).length} sur place` : ''), vTag(`étage ${p.floor} sur ${FLOORS}`, p.floor ? 'amber' : 'slate'))).join('') }),
+    messages: () => ({ title: '📌 Messages', page: 'messages', cta: 'Lire les messages',
+      lead: fresh.length ? `${fresh.length} ${fresh.length > 1 ? 'nouveaux messages' : 'nouveau message'} depuis ta dernière visite.` : 'Rien de nouveau sur le panneau.',
+      rows: (fresh.length ? fresh : msgs).slice(0, 3).map(m => vRow(escapeHtml(m.title), escapeHtml(vShort(m.content, 70)), fresh.includes(m) ? vTag('Nouveau', 'amber') : '')).join('') }),
+    materials: () => ({ title: '📦 Dépôt · Matériel', page: 'materials', cta: 'Entrer dans le dépôt',
+      lead: toOrder.length ? `${plural(toOrder.length, 'commande')} à passer.` : `Rien à commander. ${plural(materials.length, 'article')} au dépôt.`,
+      rows: toOrder.slice(0, 4).map(m => vRow(escapeHtml(m.name), escapeHtml([projectName(m.project_id), m.needed_by ? `pour le ${fmtDate(m.needed_by)}` : ''].filter(Boolean).join(' · ') || 'Sans chantier'), vTag('À commander', 'rose'))).join('') }),
+    tools: () => ({ title: '🔧 Atelier · Outillage', page: 'tools', cta: "Entrer dans l'atelier",
+      lead: broken.length ? `${plural(broken.length, 'outil')} à réparer ou à remplacer.` : tools.length ? `${plural(tools.length, 'outil')}, tout est en état.` : "Aucun outil enregistré pour l'instant.",
+      rows: broken.slice(0, 4).map(t => vRow(escapeHtml(t.name), escapeHtml(TOOL_LOCATIONS[t.location] || ''), vTag(escapeHtml(TOOL_STATUS[t.status]?.[0] || 'À réparer'), t.status === 'hs' ? 'rose' : 'orange'))).join('') }),
+    rewards: () => ({ title: '🏆 Salle des trophées', page: 'rewards', cta: 'Voir les trophées',
+      lead: r ? `Journal : ${escapeHtml(streakTitle(r).toLowerCase())}.` : "Les trophées de l'équipe.",
+      rows: r ? vRow("Trophées de l'équipe", 'Gagnés ensemble, sans classement', vTag(`${r.trophies.length} sur ${TROPHIES.length}`, 'amber'))
+              + vRow('Lampadaires du village', "Un de plus par jour de journal d'affilée", vTag(`${lit} sur 5 allumé${lit > 1 ? 's' : ''}`, lit ? 'amber' : 'slate')) : '' }),
+    team: () => ({ title: '👷 Équipe', page: 'team', cta: "Voir l'équipe", lead: `${plural(members.length, 'personne')} dans l'équipe.`,
+      rows: members.slice(0, 6).map(m => vRow(escapeHtml(memberName(m.id)), escapeHtml(ROLE_LABELS[m.role] || ''))).join('') }),
+    contractors: () => ({ title: '🚐 Intervenants', page: 'contractors', cta: 'Voir les intervenants', lead: 'Ton carnet de sous-traitants et d\'intervenants, avec leur rôle et leur prix par chantier.', rows: '' }),
+  };
+  sites.forEach(p => { sheets[`site:${p.id}`] = () => ({ title: `🏗️ ${p.name}`, page: 'projects', cta: 'Voir les chantiers',
+    lead: p.total ? `${p.done} tâche${p.done > 1 ? 's' : ''} faite${p.done > 1 ? 's' : ''} sur ${p.total} : étage ${p.floor} sur ${FLOORS}.` : 'Aucune tâche pour ce chantier : ajoutes-en pour le faire monter.',
+    rows: vRow('Statut', '', vTag(escapeHtml(STATUS_LABELS[p.status]), p.status === 'en_cours' ? 'amber' : 'slate'))
+        + vRow("Sur place aujourd'hui", onSite(p.id).length ? names(onSite(p.id)) : 'Personne de placé')
+        + (projectAddress(p) ? vRow('Adresse', escapeHtml(projectAddress(p)), mapLink(p)) : '') }); });
+
+  let busy = false;
+  const enter = key => {
+    if (busy || !sheets[key]) return;
+    busy = true;
+    const group = $$('[data-b][role]', svg).find(g => g.dataset.b === key) || $$('[data-b][role]', svg).find(g => g.dataset.b === 'projects');
+    $$('[data-b].on', svg).forEach(g => g.classList.remove('on'));
+    group?.classList.add('on');
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches, to = SPOTS[key];
+    if (to) meEl.style.transform = `translate(${to[0]}px,${to[1]}px)`;
+    setTimeout(() => {
+      busy = false;
+      if (!svg.isConnected) return;
+      const s = sheets[key]();
+      const el = (innerWidth < 768 ? openSheet : openPanel)(s.title, `
+        <div class="px-2 pb-2" data-village-sheet="${escapeHtml(key)}">
+          <p class="text-sm text-slate-400 mb-3">${s.lead}</p>
+          ${s.rows ? `<div class="space-y-2">${s.rows}</div>` : ''}
+          <button type="button" data-enter class="mt-4 w-full bg-brand-500 hover:bg-brand-400 text-onbrand font-bold py-3 rounded-xl transition">${escapeHtml(s.cta)}</button>
+        </div>`);
+      $('[data-enter]', el).addEventListener('click', () => { el.remove(); navigate(s.page); });
+      const obs = new MutationObserver(() => { if (!el.isConnected) { obs.disconnect(); group?.classList.remove('on'); group?.focus?.({ preventScroll: true }); } });
+      obs.observe(document.body, { childList: true });
+    }, still || !to ? 0 : 320);
+  };
+  svg.addEventListener('click', e => { const g = e.target.closest('[data-b]'); if (g) enter(g.dataset.b); });
+  svg.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[data-b]')) { e.preventDefault(); enter(e.target.dataset.b); } });
+}
+
+// ============================================================
 // NAVIGATION
 // ============================================================
 const PAGE_TITLES = { dashboard:'Tableau de bord', projects:'Chantiers', planning:'Planning', todos:'À prévoir', materials:'Matériel', tools:'Outillage',
@@ -1557,6 +1803,15 @@ async function renderDashboard(host, force) {
   const projects = state.projects;
 
   const isSuper = false;   // le super-admin a son propre espace (renderAdminPage)
+  // Deux presentations de l'accueil, au choix de chacun (retenu sur l'appareil) : classique ou village
+  const village = homeMode() === 'village';
+  const switchEl = $('[data-bind="home-switch"]', node);
+  switchEl.innerHTML = (village || lsGet('gc.home.tried') ? '' : '<span class="badge bg-amber-900/60 text-amber-300 mr-2" data-bind="home-new">Nouveau</span>') + homeSwitch();
+  switchEl.addEventListener('click', e => {
+    const b = e.target.closest('[data-home]'); if (!b || b.dataset.home === homeMode()) return;
+    lsSet('gc.home', b.dataset.home); lsSet('gc.home.tried', '1');
+    renderPage();
+  });
   const showFinance = ['admin','chef'].includes(state.profile.role);
 
   const kpis = [
@@ -1593,9 +1848,15 @@ async function renderDashboard(host, force) {
   });
   paintNotices();
   // Recompenses et rappels : remplis a part, sans retarder l'affichage de l'accueil
-  paintRewardsCard($('[data-bind="rewards-card"]', node)).catch(() => {});
   paintPushCard($('[data-bind="push-card"]', node)).catch(() => {});
   paintSponsorCard($('[data-bind="sponsor-card"]', node)).catch(() => {});
+  if (village) {
+    $$('[data-classic]', node).forEach(el => el.remove());
+    await paintVillage($('[data-bind="village"]', node), force);
+    host.appendChild(node);
+    return;
+  }
+  paintRewardsCard($('[data-bind="rewards-card"]', node)).catch(() => {});
 
   const kpisEl = $('[data-bind="kpis"]', node);
   kpisEl.innerHTML = kpis.map(k => `
