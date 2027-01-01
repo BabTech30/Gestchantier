@@ -4,10 +4,8 @@ Mis à jour à chaque lot de travail. C'est la mémoire commune : ce qui n'est p
 
 ## En ce moment
 
-- **En ligne** : l'appli jusqu'au lien privé de l'intervenant (base : migrations 001 à 026 ; fonctions `rappels` et `intervention` ; cache `gc-v8`).
-- **Prêt, pas en ligne** (migration 027 + site, cache `gc-v9` ; la fonction `rappels` ne change pas) :
-  - *Alerte d'inscription* : chaque entreprise qui s'inscrit prévient le super-admin sur son téléphone, tout de suite, dimanche compris. Il branche son téléphone depuis Pilotage. Pilotage se relit seul quand il revient sur l'appli. Une inscription lancée deux fois en même temps ne crée plus deux entreprises.
-  - *Messages dans le village* : le panneau affiche le dernier message (le sien aussi), la fiche permet d'en écrire un ; les annonces du super-admin s'y lisent en premier au lieu d'être cachées sous le village.
+- **En ligne** : l'appli jusqu'à l'alerte d'inscription au super-admin et aux messages visibles dans le village (base : migrations 001 à 027 ; fonctions `rappels` et `intervention` ; cache `gc-v9`).
+- **Prêt, pas en ligne** : rien.
 - **Ensuite, dans cet ordre** : le module Comptabilité (voir « Idées du propriétaire ») ; plusieurs cartes de village selon la taille de l'entreprise ; village personnalisé aux couleurs de l'entreprise comme grande récompense ; consolidation de la 3D.
 
 ## Décidé
