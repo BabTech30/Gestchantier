@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>GestChantier — maquettes</title>
+<style>
+  :root { --ink:#070b16; --amber:#f59e0b; --amber2:#fbbf24; --page:#f3f4f6; --card:#ffffff; --fg:#0f172a; --mut:#64748b; --line:#e2e8f0; }
+  * { box-sizing:border-box; margin:0; }
+  body { background:#020409; font-family:Inter,-apple-system,"Segoe UI",system-ui,sans-serif; color:#fff; display:flex; flex-wrap:wrap; gap:24px; padding:24px; }
+  svg.i { width:1em; height:1em; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+
+  /* planche : une image par maquette */
+  .board { width:540px; height:1090px; background:radial-gradient(circle at 85% 0%, rgba(245,158,11,.28), transparent 45%), radial-gradient(circle at 0% 100%, rgba(56,189,248,.16), transparent 45%), var(--ink); padding:34px 34px 0; position:relative; overflow:hidden; }
+  .kicker { color:var(--amber); font-weight:800; font-size:13px; letter-spacing:.14em; text-transform:uppercase; }
+  .board h1 { font-size:31px; font-weight:900; letter-spacing:-.03em; line-height:1.08; margin-top:8px; }
+  .board p.lead { color:#cbd5e1; font-size:15px; line-height:1.4; margin-top:10px; max-width:440px; }
+
+  .phone { width:372px; height:780px; margin:26px auto 0; border-radius:48px; background:#0b1220; padding:11px; box-shadow:0 0 0 2px #334155, 0 40px 90px rgba(0,0,0,.65); }
+  .screen { width:100%; height:100%; border-radius:38px; overflow:hidden; background:var(--page); color:var(--fg); position:relative; display:flex; flex-direction:column; }
+  .status { height:38px; display:flex; align-items:center; justify-content:space-between; padding:6px 26px 0; font-size:13px; font-weight:700; flex:none; }
+  .status i { width:86px; height:22px; border-radius:20px; background:#0b1220; display:block; }
+  .body { flex:1; overflow:hidden; padding:6px 16px 0; }
+
+  .top { display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; }
+  .top small { color:var(--mut); font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; display:block; }
+  .top b { font-size:20px; font-weight:800; letter-spacing:-.02em; }
+  .chip { display:inline-flex; align-items:center; gap:5px; white-space:nowrap; flex:none; padding:6px 10px; border-radius:999px; font-size:12px; font-weight:800; }
+  .chip.fire { background:#fff7ed; color:#c2410c; border:1px solid #fed7aa; }
+  .chip.ok { background:#dcfce7; color:#15803d; } .chip.wait { background:#fef3c7; color:#b45309; } .chip.off { background:#fee2e2; color:#b91c1c; } .chip.info { background:#e0f2fe; color:#0369a1; } .chip.mute { background:#e2e8f0; color:#475569; }
+  .card { background:var(--card); border-radius:18px; padding:14px; box-shadow:0 1px 2px rgba(15,23,42,.06), 0 8px 24px rgba(15,23,42,.05); margin-bottom:10px; }
+  .card h3 { font-size:12px; font-weight:800; color:var(--mut); letter-spacing:.06em; text-transform:uppercase; margin-bottom:8px; }
+  .today { background:linear-gradient(135deg,#fffbeb,#fef3c7); border:1px solid #fcd34d; }
+  .today .n { font-size:18px; font-weight:800; letter-spacing:-.02em; }
+  .today .a { color:#78716c; font-size:12.5px; margin-top:2px; display:flex; align-items:center; gap:4px; }
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; white-space:nowrap; background:var(--amber); color:#111827; font-weight:800; font-size:13px; padding:9px 14px; border-radius:12px; }
+  .btn.ghost { background:#e2e8f0; color:#0f172a; } .btn.dark { background:#0f172a; color:#fff; } .btn.red { background:#fee2e2; color:#b91c1c; }
+  .task { display:flex; align-items:center; gap:11px; padding:9px 0; border-top:1px solid var(--line); font-size:14px; font-weight:600; }
+  .task:first-of-type { border-top:0; }
+  .box { width:26px; height:26px; border-radius:9px; border:2px solid #cbd5e1; flex:none; display:flex; align-items:center; justify-content:center; font-size:16px; }
+  .box.done { background:#22c55e; border-color:#22c55e; color:#fff; }
+  .task.done span { color:#94a3b8; text-decoration:line-through; }
+  .task em { margin-left:auto; font-style:normal; font-size:11px; font-weight:800; color:#b91c1c; background:#fee2e2; padding:3px 8px; border-radius:999px; }
+
+  /* barre du bas */
+  .tabbar { flex:none; height:78px; background:#fff; border-top:1px solid var(--line); display:flex; align-items:flex-start; justify-content:space-around; padding:9px 8px 0; position:relative; }
+  .tab { width:62px; display:flex; flex-direction:column; align-items:center; gap:3px; font-size:10.5px; font-weight:700; color:#94a3b8; }
+  .tab svg { font-size:23px; } .tab.on { color:#b45309; }
+  .tab.on::before { content:""; position:absolute; top:0; width:34px; height:3px; border-radius:0 0 4px 4px; background:var(--amber); }
+  .fab { width:60px; height:60px; margin-top:-26px; border-radius:50%; background:linear-gradient(135deg,var(--amber2),var(--amber)); color:#111827; display:flex; align-items:center; justify-content:center; font-size:27px; box-shadow:0 10px 24px rgba(245,158,11,.5), 0 0 0 5px #fff; }
+  .badge { position:absolute; margin:-4px 0 0 22px; background:#ef4444; color:#fff; font-size:10px; font-weight:800; min-width:17px; height:17px; border-radius:9px; display:flex; align-items:center; justify-content:center; padding:0 4px; }
+
+  /* notes sous le telephone */
+  .callouts { position:absolute; left:34px; right:34px; bottom:26px; display:flex; gap:8px; }
+  .callouts div { flex:1; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.12); border-radius:14px; padding:10px 11px; font-size:12px; line-height:1.3; color:#e2e8f0; }
+  .callouts b { display:block; color:var(--amber2); font-size:12.5px; margin-bottom:2px; }
+  .short .phone { height:716px; }
+
+  /* chantier qui monte */
+  .rise { display:flex; gap:14px; align-items:flex-end; }
+  .pct { font-size:34px; font-weight:900; letter-spacing:-.04em; line-height:1; }
+  .bar { height:9px; border-radius:9px; background:#e2e8f0; overflow:hidden; margin-top:8px; }
+  .bar i { display:block; height:100%; border-radius:9px; background:linear-gradient(90deg,var(--amber2),var(--amber)); }
+  .toast { display:flex; align-items:center; gap:10px; background:#0f172a; color:#fff; border-radius:16px; padding:11px 13px; font-size:13px; font-weight:600; margin-bottom:10px; box-shadow:0 12px 28px rgba(15,23,42,.3); }
+  .toast .ic { width:34px; height:34px; border-radius:11px; background:var(--amber); color:#111827; display:flex; align-items:center; justify-content:center; font-size:19px; flex:none; }
+  .days { display:flex; gap:6px; margin-top:4px; }
+  .days div { flex:1; text-align:center; font-size:10.5px; font-weight:700; color:var(--mut); }
+  .days i { display:flex; align-items:center; justify-content:center; height:30px; border-radius:10px; background:#e2e8f0; margin-bottom:4px; font-size:15px; color:#fff; }
+  .days .y i { background:linear-gradient(135deg,var(--amber2),#f97316); } .days .t i { background:#fff; border:2px dashed var(--amber); color:var(--amber); }
+  .trophies { display:grid; grid-template-columns:repeat(4,1fr); gap:7px 8px; }
+  .tro { text-align:center; font-size:10px; font-weight:700; color:#475569; line-height:1.15; }
+  .tro i { width:44px; height:44px; margin:0 auto 4px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:22px; background:linear-gradient(135deg,#fde68a,var(--amber)); color:#78350f; box-shadow:inset 0 -3px 0 rgba(120,53,15,.18); }
+  .tro.lock { color:#94a3b8; } .tro.lock i { background:#e2e8f0; color:#94a3b8; box-shadow:none; }
+
+  /* super-admin */
+  .sa .screen { background:#0b1220; color:#e2e8f0; }
+  .sa .status i { background:#000; } .sa .top small { color:#fbbf24; } .sa .card { background:#131c2e; box-shadow:none; border:1px solid #1f2a40; }
+  .sa .card h3 { color:#94a3b8; } .sa .tabbar { background:#0f172a; border-top-color:#1f2a40; } .sa .tab { color:#64748b; } .sa .tab.on { color:var(--amber2); }
+  .kpis { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:10px; }
+  .kpi { background:#131c2e; border:1px solid #1f2a40; border-radius:14px; padding:10px; } .kpi b { font-size:22px; font-weight:900; display:block; letter-spacing:-.03em; } .kpi span { font-size:10.5px; color:#94a3b8; font-weight:700; }
+  .co { display:flex; align-items:center; gap:10px; } .co .av { width:38px; height:38px; border-radius:12px; background:#1e293b; color:var(--amber2); font-weight:900; display:flex; align-items:center; justify-content:center; flex:none; font-size:14px; }
+  .co b { font-size:14.5px; display:block; } .co small { color:#94a3b8; font-size:11.5px; white-space:nowrap; } .co > div:nth-child(2) { min-width:0; overflow:hidden; }
+  .co .chip { margin-left:auto; }
+  .acts { display:flex; gap:6px; margin-top:10px; } .acts .btn { flex:1 1 auto; font-size:11.5px; padding:8px 7px; border-radius:10px; gap:4px; }
+  .sa .btn.ghost { background:#1e293b; color:#e2e8f0; }
+  .seg { display:flex; background:#131c2e; border:1px solid #1f2a40; border-radius:12px; padding:3px; margin-bottom:10px; font-size:12px; font-weight:800; }
+  .seg span { flex:1; text-align:center; padding:7px 0; border-radius:9px; color:#94a3b8; } .seg .on { background:var(--amber); color:#111827; }
+
+  /* ecran verrouille */
+  .lockscr .screen { background:linear-gradient(170deg,#1e293b 0%,#0f172a 45%,#451a03 100%); color:#fff; }
+  .lockscr .status i { background:#000; }
+  .clock { text-align:center; margin:22px 0 20px; } .clock small { font-size:15px; font-weight:600; opacity:.85; } .clock b { display:block; font-size:78px; font-weight:800; letter-spacing:-.04em; line-height:1; }
+  .notif { background:rgba(255,255,255,.16); border:1px solid rgba(255,255,255,.18); border-radius:20px; padding:12px 13px; margin-bottom:9px; display:flex; gap:11px; }
+  .notif .app { width:38px; height:38px; border-radius:11px; background:linear-gradient(135deg,var(--amber2),var(--amber)); color:#111827; font-weight:900; font-size:15px; display:flex; align-items:center; justify-content:center; flex:none; letter-spacing:-.05em; }
+  .notif .h { display:flex; justify-content:space-between; font-size:13.5px; font-weight:800; } .notif .h span { font-weight:600; opacity:.65; font-size:11.5px; }
+  .notif p { font-size:13px; line-height:1.32; opacity:.93; margin-top:2px; }
+  .when { font-size:11px; font-weight:800; letter-spacing:.1em; text-transform:uppercase; opacity:.6; margin:12px 4px 6px; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="home" viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></symbol>
+    <symbol id="build" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01"/></symbol>
+    <symbol id="cal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+    <symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+    <symbol id="cam" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></symbol>
+    <symbol id="flame" viewBox="0 0 24 24"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></symbol>
+    <symbol id="trophy" viewBox="0 0 24 24"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22M18 2H6v7a6 6 0 0 0 12 0V2Z"/></symbol>
+    <symbol id="bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+    <symbol id="users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+    <symbol id="mega" viewBox="0 0 24 24"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></symbol>
+    <symbol id="chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></symbol>
+    <symbol id="doc" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></symbol>
+    <symbol id="pin" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" stroke-width="3"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+    <symbol id="eye" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="star" viewBox="0 0 24 24"><path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></symbol>
+    <symbol id="truck" viewBox="0 0 24 24"><path d="M1 3h15v13H1zM16 8h4l3 3v5h-7z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></symbol>
+    <symbol id="todo" viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></symbol>
+  </defs>
+</svg>
+
+<!-- 1. Navigation -->
+<section class="board" id="m1">
+  <div class="kicker">Maquette 1 · Navigation</div>
+  <h1>Quatre gros boutons en bas, et l'appareil photo au milieu</h1>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>7:42</span><i></i><span>5G</span></div>
+    <div class="body">
+      <div class="top"><div><small>Dupont Plâtrerie</small><b>Bonjour Karim</b></div><span class="chip fire"><svg class="i"><use href="#flame"/></svg>5 jours d'affilée</span></div>
+      <div class="card today">
+        <h3 style="color:#b45309">Aujourd'hui, tu es sur</h3>
+        <div class="n">Rénovation Villa Martin</div>
+        <div class="a"><svg class="i"><use href="#pin"/></svg>12 rue des Oliviers, Nîmes · avec Claire</div>
+        <div style="display:flex;gap:8px;margin-top:12px"><span class="btn"><svg class="i"><use href="#pin"/></svg>Itinéraire</span><span class="btn ghost"><svg class="i"><use href="#doc"/></svg>Journal du chantier</span></div>
+      </div>
+      <div class="card">
+        <h3>Tes tâches du jour · 1 sur 4</h3>
+        <div class="task done"><div class="box done"><svg class="i"><use href="#check"/></svg></div><span>Poser l'isolant chambre 2</span></div>
+        <div class="task"><div class="box"></div><span>Poncer les joints du couloir</span></div>
+        <div class="task"><div class="box"></div><span>Bandes du salon</span></div>
+        <div class="task"><div class="box"></div><span>Commander les plaques hydro</span><em>Urgent</em></div>
+      </div>
+      <div class="card" style="display:flex;align-items:center;gap:11px">
+        <div style="width:40px;height:40px;border-radius:12px;background:#e0f2fe;color:#0369a1;display:flex;align-items:center;justify-content:center;font-size:21px"><svg class="i"><use href="#truck"/></svg></div>
+        <div style="font-size:13.5px;font-weight:600;line-height:1.3">Livraison attendue ce matin<br><span style="color:var(--mut);font-weight:500;font-size:12px">Montants M48 · Placo</span></div>
+      </div>
+      <div class="card" style="display:flex;align-items:center;gap:11px">
+        <div style="width:40px;height:40px;border-radius:12px;background:#fef3c7;color:#b45309;display:flex;align-items:center;justify-content:center;font-size:21px"><svg class="i"><use href="#cal"/></svg></div>
+        <div style="font-size:13.5px;font-weight:600;line-height:1.3">Demain : Bureaux Agence Sud<br><span style="color:var(--mut);font-weight:500;font-size:12px">4 avenue Carnot, Alès</span></div>
+      </div>
+    </div>
+    <div class="tabbar">
+      <div class="tab on"><svg class="i"><use href="#home"/></svg>Accueil</div>
+      <div class="tab"><svg class="i"><use href="#build"/></svg>Chantiers</div>
+      <div class="fab"><svg class="i"><use href="#cam"/></svg></div>
+      <div class="tab"><svg class="i"><use href="#cal"/></svg>Planning</div>
+      <div class="tab"><span class="badge">3</span><svg class="i"><use href="#grid"/></svg>Plus</div>
+    </div>
+  </div></div>
+  <div class="callouts">
+    <div><b>Au pouce</b>Tout se fait d'une main, même avec des gants.</div>
+    <div><b>Photo en 1 geste</b>Le bouton rond ouvre l'appareil photo du journal.</div>
+    <div><b>« Plus »</b>Tâches, matériel, outillage, messages, équipe.</div>
+  </div>
+</section>
+
+<!-- 2. Recompenses -->
+<section class="board" id="m2">
+  <div class="kicker">Maquette 2 · Récompenses</div>
+  <h1>Le chantier qui monte,<br>sans aucun classement</h1>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>17:05</span><i></i><span>5G</span></div>
+    <div class="body">
+      <div class="top"><div><small>Chantier</small><b>Rénovation Villa Martin</b></div></div>
+      <div class="toast"><div class="ic"><svg class="i"><use href="#star"/></svg></div><div>Bravo l'équipe ! <b>Étage 4 terminé</b><br><span style="opacity:.7;font-weight:500;font-size:12px">Plus que 2 étages avant la fin du chantier</span></div></div>
+      <div class="card">
+        <div class="rise">
+          <svg width="138" height="176" viewBox="0 0 138 176">
+            <rect x="0" y="168" width="138" height="8" rx="4" fill="#cbd5e1"/>
+            <!-- etages a faire -->
+            <g fill="none" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="5 5"><rect x="24" y="14" width="84" height="24" rx="3"/><rect x="24" y="40" width="84" height="24" rx="3"/></g>
+            <!-- etages faits -->
+            <g>
+              <rect x="24" y="66" width="84" height="24" rx="3" fill="#fbbf24"/><rect x="24" y="92" width="84" height="24" rx="3" fill="#f59e0b"/>
+              <rect x="24" y="118" width="84" height="24" rx="3" fill="#f59e0b"/><rect x="24" y="144" width="84" height="24" rx="3" fill="#d97706"/>
+            </g>
+            <g fill="#fff" opacity=".9"><rect x="34" y="72" width="12" height="12" rx="2"/><rect x="54" y="72" width="12" height="12" rx="2"/><rect x="74" y="72" width="12" height="12" rx="2"/><rect x="34" y="98" width="12" height="12" rx="2"/><rect x="54" y="98" width="12" height="12" rx="2"/><rect x="74" y="98" width="12" height="12" rx="2"/><rect x="34" y="124" width="12" height="12" rx="2"/><rect x="54" y="124" width="12" height="12" rx="2"/><rect x="74" y="124" width="12" height="12" rx="2"/><rect x="34" y="150" width="12" height="12" rx="2"/><rect x="74" y="150" width="12" height="12" rx="2"/></g>
+            <rect x="54" y="150" width="12" height="18" rx="2" fill="#78350f"/>
+            <!-- grue -->
+            <g stroke="#475569" stroke-width="3" stroke-linecap="round"><path d="M122 168V6M122 10H64M122 10l-14 -6M80 10v22"/></g>
+            <rect x="72" y="32" width="16" height="9" rx="2" fill="#fbbf24" stroke="#b45309" stroke-width="1.5"/>
+          </svg>
+          <div style="flex:1;padding-bottom:6px">
+            <div style="font-size:11px;font-weight:800;color:var(--mut);letter-spacing:.06em;text-transform:uppercase">Avancement</div>
+            <div class="pct">68&nbsp;%</div>
+            <div class="bar"><i style="width:68%"></i></div>
+            <div style="font-size:12.5px;color:var(--mut);margin-top:8px;line-height:1.35"><b style="color:var(--fg)">Étage 4 sur 6</b><br>17 tâches faites sur 25<br>Chaque tâche cochée pose une brique.</div>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <h3 style="display:flex;justify-content:space-between"><span>Journal rempli</span><span style="color:#c2410c">5 jours d'affilée</span></h3>
+        <div class="days">
+          <div class="y"><i><svg class="i"><use href="#flame"/></svg></i>Lun</div><div class="y"><i><svg class="i"><use href="#flame"/></svg></i>Mar</div><div class="y"><i><svg class="i"><use href="#flame"/></svg></i>Mer</div><div class="y"><i><svg class="i"><use href="#flame"/></svg></i>Jeu</div><div class="y"><i><svg class="i"><use href="#flame"/></svg></i>Ven</div><div class="t"><i><svg class="i"><use href="#cam"/></svg></i>Sam</div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Trophées de l'équipe · 5 sur 12</h3>
+        <div class="trophies">
+          <div class="tro"><i><svg class="i"><use href="#cam"/></svg></i>1re photo</div>
+          <div class="tro"><i><svg class="i"><use href="#cal"/></svg></i>Semaine pleine</div>
+          <div class="tro"><i><svg class="i"><use href="#todo"/></svg></i>Zéro retard</div>
+          <div class="tro"><i><svg class="i"><use href="#trophy"/></svg></i>Chantier livré</div>
+          <div class="tro lock"><i><svg class="i"><use href="#lock"/></svg></i>50 photos</div>
+          <div class="tro lock"><i><svg class="i"><use href="#lock"/></svg></i>1 mois</div>
+          <div class="tro lock"><i><svg class="i"><use href="#lock"/></svg></i>10 chantiers</div>
+          <div class="tro lock"><i><svg class="i"><use href="#lock"/></svg></i>Outils à jour</div>
+        </div>
+      </div>
+    </div>
+    <div class="tabbar">
+      <div class="tab"><svg class="i"><use href="#home"/></svg>Accueil</div>
+      <div class="tab on"><svg class="i"><use href="#build"/></svg>Chantiers</div>
+      <div class="fab"><svg class="i"><use href="#cam"/></svg></div>
+      <div class="tab"><svg class="i"><use href="#cal"/></svg>Planning</div>
+      <div class="tab"><svg class="i"><use href="#grid"/></svg>Plus</div>
+    </div>
+  </div></div>
+  <div class="callouts">
+    <div><b>Collectif</b>Les trophées sont gagnés par l'équipe, jamais contre un collègue.</div>
+    <div><b>Utile</b>On récompense ce qui sert le chantier : photos, tâches, planning.</div>
+    <div><b>Visible</b>Le bâtiment grandit : on voit le travail accompli.</div>
+  </div>
+</section>
+
+<!-- 3. Super-admin -->
+<section class="board sa" id="m3">
+  <div class="kicker">Maquette 3 · Ton espace BabTech</div>
+  <h1>Un menu rien que pour toi, avec les vrais pouvoirs</h1>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>9:15</span><i></i><span>5G</span></div>
+    <div class="body">
+      <div class="top"><div><small>BabTech · Super-admin</small><b>Entreprises</b></div><span class="chip wait">3 à valider</span></div>
+      <div class="kpis">
+        <div class="kpi"><b>12</b><span>entreprises</span></div>
+        <div class="kpi"><b>48</b><span>utilisateurs</span></div>
+        <div class="kpi"><b style="color:#4ade80">9</b><span>actives (7 j)</span></div>
+      </div>
+      <div class="seg"><span class="on">Toutes</span><span>À valider</span><span>En essai</span><span>Suspendues</span></div>
+      <div class="card">
+        <div class="co"><div class="av">MP</div><div><b>Martinez Peinture</b><small>Peintre · 4 pers. · depuis hier</small></div><span class="chip wait">À valider</span></div>
+        <div class="acts"><span class="btn"><svg class="i"><use href="#check"/></svg>Valider</span><span class="btn ghost">Refuser</span><span class="btn ghost"><svg class="i"><use href="#eye"/></svg>Voir</span></div>
+      </div>
+      <div class="card">
+        <div class="co"><div class="av">DP</div><div><b>Dupont Plâtrerie</b><small>Plaquiste · 6 pers. · 5 chantiers</small></div><span class="chip ok">Active</span></div>
+        <div class="acts"><span class="btn ghost">Voir comme eux</span><span class="btn ghost">Message</span><span class="btn red">Suspendre</span></div>
+      </div>
+      <div class="card">
+        <div class="co"><div class="av">ER</div><div><b>Élec Roussel</b><small>Électricien · 2 pers. · jour 9</small></div><span class="chip info">Essai</span></div>
+        <div class="acts"><span class="btn ghost">Voir comme eux</span><span class="btn ghost">Prolonger</span><span class="btn ghost">Message</span></div>
+      </div>
+      <div class="card">
+        <div class="co"><div class="av">SB</div><div><b>Bonnet Maçonnerie</b><small>Maçon · inactive 21 jours</small></div><span class="chip off">À relancer</span></div>
+      </div>
+    </div>
+    <div class="tabbar">
+      <div class="tab"><svg class="i"><use href="#chart"/></svg>Pilotage</div>
+      <div class="tab on"><svg class="i"><use href="#build"/></svg>Entreprises</div>
+      <div class="tab"><svg class="i"><use href="#users"/></svg>Utilisateurs</div>
+      <div class="tab"><svg class="i"><use href="#mega"/></svg>Annonces</div>
+      <div class="tab"><svg class="i"><use href="#doc"/></svg>Journal</div>
+    </div>
+  </div></div>
+  <div class="callouts">
+    <div><b>Ton menu à toi</b>Plus de Chantiers ni Matériel dans ton menu.</div>
+    <div><b>Agir</b>Valider, suspendre, prolonger un essai, écrire à un client.</div>
+    <div><b>Tracer</b>Le Journal garde qui a fait quoi, et quand.</div>
+  </div>
+</section>
+
+<!-- 4. Rappels -->
+<section class="board lockscr" id="m4">
+  <div class="kicker">Maquette 4 · Rappels</div>
+  <h1>L'appli vient chercher l'équipe, au bon moment</h1>
+  <div class="phone"><div class="screen">
+    <div class="status"><span></span><i></i><span>5G</span></div>
+    <div class="body">
+      <div class="clock"><small>mercredi 10 mars</small><b>7:00</b></div>
+      <div class="when">Le matin · au compagnon</div>
+      <div class="notif"><div class="app">GC</div><div style="flex:1"><div class="h">Ta journée <span>maintenant</span></div><p>Aujourd'hui : Rénovation Villa Martin, 12 rue des Oliviers à Nîmes. 3 tâches t'attendent.</p></div></div>
+      <div class="when">Le soir · au chef de chantier</div>
+      <div class="notif"><div class="app">GC</div><div style="flex:1"><div class="h">Le journal du jour <span>17:30</span></div><p>Claire, une photo et deux lignes pour Villa Martin, et la série continue : 5 jours d'affilée.</p></div></div>
+      <div class="when">Le vendredi · au patron</div>
+      <div class="notif"><div class="app">GC</div><div style="flex:1"><div class="h">Ta semaine en bref <span>ven. 16:00</span></div><p>12 tâches faites, 2 en retard. 1 livraison lundi. Le planning de la semaine prochaine n'est pas rempli.</p></div></div>
+      <div class="when">Quand il le faut</div>
+      <div class="notif"><div class="app">GC</div><div style="flex:1"><div class="h">Matériel en retard <span>hier</span></div><p>Plaques hydro BA13 pour Villa Martin : à commander depuis 2 jours.</p></div></div>
+    </div>
+  </div></div>
+  <div class="callouts">
+    <div><b>Réglable</b>Chacun choisit ses rappels et ses horaires.</div>
+    <div><b>Jamais de spam</b>3 messages au plus par jour, rien le dimanche.</div>
+    <div><b>Un appui</b>Le rappel ouvre directement le bon écran.</div>
+  </div>
+</section>
+
+</body>
+</html>
