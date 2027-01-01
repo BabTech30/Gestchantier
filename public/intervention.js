@@ -60,14 +60,16 @@ function card(p) {
 function prune() {
   for (const [id, d] of draft) {
     if (live(id)) continue;
-    const n = d.photos.length, lost = n ? (n > 1 ? ` ${n} photos ne sont pas parties.` : " Une photo n'est pas partie.") : d.text || d.word || d.ask || d.no ? " Votre réponse n'est pas partie." : '';
+    // sans réponse du réseau, on ne sait pas si c'est arrivé : on ne l'affirme pas
+    const n = d.photos.length, unsure = d.photos.some(x => x.tried && !d.no) || (d.ask && d.again) || d.sure, lost = unsure ? ` ${n ? 'Vos dernières photos sont' : 'Votre réponse est'} peut-être déjà ${n ? 'arrivées' : 'arrivée'} : en cas de doute, appelez l'entreprise.`
+      : n ? (n > 1 ? ` ${n} photos ne sont pas parties.` : " Une photo n'est pas partie.") : d.ask || d.no ? " Votre réponse n'est pas partie." : '';
     d.photos.forEach(forget); draft.delete(id);
     if (lost) top += `${top ? ' ' : ''}${d.site} : ${data.passages.some(p => p.id === id) ? "l'entreprise a déjà vérifié." : "cette intervention n'est plus prévue."}${lost}`;
   }
 }
 function paint() {
   if (!data) return;
-  if (!busy) prune();
+  if (!busy) { const before = top; prune(); if (top !== before) aim = 'top'; }      // un message en haut de page : on l'y amène
   const keep = aim || document.activeElement?.dataset?.key, at = document.activeElement?.selectionStart, y = scrollY, list = data.passages.filter(p => p.state !== 'verifie'), old = data.passages.filter(p => p.state === 'verifie'), phone = E.dial(data.phone);
   page.innerHTML = `<header class="iv-top"><div><p class="iv-small">${esc(data.company)}</p><h1 class="iv-h1">Bonjour ${esc(data.name)}</h1></div>${phone ? `<a class="et-btn go" href="tel:${esc(phone)}">Appeler</a>` : ''}</header>
     ${top ? `<p class="iv-note" role="alert" tabindex="-1" data-key="top">${esc(top)}</p>` : ''}
@@ -77,7 +79,7 @@ function paint() {
   // l'écouteur est sur le champ lui-même : si la page se redessine pendant que la galerie est ouverte, les photos arrivent quand même
   page.querySelectorAll('input[type="file"]').forEach(f => { f.onclick = () => { picking = f; }; f.onchange = () => picked(f.dataset.id, [...f.files]); });
   scrollTo(0, y);
-  const el = keep && page.querySelector(`[data-key="${CSS.escape(top && aim ? 'top' : keep)}"]`);
+  const el = keep && page.querySelector(`[data-key="${CSS.escape(keep)}"]`);
   if (el && !el.disabled) { el.focus({ preventScroll: true }); if (at != null && el.matches('textarea')) el.setSelectionRange(at, at); if (aim) el.scrollIntoView({ block: 'nearest' }); aim = ''; } else aim = busy ? keep || '' : '';
 }
 
@@ -94,13 +96,13 @@ async function read(first = false) {
   if (!document.activeElement?.matches?.('#page textarea')) paint();      // il écrit : on ne lui retire pas le clavier, le prochain geste redessine
 }
 // Une réponse « non » : on dit pourquoi tout de suite, et on relit
-async function refused(r, d) { if (r.why === 'lien') return dead(); d.note = WHY[r.why] || "Ça n'a pas marché."; d.ask = false; d.no = r.why === 'passage'; paint(); await read(); d.no = false; }
+async function refused(r, d, sure = false) { if (r.why === 'lien') return dead(); d.sure = sure; d.note = WHY[r.why] || "Ça n'a pas marché."; d.ask = false; d.no = r.why === 'passage'; paint(); await read(); d.no = d.sure = false; }
 
 async function report(id, action) {
-  const d = mine(id); d.note = ''; busy = id; reads++; paint();
+  const d = mine(id), unsure = d.again; d.note = ''; busy = id; reads++; paint();
   const r = await call({ action, lien: token(), passage: id, mot: action === 'fini' ? d.word : null }); busy = false;
   if (!r) { d.note = `${SILENCE} Réessayez.`; d.again = action === 'fini'; aim = action === 'fini' ? `yes:${id}` : `undo:${id}`; return paint(); }
-  if (!r.ok) return refused(r, d);
+  if (!r.ok) return refused(r, d, unsure);
   const p = live(id); if (p) { p.state = action === 'fini' ? 'fini' : 'prevu'; p.mine = action === 'fini'; }
   d.ask = d.again = false; if (action === 'fini') d.word = ''; say.textContent = action === 'fini' ? `C'est envoyé. ${data.company} va vérifier.` : "C'est annulé."; aim = `${action === 'fini' ? 'done' : 'ask'}:${id}`; paint(); await read();
 }
@@ -133,7 +135,7 @@ page.addEventListener('click', e => {
   const b = e.target.closest('[data-do]'); if (!b || b.disabled) return; const id = b.dataset.id, what = b.dataset.do;
   if (what === 'retry') { page.innerHTML = '<div class="spinner mx-auto my-16"></div>'; return read(true); }
   if (busy || !data) return; top = ''; if (!live(id)) return paint(); const d = mine(id);
-  if (what === 'drop') { const i = d.photos.findIndex(x => x.id === b.dataset.photo), x = d.photos[i]; if (x) { d.photos.splice(i, 1); forget(x); } d.note = x?.tried ? "Cette photo était peut-être déjà partie. Si c'est une erreur, prévenez l'entreprise." : ''; d.again = d.photos.some(y => y.tried); aim = d.photos.length ? `send:${id}` : `file:${id}`; return paint(); }
+  if (what === 'drop') { const i = d.photos.findIndex(x => x.id === b.dataset.photo), x = d.photos[i]; if (x) { d.photos.splice(i, 1); forget(x); if (!d.photos.length) d.text = ''; } d.note = x?.tried ? "Cette photo était peut-être déjà partie. Si c'est une erreur, prévenez l'entreprise." : ''; d.again = d.photos.some(y => y.tried); aim = d.photos.length ? `send:${id}` : `file:${id}`; return paint(); }
   if (what === 'send') return send(id);
   if (what === 'ask') { d.note = d.photos.length ? "Envoyez d'abord vos photos." : ''; d.ask = !d.photos.length; aim = d.ask ? `sure:${id}` : `send:${id}`; return paint(); }
   if (what === 'no') { const unsure = d.again; d.ask = d.again = false; d.note = ''; aim = `ask:${id}`; paint(); return unsure ? read() : undefined; }      // c'est peut-être arrivé : on va voir

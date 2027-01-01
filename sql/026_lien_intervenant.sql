@@ -183,8 +183,8 @@ begin
   -- d'abord : déjà au journal ? Après cette ligne, un refus veut dire que le fichier ne sert à rien : la fonction serveur l'efface.
   select * into n from public.project_notes where photo_path = p_path;
   if n.id is not null then
-    -- renvoyée après une coupure, avec un mot ajouté ou changé : on garde le dernier, tant que ce n'est pas vérifié
-    if v_text <> '' and v_text <> n.content and v.id is not null and n.project_id = v.project_id and n.author_id is null and n.author_label = v_label then
+    -- renvoyée après une coupure, avec un mot ajouté ou changé : on garde le dernier tant que ce n'est pas vérifié ; après, seulement s'il n'y en avait pas
+    if v_text <> '' and v_text <> n.content and ((v.id is not null and n.project_id = v.project_id) or (n.content = '' and e.note_id = n.id and e.contractor_id = k.contractor_id)) and n.author_id is null and n.author_label = v_label then
       update public.project_notes set content = v_text where id = n.id; end if;
     return '{"ok": true}';
   end if;
@@ -211,11 +211,11 @@ begin
   if v.id is null then return '{"ok": false, "why": "passage"}'; end if;
   if p_action = 'fini' then
     if v.state = 'fini' then                                                                -- double appui, ou l'équipe a déjà tout coché
-      if v_text is null then return '{"ok": true}'; end if;
       select * into e from private.contractor_events where passage_id = v.id and kind = 'fini' and at = v.reported_at order by id desc limit 1;
+      if v_text is null and e.id is not null then return '{"ok": true}'; end if;
       update public.project_notes set content = left('J''ai fini. ' || v_text, 520) where id = e.note_id;
       if found then return '{"ok": true}'; end if;                                          -- un mot ajouté ou changé après une coupure : on garde le dernier
-    end if;                                                                                 -- sinon son mot entre au journal, et c'est lui qui annonce
+    end if;                                                                                 -- sinon sa réponse entre au journal, et c'est lui qui annonce
     if (select count(*) from private.contractor_events where contractor_id = k.contractor_id and kind <> 'photo' and at > now() - interval '24 hours') >= 30 then return '{"ok": false, "why": "limite"}'; end if;
     insert into public.project_notes (company_id, project_id, content, author_id, author_label)
       select v.company_id, v.project_id, left('J''ai fini.' || coalesce(' ' || v_text, ''), 520), null, c.name || ' · intervenant'
@@ -244,13 +244,16 @@ returns trigger language plpgsql security definer set search_path = public as $$
 declare v_line uuid; v_said boolean;
 begin
   if not exists (select 1 from public.todos where passage_id = new.passage_id and not done) then
+    -- le travail avait repris : cette fois c'est l'équipe qui le dit fini, un vieux « J'ai fini » ne doit plus ressortir
+    insert into private.contractor_events (company_id, contractor_id, passage_id, kind) select v.company_id, v.contractor_id, v.id, 'annuler' from public.passages v
+      where v.id = new.passage_id and v.contractor_id is not null and v.state = 'prevu' and (select e.kind from private.contractor_events e where e.passage_id = v.id and e.kind <> 'photo' order by e.id desc limit 1) = 'fini';
     update public.passages set state = case when public.is_company_manager(company_id) then 'verifie' else 'fini' end,
       reported_at = case when state = 'fini' then reported_at else now() end, reported_by = case when state = 'fini' then reported_by else auth.uid() end, undo = null
      where id = new.passage_id and contractor_id is not null and (state = 'prevu' or (state = 'fini' and public.is_company_manager(company_id)));
   elsif not new.done then
     v_said := exists (select 1 from public.passages v join private.contractor_events e on e.passage_id = v.id and e.kind = 'fini' and e.at = v.reported_at where v.id = new.passage_id);
     update public.passages set state = case when v_said then 'fini' else 'prevu' end, reported_at = case when v_said then reported_at end, reported_by = null, undo = null, rev = nextval('public.passages_rev')
-     where id = new.passage_id and contractor_id is not null and state <> case when v_said then 'fini' else 'prevu' end returning line_id into v_line;
+     where id = new.passage_id and contractor_id is not null and state <> 'prevu' returning line_id into v_line;
     update public.project_contractors set status = 'en_cours' where id = v_line and status = 'termine';
   end if;
   return null;

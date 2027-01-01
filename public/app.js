@@ -3586,9 +3586,10 @@ function openProjectModal(p) {
       if (unread) { notify(unread.message, 'error'); return; }
       const { error } = await supa.from('projects').delete().eq('id', p.id);
       if (error) { notify(error.message, 'error'); return; }
-      const files = pics.map(n => n.photo_path).filter(Boolean);          // ses photos partent avec lui, par lots
-      for (let i = 0; i < files.length; i += 100) await supa.storage.from(PHOTO_BUCKET).remove(files.slice(i, i + 100)).catch(() => {});
-      notify('Chantier supprimé', 'success');
+      const files = pics.map(n => n.photo_path).filter(Boolean), wipe = async () => {          // ses photos partent avec lui, par lots
+        while (files.length) { const { error: kept } = await supa.storage.from(PHOTO_BUCKET).remove(files.slice(0, 100)).catch(e => ({ error: e })); if (kept) return notify('Chantier supprimé, mais ses photos ne sont pas encore effacées.', 'error', { label: 'Réessayer', run: wipe }); files.splice(0, 100); }
+        notify('Chantier supprimé', 'success'); };
+      await wipe();
       close();
       state.projects = [];
       renderPage(true);

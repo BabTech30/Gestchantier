@@ -241,3 +241,8 @@ test('« date à fixer » ne se colle pas à un passage daté', () => {
   let r = E.place({ passages: [X('a', Elec, 'Martin', D(0))], who: Elec, rows }); assert.equal(r.items.length, 1); assert.notEqual(r.items[0].id, 'a');
   r = E.place({ passages: [X('a', Elec, 'Martin', [])], who: Elec, rows }); assert.equal(r.items.length, 0, 'déjà noté sans date');
 });
+
+test('numéros à composer', () => {
+  assert.equal(E.dial('+33 (0)6 22 33 44 55'), '+33622334455'); assert.equal(E.dial('0033 (0)6 22 33 44 55'), '0033622334455');
+  assert.equal(E.dial('(0)4 67 11 22 33'), '0467112233'); assert.equal(E.dial('06.12.34.56.78'), '0612345678'); assert.equal(E.dial(null), '');
+});

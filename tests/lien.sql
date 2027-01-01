@@ -182,6 +182,24 @@ select pg_temp.ok(exists (select 1 from public.project_notes where content = 'J'
 reset role; update public.todos set done = true where id = pg_temp.t(20); update public.passages set state = 'fini' where id = pg_temp.p(2); set local role service_role; select pg_temp.lui();
 select pg_temp.ok((public.ext_report(:'k1', pg_temp.p(2), 'annuler') ->> 'ok')::boolean and pg_temp.etat(pg_temp.p(2)) = 'fini' and not (select x -> 'mine' = 'true' from jsonb_array_elements(public.ext_open(:'k1') -> 'passages') x where x ->> 'id' = pg_temp.p(2)::text), 'il se reprend, mais l''équipe a tout coché : toujours à vérifier');
 
+-- la fiche ouverte du patron doit savoir qu'on a décoché, et la ligne n'est plus « terminée »
+reset role; select pg_temp.lui(); update public.todos set done = true where id = pg_temp.t(20); update public.passages set state = 'prevu', reported_at = null, reported_by = null where id = pg_temp.p(2); delete from private.contractor_events where passage_id = pg_temp.p(2) and kind <> 'photo';
+update public.project_contractors set status = 'termine' where id = (select line_id from public.passages where id = pg_temp.p(2));
+set local role service_role; select public.ext_report(:'k1', pg_temp.p(2), 'fini') as x \gset
+select pg_temp.rev(pg_temp.p(2)) as vu \gset
+reset role; set local role authenticated; select pg_temp.moi(1); select public.set_todo_done(pg_temp.t(20), false) \gset y_
+select pg_temp.ok(pg_temp.rev(pg_temp.p(2)) <> :vu and pg_temp.etat(pg_temp.p(2)) = 'fini', 'décoché : la fiche ouverte du patron n''est plus à jour');
+reset role; select pg_temp.ok((select status from public.project_contractors where id = (select line_id from public.passages where id = pg_temp.p(2))) = 'en_cours', 'et sa ligne n''est plus terminée');
+-- refusé, puis fini par l'équipe : son vieux « J'ai fini » ne ressort pas en annulant autre chose
+set local role authenticated; select pg_temp.moi(1); select pg_temp.w(pg_temp.maj(2, '0', '{"state": "prevu"}')) as x \gset
+select pg_temp.moi(3); select public.set_todo_done(pg_temp.t(20), true) \gset y_
+select pg_temp.moi(1); select pg_temp.w(pg_temp.maj(2, '0', jsonb_build_object('add', jsonb_build_array(jsonb_build_object('id', pg_temp.t(21), 'title', 'En plus'))))) as x \gset
+select pg_temp.w(pg_temp.maj(2, '0', jsonb_build_object('state', 'fini', 'drop', jsonb_build_array(jsonb_build_object('id', pg_temp.t(21), 'at', now() + interval '1 hour'))))) as x \gset
+reset role; select pg_temp.ok(pg_temp.etat(pg_temp.p(2)) = 'fini' and (select reported_at is null from public.passages where id = pg_temp.p(2)), 'un vieux « J''ai fini » refusé ne ressort pas');
+-- déjà noté fini par l'équipe : sa réponse est retenue même sans mot, une seule fois
+set local role service_role; select pg_temp.lui(); select public.ext_report(:'k1', pg_temp.p(2), 'fini') as x, public.ext_report(:'k1', pg_temp.p(2), 'fini') as y \gset
+reset role; select pg_temp.ok((select count(*) from private.contractor_events e join public.passages v on v.id = e.passage_id and v.reported_at = e.at where v.id = pg_temp.p(2) and e.kind = 'fini') >= 1, 'sa réponse sans mot est retenue');
+
 -- signer à la place d'un intervenant
 reset role; set local role authenticated; select pg_temp.moi(3);
 insert into public.project_notes (company_id, project_id, content, author_label) values ('10000000-0000-0000-0000-000000000001', pg_temp.ch(1), 'FAUX', 'Martin Élec · intervenant');

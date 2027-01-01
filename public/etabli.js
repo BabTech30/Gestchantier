@@ -420,7 +420,7 @@ export function setAside(data, when, role) {
 
 // ---------- Partagé avec la page de l'intervenant ----------
 // Un numéro à composer : « +33 (0)6 12... » s'appelle sans ce zéro
-export const dial = phone => String(phone || '').replace(/\(\s*0\s*\)/g, '').replace(/[^0-9+]/g, '');
+export const dial = phone => String(phone || '').replace(/^(\s*(?:\+|00)[\d\s.]*)\(\s*0\s*\)/, '$1').replace(/[^0-9+]/g, '');
 // Une photo réduite et redessinée (1600 px, JPEG) : légère, et sans le lieu que le téléphone y cache
 export async function shrinkPhoto(file, max = 1600) {
   let pic, url = '';
