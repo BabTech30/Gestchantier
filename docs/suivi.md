@@ -6,8 +6,8 @@ Mis à jour à chaque lot de travail. C'est la mémoire commune : ce qui n'est p
 
 - **En ligne** : tout, **Comptabilité** comprise, sur **https://gestchantier.babtech.fr**, chez Hostinger depuis le 1er janvier 2027 (base : migrations 001 à 028 ; fonctions `rappels` et `intervention` ; cache `gc-v10`).
 - **Ancien site** : https://gestchantier-app.netlify.app reste ouvert en secours, sans la Comptabilité (`gc-v9`), sur la même base. Netlify n'accepte plus d'envoi : crédits gratuits épuisés. À fermer ou à rediriger quand tout le monde a changé d'adresse.
-- **Prêt, pas en ligne** : rien.
-- **Ensuite, dans cet ordre** : le portfolio (troisième destination d'une photo) ; plusieurs cartes de village selon la taille de l'entreprise ; village personnalisé aux couleurs de l'entreprise comme grande récompense ; consolidation de la 3D.
+- **Prêt, pas en ligne** : la **languette** (menu du bas et panneau du village repliés ensemble, bouton photo toujours là) et la **Comptabilité en haut à gauche du village**. Site seul : ni base ni fonction serveur. À la mise en ligne, cache `gc-v11`.
+- **Ensuite, ordre proposé au propriétaire le 1er janvier 2027** (chaque étape se décrit et s'accorde avant de construire) : des bâtiments à l'image de leur fonction, qui réagissent aux données ; le village aux couleurs et au logo de l'entreprise, débloqué par paliers de trophées (3, 6, 9, 12) ; le portfolio avec un bâtiment « Site internet » (publier les photos choisies, conseiller, puis gérer les sites faits par BabTech) ; l'IA du client, qui se connecte en s'identifiant plutôt qu'avec une clé, en lecture d'abord. Plus tard : plusieurs cartes de village, consolidation de la 3D.
 
 ## Décidé
 
@@ -21,6 +21,8 @@ Mis à jour à chaque lot de travail. C'est la mémoire commune : ce qui n'est p
 | Découpage de `app.js` | Un écran à la fois, quand on le modifie ; pas de grande réécriture |
 | Alerte d'inscription | À la création de l'entreprise (pas du simple compte) ; nom et métier seulement, jamais d'e-mail dans la notification ; 20 par heure au plus |
 | Message « lu » | Par « J'ai lu » ou en ouvrant la page Messages ; ouvrir la cloche ne vaut pas lecture. Un message reste 14 jours au panneau, épinglé tant qu'un plus récent ne le remplace pas |
+| Menu du bas | Repliable en une languette, sur toutes les pages et pour tous les rôles ; un seul réglage, gardé sur l'appareil ; à l'accueil, la poignée du panneau replie les deux ; toucher un bâtiment rouvre tout, le retour replie |
+| Place de la Comptabilité | En haut à gauche du village du patron ; les Trophées descendent près des chantiers livrés. Les autres rôles gardent les Trophées en haut |
 | Ordre des cartes | Inchangé ; seule une annonce de GestChantier passe devant |
 | Comptabilité | Le patron seul (ni chef, ni compagnon, ni intervenant ; le super-admin n'y a pas accès par l'appli) ; photo datée, six types, description écrite ou dictée, montant TTC facultatif ; PDF fabriqué dans l'appli |
 
@@ -33,7 +35,7 @@ Mis à jour à chaque lot de travail. C'est la mémoire commune : ce qui n'est p
 
 ## Comptabilité : ce qui est construit, ce qui reste ouvert
 
-- **Construit** : table `receipts` et coffre privé `justificatifs` (028), réservés au patron par la base ; page « Comptabilité » (mois par mois, filtre par type, total) ; le bouton photo du bas propose « Chantier » ou « Comptabilité » au patron ; corriger, supprimer ; « Envoyer au comptable » fabrique un PDF par mois, trimestre ou année (résumé par type, puis une page par justificatif), à partager ou télécharger ; bâtiment dans le village, sur une rangée que seul le patron voit ; l'export des données du patron contient la liste.
+- **Construit** : table `receipts` et coffre privé `justificatifs` (028), réservés au patron par la base ; page « Comptabilité » (mois par mois, filtre par type, total) ; le bouton photo du bas propose « Chantier » ou « Comptabilité » au patron ; corriger, supprimer ; « Envoyer au comptable » fabrique un PDF par mois, trimestre ou année (résumé par type, puis une page par justificatif), à partager ou télécharger ; bâtiment en haut à gauche du village, que seul le patron voit ; l'export des données du patron contient la liste.
 - **Limites voulues** : 120 justificatifs par PDF (au-delà, l'appli propose plusieurs PDF de taille égale, numérotés à la suite) ; photos seulement (pas de facture reçue en PDF) ; le chiffre sur la photo n'est pas lu, le montant se tape.
 - **À décider avec le propriétaire** : dans quelle offre (aujourd'hui : toutes) ; ce qu'on dit de la valeur d'une photo sans l'original papier et de la durée de conservation (l'écran dit « Garde aussi les originaux papier ») ; une facture en PDF comme justificatif.
 - **À savoir** : le super-admin peut modifier n'importe quel profil, donc se donner le rôle de patron d'une entreprise (règle de la migration 014, d'avant ce lot) ; « le patron seul » tient tant qu'il ne le fait pas. À resserrer avant de vendre.

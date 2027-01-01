@@ -408,6 +408,35 @@ const MORE_ICONS = {
   sun:       '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon:      '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
 };
+// ---------- Barre du bas : repliable en une languette ----------
+// Un seul réglage, gardé sur l'appareil, pour la barre et pour le panneau du village.
+const barMin = () => lsGet('gc.v.fold') === '1';
+const setBarMin = v => lsSet('gc.v.fold', v ? '1' : null);
+let barPanel = null;   // le panneau du village est posé sur la barre : 'open' ou 'folded' (sa poignée commande alors les deux) ; sinon null
+function drawTabbar(panel = barPanel) {
+  barPanel = panel;
+  const bar = $('.tabbar'), tab = bar && $('.bar-tab', bar); if (!tab) return 0;
+  const mini = panel ? panel === 'folded' : barMin();
+  bar.classList.toggle('mini', mini); bar.classList.toggle('on-panel', !!panel);
+  tab.setAttribute('aria-expanded', String(!mini)); tab.setAttribute('aria-label', mini ? 'Ouvrir le menu' : 'Réduire le menu');
+  const h = getComputedStyle(bar).display === 'none' ? 0 : bar.offsetHeight;
+  document.documentElement.style.setProperty('--tab-h', `${h}px`);
+  return h;
+}
+addEventListener('resize', () => drawTabbar());
+// Une poignée se touche, ou se tire : vers le bas pour réduire, vers le haut pour dérouler
+function pullable(box, sel, folded, set) {
+  let from = null, mute = 0;
+  box.addEventListener('pointerdown', e => { const grip = e.isPrimary && e.target.closest(sel); from = grip ? e.clientY : null;
+    if (grip) try { grip.setPointerCapture(e.pointerId); } catch (err) {} });   // le doigt (ou la souris) peut finir son geste hors de la poignee
+  box.addEventListener('pointercancel', () => { from = null; });
+  box.addEventListener('pointerup', e => { if (from === null) return; const d = e.clientY - from; from = null;
+    if (Math.abs(d) < 24) return;
+    mute = performance.now() + 350;   // le clic qui suit le geste ne doit pas defaire ce qu'il vient de faire
+    if (d < 0 === folded()) set(d > 0); });
+  box.addEventListener('click', e => { if (performance.now() < mute && e.target.closest(sel)) { mute = 0; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+}
+
 function openMore() {
   const pages = MORE_PAGES.filter(p => pagesFor(state.profile.role).includes(p));
   const row = (attr, icon, label, on = false) => `<button type="button" ${attr} class="sheet-row ${on ? 'on' : ''}">${ico(MORE_ICONS[icon])}<span>${label}</span></button>`;
@@ -698,10 +727,14 @@ function showApp() {
   $$('[data-action="account"]', node).forEach(b => b.addEventListener('click', openAccount));
   $$('[data-action="bell"]', node).forEach(b => b.addEventListener('click', openBell));
   $$('[data-action="more"]', node).forEach(b => b.addEventListener('click', openMore));
+  const setMin = v => { setBarMin(v); drawTabbar(); }, tabbar = $('.tabbar', node);
+  $('[data-action="bar"]', tabbar).addEventListener('click', () => setMin(!barMin()));
+  pullable(tabbar, '.bar-tab', barMin, setMin);
   const quick = $('[data-bind="quick-photo"]', node);
   quick?.addEventListener('change', () => { const f = quick.files[0]; quick.value = ''; if (f) openQuickPhoto(f); });
 
   render(node);
+  drawTabbar(null);
   // Ouverture depuis une notification : on arrive directement sur le bon ecran
   if (pendingGo) { state.page = pendingGo; pendingGo = null; }
   if (!pagesFor(state.profile.role).includes(state.page)) state.page = 'dashboard';
@@ -1353,7 +1386,7 @@ const vNorm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, 
 const vTrade = text => { const t = vNorm(text); return (t && V_TRADES.find(m => m.mots.some(w => t.includes(w)))) || V_TRADES[V_TRADES.length - 1]; };
 
 // ---- La rue des chantiers livres : une maison par chantier termine ou archive ----
-const V_DY = 64;                                           // hauteur de la rangée des services (Comptabilité), que seul le patron voit
+const V_DY = 64;                                           // hauteur de la rangée de plus du patron : la Comptabilité prend la place des Trophées, qui descendent là
 const V_CAP = 8;                                            // maisons dessinees au plus ; au-dela, un « +N »
 const V_HX = i => (i < 4 ? 10 : 50) + 33 * i;               // bord gauche de la maison n° i (la place est au milieu)
 const V_STEPS = [                                           // les paliers : ce qui arrive dans la rue, et quand
@@ -1424,7 +1457,9 @@ function villageSvg(b, { sites, pawns, team, van, lit, at, trade: T = vTrade('')
   [[170, 286], [262, 332], [128, 332], [300, 286], [236, 286]].forEach((a, i) => part(`lamp:${i}`, lamp(...a, i < lit)));
 
   // ---- batiments ----
-  zone('rewards', [20, 19, 112, 71], house(20, 34, 84, 'rose', { rh: 28, wh: 26, sign: '🏆' }) + `<rect class="v-sub" x="114" y="44" width="1.6" height="30"/><path d="M115.6 44 h15 l-4 5 4 5 h-15 z" fill="#e11d48"/>`);
+  const flag = (x, y) => `<rect class="v-sub" x="${x}" y="${y}" width="1.6" height="30"/><path d="M${x + 1.6} ${y} h15 l-4 5 4 5 h-15 z" fill="#e11d48"/>`;
+  if (dy) zone('accounting', [20, 19, 84, 71], house(20, 34, 84, 'emerald', { rh: 28, wh: 26, sign: '🧾' }));
+  else zone('rewards', [20, 19, 112, 71], house(20, 34, 84, 'rose', { rh: 28, wh: 26, sign: '🏆' }) + flag(114, 44));
   zone('todos', [140, 19, 110, 81], house(140, 34, 110, 'amber', { wins: 3, sign: '📋' }));
   zone('planning', [26, 151, 100, 81], house(26, 166, 100, 'indigo', { doorAt: .55, sign: '📅' }));
   const S = [[248, 150, 56], [330, 150, 46]];
@@ -1444,9 +1479,9 @@ function villageSvg(b, { sites, pawns, team, van, lit, at, trade: T = vTrade('')
   zone('tools', [174, 353, 124, 87], house(174, 368, 72, T.teinte, { rh: 34, mark: T.embleme })
     + `<ellipse class="v-shadow" cx="273" cy="437" rx="27" ry="4"/><g data-bench transform="translate(249 391) scale(1.06)">${T.etabli}</g>`);
   if (team) zone('team', [308, 365, 76, 71], house(308, 380, 74, 'sky', { rh: 28, wh: 26, sign: '👷' }));
-  // ---- la rangee des services : la Comptabilite (le patron seul) ----
+  // ---- la rangee de plus, chez le patron : les Trophees, pres des chantiers livres ----
   if (dy) { o.push(road(166, 522, 22, 12), tree(28, 508, .8), tree(66, 520, .65), tree(112, 506, .75), tree(368, 520, .6));
-    zone('accounting', [184, 489, 84, 53], house(186, 502, 80, 'emerald', { rh: 20, wh: 22, sign: '🧾' })); }
+    zone('rewards', [184, 489, 108, 53], house(186, 502, 80, 'rose', { rh: 20, wh: 22, sign: '🏆' }) + flag(274, 512)); }
 
   // ---- la rue des chantiers livres ----
   const G = 541, n = liv.count, shown = Math.min(n, V_CAP), isNew = k => liv.from != null && liv.from < k ? ' class="v-new"' : '';
@@ -1483,7 +1518,7 @@ function villageSvg(b, { sites, pawns, team, van, lit, at, trade: T = vTrade('')
   part('pawns', pawns.map((list, i) => list.slice(0, 3).map((c, k) => person(...SPOT[i][k], c)).join('')).join(''));
 
   // ---- etiquettes (au-dessus de tout) ----
-  pill('rewards', 70, 94, 'mid', { hi: 136 }); pill('todos', 195, 104, 'mid', { lo: 140, hi: 242 });
+  pill(dy ? 'accounting' : 'rewards', 70, 94, 'mid', { hi: 136 }); pill('todos', 195, 104, 'mid', { lo: 140, hi: 242 });
   pill('messages', 338, 64, 'mid', { lo: 262 }); pill('projects', 318, 99, 'mid', { lo: 248 });
   pill('planning', 8, 244, 'start', { hi: 136 });
   // les deux chantiers se partagent la largeur sous les immeubles : celui de droite d'abord, l'autre prend la place qui reste
@@ -1491,7 +1526,7 @@ function villageSvg(b, { sites, pawns, team, van, lit, at, trade: T = vTrade('')
   if (sites[0]) pill(`site:${sites[0].id}`, sites[1] ? 284 : 344, 247, 'end', { lo: 140, hi: sites[1] ? 386 : 344, leftOf: !!sites[1] });
   pill('contractors', 8, 326, 'start', { hi: 124 });
   pill('materials', 77, 446, 'mid', { hi: 146 }); pill('tools', 230, 446, 'mid', { lo: 172, hi: 286 }); pill('team', 345, 446, 'mid', { lo: 290 });
-  pill('accounting', 276, 500, 'start', { lo: 274 });
+  if (dy) pill('rewards', 298, 504, 'start', { lo: 296 });
   pill('plate', 6, 566 + dy, 'start', { hi: 172 });
   pill('delivered', n ? 384 : 195, (n ? 566 : 554) + dy, n ? 'end' : 'mid', { lo: n ? 178 : 4 });
   if (n > shown) { const t = `+${n - shown}`, w = Math.min(40, t.length * 7.4 + 12);
@@ -1623,7 +1658,7 @@ function villageLabels(m) {
     materials: { label: 'Dépôt', n: toOrder.length || null, tone: 'rose', sub: bad('materials') ? lost : toOrder.length ? 'à commander' : 'rien à commander', aria: `Dépôt, matériel : ${bad('materials') ? lost : toOrder.length ? `${toOrder.length} à commander` : 'rien à commander'}${m.ordered.length ? `, ${m.ordered.length} en commande` : ''}` },
     tools: { label: 'Atelier', n: broken.length || null, tone: 'orange', sub: bad('tools') ? lost : broken.length ? 'à réparer' : tools.length ? `${plural(tools.length, 'outil')} · tout est là` : 'aucun outil',
       aria: `Atelier, outillage : ${bad('tools') ? lost : broken.length ? `${broken.length} à réparer` : 'tout est en état'}` },
-    rewards: { label: `Trophées · ${r ? r.trophies.length : 0} sur ${TROPHIES.length}`, aria: `Trophées : ${r ? r.trophies.length : 0} sur ${TROPHIES.length}` },
+    rewards: { ...(m.books ? { label: 'Trophées', sub: `${r ? r.trophies.length : 0} sur ${TROPHIES.length}` } : { label: `Trophées · ${r ? r.trophies.length : 0} sur ${TROPHIES.length}` }), aria: `Trophées : ${r ? r.trophies.length : 0} sur ${TROPHIES.length}` },
     team: manager ? { label: 'Équipe', n: m.members.length, tone: 'green', aria: `Équipe : ${plural(m.members.length, 'personne')}` } : null,
     contractors: m.van ? { label: 'Intervenants', aria: 'Intervenants et sous-traitants' } : null,
     accounting: m.books ? { label: 'Comptabilité', sub: 'tickets et factures', aria: 'Comptabilité : tes tickets et factures en photo' } : null,
@@ -1680,7 +1715,7 @@ function paintVillage(box, h, onTap) {
       liv: { count: m.nDone, names: m.done.map(p => p.name), from } });
   };
   const spot = (m, key) => key.startsWith('site:') ? (h.siteIds.indexOf(key.slice(5)) === 1 ? [353, 236] : [276, 232])
-    : { todos: [195, 154], planning: [81, 238], projects: [276, 232], messages: [372, 52], materials: [46, 440], tools: [210, 440], rewards: [124, 84], team: [345, 440], contractors: [92, 312], accounting: [226, 553],
+    : { todos: [195, 154], planning: [81, 238], projects: [276, 232], messages: [372, 52], materials: [46, 440], tools: [210, 440], rewards: m.books ? [226, 553] : [124, 84], team: [345, 440], contractors: [92, 312], accounting: [116, 84],
         delivered: [V_HX(Math.max(0, Math.min(m.nDone, V_CAP) - 1)) + 13.5, 551 + (m.books ? V_DY : 0)] }[key];
   const build = m => { const d = draw(m); parts = d.parts; box.innerHTML = `<div class="village${m.books ? " tall" : ""} -mx-5 md:mx-auto">${d.svg}</div>`; svg = $('svg', box); requestAnimationFrame(() => svg.isConnected && fitVillagePills(svg)); };
   const group = key => $$('[data-b][role]', svg).find(g => g.dataset.b === key) || (key?.startsWith('site:') ? $$('[data-b][role]', svg).find(g => g.dataset.b === 'projects') : null);
@@ -1802,7 +1837,7 @@ function setLater(key, on) { const all = laterCards(); if (on) all[key] = todayI
 function openBench(host, h, village, app, start = null) {
   const manager = canManage(), me = state.user.id, calm = start || { name: manager ? 'queue' : 'day' };
   const ui = { view: calm, back: [], done: 0, later: 0, bar: null, note: null, busy: false, until: 0, split: new Set(), rows: {}, ids: {}, open: null, full: null, slides: new Map(), sending: null, drag: null, owed: false, anchor: '', step: undefined, stepOf: '',
-    get draft() { return draftKeep.who === me ? draftKeep.text : ''; }, set draft(text) { draftKeep = { who: me, text, ids: draftKeep.who === me ? draftKeep.ids : new Map() }; }, fold: lsGet('gc.v.fold') === '1', still: false };
+    get draft() { return draftKeep.who === me ? draftKeep.text : ''; }, set draft(text) { draftKeep = { who: me, text, ids: draftKeep.who === me ? draftKeep.ids : new Map() }; }, get fold() { return barMin(); }, still: false };
   let acts = [], painted = '', frame = 0, shown = false, slideTimer = 0;
   const bars = new Map();   // les curseurs affiches
   host.hidden = !manager && !village && !start;   // en presentation classique, le compagnon a deja « Ma journée »
@@ -1840,7 +1875,7 @@ function openBench(host, h, village, app, start = null) {
     if (v.ask && !v.fresh) { v.ask = null; return paint(true); }   // « Changer », puis finalement non
     const step = v.name === 'plan' && v.trail.pop(); if (step) { if (step === 'site') v.site = null; else { v.who = []; v.many = false; } v.fresh = step === 'who'; ui.note = null; return paint(true); }
     const from = ui.view; ui.view = ui.back.pop() || calm; ui.rows = {}; ui.ids = {}; ui.open = null; paint(true); if (ui.view === calm && from.key) village?.focus(from.key); };
-  const setFold = v => { ui.fold = v; lsSet('gc.v.fold', v ? '1' : null); };
+  const setFold = v => { setBarMin(v); paint(); if (v) scrollTo({ top: 0, behavior: reduced() ? 'auto' : 'smooth' }); else follow(); };   // replié : tout le village, depuis le haut
   const sheetOf = key => key.startsWith('site:') ? { name: 'site', id: key.slice(5), key } : { name: key, key };
   // le batiment dont parle l'ecran en cours
   const target = () => { const v = ui.view; if (v.name === 'queue') return ui.card?.b || null; if (v.name === 'day') { const p = model().mine(todayISO())[0]?.site; return p ? `site:${p.id}` : null; }
@@ -2508,10 +2543,11 @@ function openBench(host, h, village, app, start = null) {
         ['materials', 'Dépôt', m.bad('materials') ? 'pas lu' : m.toOrder.length ? `${m.toOrder.length} à commander` : m.ordered.length ? `${m.ordered.length} en commande` : 'rien à commander'],
         ['tools', 'Atelier', m.bad('tools') ? 'pas lu' : m.broken.length ? `${m.broken.length} à réparer` : 'tout est en état'],
         ['planning', 'Planning', m.bad('assignments') ? 'pas lu' : manager ? `${m.crowd(m.today) || 'personne'} ${m.crowd(m.today) > 1 ? 'placés ' : m.crowd(m.today) ? 'placé ' : ''}aujourd'hui` : E.list(m.mine(m.today).map(x => x.site.name)) || "rien pour toi aujourd'hui"],
+        ...(m.books ? [['accounting', 'Comptabilité', 'tickets et factures']] : []),
         ...m.active.map(p => [`site:${p.id}`, p.name, floorWords(p)]),
         ...(m.active.length ? [] : [['projects', 'Chantiers', 'aucun en cours']]),
         ['messages', 'Messages', m.fresh.length ? `${m.fresh.length} ${m.fresh.length > 1 ? 'nouveaux' : 'nouveau'}` : m.board ? vShort(m.board.title, 26) : 'rien au panneau'], ['rewards', 'Trophées', m.r ? `${m.r.trophies.length} sur ${TROPHIES.length}` : ''],
-        ...(manager ? [['team', 'Équipe', plural(m.members.length, 'personne')]] : []), ...(m.van ? [['contractors', 'Intervenants', 'sous-traitants et prix']] : []), ...(m.books ? [['accounting', 'Comptabilité', 'tickets et factures']] : []), ['delivered', 'Chantiers livrés', String(m.nDone || 'aucun')],
+        ...(manager ? [['team', 'Équipe', plural(m.members.length, 'personne')]] : []), ...(m.van ? [['contractors', 'Intervenants', 'sous-traitants et prix']] : []), ['delivered', 'Chantiers livrés', String(m.nDone || 'aucun')],
       ].map(([key, name, sub]) => `<button type="button" class="et-door" data-et="${on(() => go(sheetOf(key)))}" data-k="door:${esc(key)}"><b>${esc(name)}</b><span>${esc(sub)}</span></button>`).join('') }),
     todos: m => ({ title: 'Bureau · Les tâches', page: 'todos', body: m.bad('todos') ? oops('todos')
         : para(m.open.length ? `${plural(m.open.length, 'tâche')} à faire${m.late.length ? `, dont <b class="text-rose-300">${m.late.length} en retard</b>` : ''}${m.dueToday.length ? `, ${m.dueToday.length} pour aujourd'hui` : ''}.` : 'Aucune tâche en attente.') + todoLines('todos', m.open, m, 25) + addBtn(m.sites[0]?.id) }),
@@ -2600,7 +2636,7 @@ function openBench(host, h, village, app, start = null) {
     day: m => { const t = m.today, here = m.mine(t), p = here[0]?.site, d = nextDay(t), q = m.mine(d), own = m.own, lost = m.bad('projects') ? 'projects' : m.bad('assignments') ? 'assignments' : '', key = t + here.map(x => x.site.id).join();
       if (ui.dayKey !== key) { ui.ids = {}; ui.rows = {}; ui.dayKey = key; }   // autre jour ou autre chantier : on repart d'une liste propre
       const spot = ({ site, s }) => (here.length > 1 || s !== 'jour' ? `<h3 class="et-h3">${esc([E.SLOTS[s] ? E.cap(E.SLOTS[s]) : '', here.length > 1 ? site.name : ''].filter(Boolean).join(' : '))}</h3>` : '') + (projectAddress(site) ? para(esc(projectAddress(site))) : '') + `<div class="et-tools">${photoBtn(site, here.length > 1)}${projectAddress(site) ? link('Y aller', mapUrl(site), true) : ''}</div>`;
-      return { page: own.length > 15 ? 'todos' : '', cta: 'Voir toutes les tâches', title: lost ? `Je n'ai pas pu lire ${TABLE_WORDS[lost]}.` : here.length > 1 ? `Aujourd'hui, tu es sur ${E.list([...new Set(here.map(x => x.site.name))])}.` : p ? `Aujourd'hui, tu es sur ${p.name}.` : E.offName(t) ? `C'est ${E.offName(t)}.` : "Rien de prévu pour toi aujourd'hui.", body: (lost ? oops(lost) : p ? here.map(spot).join('') : E.offName(t) ? '' : para('Vois avec ton chef.'))
+      return { page: own.length > 15 ? 'todos' : '', cta: 'Voir toutes les tâches', short: m.bad('todos') ? 'Ma journée' : own.length ? `${plural(own.length, 'tâche')} pour toi` : 'Rien de noté pour toi', title: lost ? `Je n'ai pas pu lire ${TABLE_WORDS[lost]}.` : here.length > 1 ? `Aujourd'hui, tu es sur ${E.list([...new Set(here.map(x => x.site.name))])}.` : p ? `Aujourd'hui, tu es sur ${p.name}.` : E.offName(t) ? `C'est ${E.offName(t)}.` : "Rien de prévu pour toi aujourd'hui.", body: (lost ? oops(lost) : p ? here.map(spot).join('') : E.offName(t) ? '' : para('Vois avec ton chef.'))
         + (clock() >= E.EVENING && q.length ? para(`<b>${esc(E.cap(E.dayWord(d, t)))}</b> : ${esc(q.map(x => [x.site.name + slotWord(x.s).replace(/^ /, ', '), projectAddress(x.site)].filter(Boolean).join(', ')).join(' ; '))}.`) : '')
         + news(m, true)
         + `<h3 class="et-h3">À faire</h3>` + (m.bad('todos') ? oops('todos') : keep('day', own).length ? todoLines('day', own, m, 15, x => here.length !== 1 || x.project_id !== p.id) : none('Rien de noté pour toi.'))
@@ -2641,10 +2677,10 @@ function openBench(host, h, village, app, start = null) {
     // le planning montre le jour choisi jusque dans le village
     const day = s.day || (ui.bar?.show ?? null); if ((h.day || null) !== (day === m.today ? null : day)) { h.day = day === m.today ? null : day; village?.refresh(); }
     const more = s.more || [], bar = barHtml();
-    const all = village && v.name !== 'list' ? btn('Tous les bâtiments', () => go({ name: 'list' }), { cls: 'et-link', k: 'all' }) : '', folded = ui.fold && fixed() && !s.sheet;
-    const grip = village ? `<button type="button" class="et-grip" data-et="${on(() => { setFold(!ui.fold); paint(); })}" data-k="fold" aria-expanded="${!folded}" aria-label="${folded ? "Ouvrir l'établi" : "Réduire l'établi"}"><i></i>${folded ? `<b>${esc(s.short || s.title)}</b>` : ''}</button>` : '';
+    const all = village && v.name !== 'list' ? btn('Tous les bâtiments', () => go({ name: 'list' }), { cls: 'et-link', k: 'all' }) : '', sheet = s.sheet && v !== calm, folded = ui.fold && fixed() && !sheet;   // la journée du compagnon, son écran de départ, se replie aussi
+    const grip = village ? `<button type="button" class="et-grip" data-et="${on(() => setFold(!ui.fold))}" data-k="fold" aria-expanded="${!folded}" aria-label="${folded ? `Ouvrir le menu : ${esc(s.short || s.title)}` : 'Réduire le menu'}"><svg width="22" height="12" viewBox="0 0 22 12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 2.5l8 6.5 8-6.5"/></svg>${folded ? `<b>${esc(s.short || s.title)}</b>` : '<span>Réduire</span>'}</button>` : '';
     host.dataset.view = v.name; host.classList.toggle('folded', folded); host.classList.toggle('sheet-mode', !!s.sheet);
-    host.innerHTML = folded ? grip : `${s.sheet ? '' : grip}${bar}
+    host.innerHTML = folded ? grip : `${sheet ? '' : grip}${bar}
       <div class="et-head"${start && v === calm ? ' hidden' : ''}>${s.sheet && v !== calm ? btn('‹ Retour', back, { cls: 'et-link', k: 'back', aria: 'Retour' }) : `<span class="et-step">${esc(s.step || (v.name === 'day' ? E.cap(E.fullDay(m.today)) : ''))}</span>`}${all}</div>
       <div class="et-body"${s.sheet ? ` data-village-sheet="${esc(v.key || v.name)}"` : ''}><h2 class="et-title" tabindex="-1">${esc(s.title)}</h2>${s.detail ? `<p class="et-detail${s.lines ? ' et-3' : ''}">${esc(s.detail)}</p>` : ''}${s.body || ''}
         ${s.sheet && s.page && !start ? `<button type="button" class="et-btn wide" data-enter data-et="${on(() => navigate(s.page))}" data-k="enter">${esc(s.cta || 'Ouvrir la page complète')}</button>` : ''}</div>
@@ -2676,7 +2712,7 @@ function openBench(host, h, village, app, start = null) {
   const fixed = () => getComputedStyle(host).position === 'fixed';
   function follow(nav) { village?.mark(target()); cancelAnimationFrame(frame); frame = requestAnimationFrame(() => { if (!village || !host.isConnected) return;
     const head = $('#page')?.previousElementSibling?.getBoundingClientRect().bottom || 0, top = host.getBoundingClientRect().top;
-    if (fixed()) village.reveal(head + 6, top - 6);
+    if (fixed()) { if (!host.classList.contains('folded')) village.reveal(head + 6, top - 6); }   // replié, le village ne bouge pas tout seul
     else if (nav && (top > innerHeight * .6 || top < head)) scrollBy({ top: top - head - 8, behavior: reduced() ? 'auto' : 'smooth' }); }); }   // ecran bas ou couche : l'établi est sous le village, on y descend
   function wireAdd(v) {
     const area = $('[data-add="text"]', host), seen = $('[data-add="seen"]', host), mic = micButton(area, '\n');
@@ -2696,9 +2732,9 @@ function openBench(host, h, village, app, start = null) {
   const rootCss = document.documentElement.style;
   // un clavier : un champ de l'établi est actif et la page n'est pas agrandie a deux doigts
   function measure() { if (!shown && !start) return;
-    rootCss.setProperty('--head-h', `${Math.max(0, Math.round($('#page')?.previousElementSibling?.getBoundingClientRect().bottom || 0))}px`); if (!shown) return; const bar = $('.tabbar'), tab = bar && getComputedStyle(bar).display !== 'none' ? bar.offsetHeight : 0, vv = window.visualViewport, a = document.activeElement,
+    rootCss.setProperty('--head-h', `${Math.max(0, Math.round($('#page')?.previousElementSibling?.getBoundingClientRect().bottom || 0))}px`); if (!shown) return; const tab = drawTabbar(village && !host.hidden && fixed() ? host.classList.contains('folded') ? 'folded' : 'open' : null), vv = window.visualViewport, a = document.activeElement,
       typing = vv && vv.scale < 1.05 && host.contains(a) && a.matches('textarea, input, select'), kb = typing ? Math.max(0, innerHeight - vv.height - vv.offsetTop) : 0;
-    rootCss.setProperty('--tab-h', `${kb > 120 ? kb : tab}px`); if (kb > 120) rootCss.setProperty('--et-max', `${vv.height - 8}px`); else rootCss.removeProperty('--et-max');
+    if (kb > 120) rootCss.setProperty('--tab-h', `${kb}px`); if (kb > 120) rootCss.setProperty('--et-max', `${vv.height - 8}px`); else rootCss.removeProperty('--et-max');
     rootCss.setProperty('--et-h', village && fixed() ? `${host.offsetHeight}px` : '0px'); }
   const sizes = new ResizeObserver(() => measure()); sizes.observe(host);
   const onSize = () => { if (shown && ui.fold && fixed() !== ui.fixed) paint(); else measure(); };   // telephone tourne : l'établi reduit se rouvre
@@ -2722,6 +2758,7 @@ function openBench(host, h, village, app, start = null) {
   host.addEventListener('keydown', e => { if (e.key === 'Escape' && ui.view !== calm && !ui.busy) { e.preventDefault(); back(); } });
   pick.addEventListener('change', () => { const f = pick.files[0], id = pick.dataset.photo; if (!f) return; pick.value = '';
     openQuickPhoto(f, { projectId: id, stay: p => { ui.note = null; ui.bar = { text: `Photo ajoutée au journal : ${p.name}.` }; tell(ui.bar.text); app.patch(); if (host.isConnected) paint(); } }); });
+  if (village) pullable(host, '.et-grip', () => ui.fold, v => { if (!ui.busy || ui.sending) setFold(v); });
   host.addEventListener('shown', () => { shown = true; if (ui.fold) paint(); measure(); follow(); });
   paint(true);
   return {
@@ -2729,7 +2766,7 @@ function openBench(host, h, village, app, start = null) {
     tap(key, keys) { if (ui.busy && !ui.sending) return;
       if (ui.view.name === 'plan' && ui.view.who.length && key.startsWith('site:')) return pickSite(ui.view, key.slice(5));   // on peut aussi toucher l'immeuble
       ui.back = []; go(sheetOf(key), false); if (keys) $('.et-title', host)?.focus({ preventScroll: true }); },
-    close() { ui.drag = null; flush(); ['pointerup', 'pointercancel'].forEach(t => removeEventListener(t, drop)); document.removeEventListener('visibilitychange', away); sizes.disconnect(); views.forEach(t => window.visualViewport?.removeEventListener(t, measure)); removeEventListener('resize', onSize); rootCss.removeProperty('--et-max'); cancelAnimationFrame(frame); rootCss.removeProperty('--et-h'); },
+    close() { ui.drag = null; if (village) drawTabbar(null); flush(); ['pointerup', 'pointercancel'].forEach(t => removeEventListener(t, drop)); document.removeEventListener('visibilitychange', away); sizes.disconnect(); views.forEach(t => window.visualViewport?.removeEventListener(t, measure)); removeEventListener('resize', onSize); rootCss.removeProperty('--et-max'); cancelAnimationFrame(frame); rootCss.removeProperty('--et-h'); },
   };
 }
 // ============================================================
