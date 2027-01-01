@@ -196,6 +196,12 @@ select pg_temp.w(pg_temp.neuf(61, 9, pg_temp.gars(5), '21,22', jsonb_build_objec
 select public.set_todo_done(pg_temp.t(61), false) as x \gset
 select pg_temp.w(pg_temp.maj(61, '33,34')) as x \gset
 select pg_temp.ok((select bool_and(due_date = current_date + 34 and own_due is null) from public.todos where passage_id = pg_temp.p(61)), 'tâche faite, retirée, remise, rouverte : elle suit ses jours');
+-- une tâche faite qui sort de son passage retrouve la date écrite à la main, pas celle du passage
+insert into public.todos (id, company_id, project_id, title, due_date) values (pg_temp.t(63), '10000000-0000-0000-0000-000000000001', pg_temp.ch(9), 'D', current_date + 50);
+select pg_temp.w(pg_temp.neuf(64, 9, pg_temp.gars(5), '41', jsonb_build_object('take', jsonb_build_array(pg_temp.t(63))))) as x \gset
+select public.set_todo_done(pg_temp.t(63), true) as x \gset
+select pg_temp.w(jsonb_build_object('id', pg_temp.p(64), 'seen', pg_temp.rev(pg_temp.p(64)), 'gone', true)) as x \gset
+select pg_temp.ok((select done and due_date = current_date + 50 and own_due is null and assigned_to = pg_temp.u(5) from public.todos where id = pg_temp.t(63)), 'tâche faite, sortie de son passage : sa date à elle, et qui l''avait');
 -- l'ancienne appli encore ouverte ne fait pas semblant d'enregistrer
 select pg_temp.refus($q$ update public.todos set due_date = current_date + 40 where id = pg_temp.t(61) $q$, 'échéance d''une tâche de passage changée à la main');
 select pg_temp.refus($q$ update public.project_contractors set start_date = current_date where project_id = pg_temp.ch(9) $q$, 'dates d''un intervenant écrites sur sa ligne');
@@ -206,10 +212,14 @@ select pg_temp.ok((pg_temp.w(pg_temp.maj(60, '1'), pg_temp.neuf(63, 9, pg_temp.s
 select pg_temp.refus($q$ select pg_temp.w(pg_temp.maj(63, '5')) $q$, 'sans l''offre : pas de jour en plus');
 reset role; update public.companies set plan = 'equipe' where id = '10000000-0000-0000-0000-000000000001'; set local role authenticated; select pg_temp.moi(1);
 -- suppressions
+insert into public.todos (id, company_id, project_id, title, assigned_to) values (pg_temp.t(64), '10000000-0000-0000-0000-000000000001', pg_temp.ch(1), 'E', pg_temp.u(3));
+select pg_temp.moi(3); select public.set_todo_done(pg_temp.t(64), true) as x \gset
+select pg_temp.ok((select done_by = pg_temp.u(3) from public.todos where id = pg_temp.t(64)), 'un compagnon coche sa tâche');
 reset role;
 delete from public.project_contractors where contractor_id = pg_temp.c(1) and project_id = pg_temp.ch(1);
 select pg_temp.ok(pg_temp.etat(pg_temp.p(20)) is null and exists (select 1 from public.todos where id = pg_temp.t(20) and passage_id is null), 'ligne retirée : ses passages partent, ses tâches restent');
-delete from public.profiles where id = pg_temp.u(3);
+delete from auth.users where id = pg_temp.u(3);
+select pg_temp.ok((select done and done_by is null from public.todos where id = pg_temp.t(64)), 'personne supprimée : ses tâches cochées restent faites');
 select pg_temp.ok(not exists (select 1 from public.passages where user_id = pg_temp.u(3)) and (select count(*) > 0 from public.todos where id = pg_temp.t(1)), 'personne supprimée : ses passages aussi, pas le travail');
 delete from public.projects where id = pg_temp.ch(1); select pg_temp.ok(not exists (select 1 from public.assignments where project_id = pg_temp.ch(1)), 'chantier supprimé');
 set constraints all immediate; select pg_temp.ok((select n >= 1 from public.company_pulse where company_id = '10000000-0000-0000-0000-000000000001'), 'le pouls bat');

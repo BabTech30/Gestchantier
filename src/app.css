@@ -264,7 +264,10 @@ html.light .et-sl input::-webkit-slider-thumb { border-color:#b45309; } html.lig
 .pl-head { text-align:center; font-size:13px; min-height:44px; color:rgb(var(--slate-400)); } .pl-head b { display:block; color:rgb(var(--slate-100)); }
 .pl-weekbox { margin:0 -20px; padding:12px 8px; display:grid; gap:6px; }
 .et-link.pl-bad { color:#fb7185; } html.light .et-link.pl-bad { color:#be123c; }
-@media (min-width:768px) { .pl-weekbox { margin:0; padding:16px; border-radius:16px; } .pl-wk { grid-template-columns:150px repeat(var(--n,5),minmax(0,1fr)); } .pl-bar { font-size:14px; padding:4px 8px; } .pl-name { font-size:15px; } .etabli.in-page .et-foot:has(.et-main) { bottom:12px; } }
+@media (min-width:1024px) { .pl-wk { grid-template-columns:150px repeat(var(--n,5),minmax(0,1fr)); } .pl-bar { font-size:14px; padding:4px 8px; } .pl-name { font-size:15px; } }
+/* petit telephone : le pied laisse voir les jours qu'on est en train de choisir */
+@media (max-height:640px) and (max-width:767px) { .etabli.in-page .et-foot:has(.et-main) { gap:6px; padding:10px; } .etabli.in-page .et-foot .et-main { min-height:48px; font-size:16px; } .etabli.in-page .et-foot .et-pair { flex-direction:row; } .etabli.in-page .et-foot .et-pair > * { min-width:0; font-size:14px; padding:6px 8px; } .etabli.in-page .et-foot .et-p { font-size:14px; } }
+@media (min-width:768px) { .pl-weekbox { margin:0; padding:16px; border-radius:16px; } .etabli.in-page .et-foot:has(.et-main) { bottom:12px; } }
 @media (max-width:899px) { .pl-two > .first { order:-1; } }
 @media (min-width:900px) { .in-page .pl-two:not(.one) { grid-template-columns:minmax(0,1fr) 340px; } }
 @media (max-width:767px) and (min-height:560px) {

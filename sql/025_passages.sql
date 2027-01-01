@@ -171,18 +171,18 @@ begin
     new.passage_id := null;                                                       -- changée de chantier ou confiée à quelqu'un d'autre : elle quitte le passage
   end if;
   if new.passage_id is null then
-    -- elle quitte son passage : à personne, avec l'échéance écrite à la main s'il y en avait une. Déjà faite, elle garde tout.
-    if tg_op = 'UPDATE' and old.passage_id is not null and not new.done then
-      if new.assigned_to is not distinct from old.assigned_to then new.assigned_to := null; end if;
+    -- elle quitte son passage : elle retrouve l'échéance écrite à la main s'il y en avait une, et n'est à personne. Déjà faite, on garde qui l'avait.
+    if tg_op = 'UPDATE' and old.passage_id is not null then
+      if new.assigned_to is not distinct from old.assigned_to and not new.done then new.assigned_to := null; end if;
       if new.due_date is not distinct from old.due_date then new.due_date := old.own_due; end if;
     end if;
-    if tg_op = 'INSERT' or not new.done then new.own_due := null; end if;         -- déjà faite, elle garde en mémoire sa vraie échéance, si on annule
+    new.own_due := null;
     return new;
   end if;
   select * into p from public.passages where id = new.passage_id;
   if p.id is null or p.company_id <> new.company_id or p.project_id is distinct from new.project_id then
     raise exception 'Ce passage n''est pas sur ce chantier'; end if;
-  if tg_op = 'UPDATE' and (old.passage_id is not null or new.done) then new.own_due := old.own_due; else new.own_due := new.due_date; end if;
+  if tg_op = 'UPDATE' and old.passage_id is not null then new.own_due := old.own_due; else new.own_due := new.due_date; end if;
   if tg_op = 'UPDATE' and old.passage_id = new.passage_id and not new.done and not old.done and new.due_date is distinct from old.due_date
      and new.due_date is distinct from least(old.own_due, public.passage_last_day(p.id)) then
     raise exception 'Cette tâche suit son passage : change ses jours dans le planning.'; end if;
@@ -192,6 +192,48 @@ begin
 end $$;
 create trigger todos_follow_passage before insert or update on public.todos
   for each row execute function public.todo_follows_passage();
+
+-- La même fonction qu'avant (024), à une ligne près : supprimer le compte de quelqu'un qui a coché une tâche ne bloque plus.
+create or replace function public.todo_moves_progress()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare v_step public.project_steps; v_left int; v_done int; v_project uuid;
+begin
+  -- une partie d'un autre chantier est ignorée ; ce que la coche a donné n'est jamais repris de l'appli
+  if new.step_id is not null and not exists (select 1 from public.project_steps s
+       where s.id = new.step_id and s.project_id = new.project_id and not s.whole) then new.step_id := null; end if;
+  if tg_op = 'INSERT' then new.pushed := 0; new.pushed_step := null; return new; end if;
+  new.pushed := old.pushed;
+  if new.pushed_step is not null then new.pushed_step := old.pushed_step; end if;          -- vidé seulement si la partie disparaît
+  if new.done and old.done then new.done_at := old.done_at; if new.done_by is not null then new.done_by := old.done_by; end if; end if;   -- cocher deux fois ne rajeunit pas la coche ; un compte supprimé s'efface
+  if new.done = old.done then return new; end if;
+  -- décochée après avoir quitté son chantier, une tâche rend quand même ce qu'elle avait donné là-bas
+  v_project := new.project_id;
+  if not new.done and old.pushed_step is not null then select coalesce(s.project_id, v_project) into v_project from public.project_steps s where s.id = old.pushed_step; end if;
+  if v_project is null then new.pushed := 0; new.pushed_step := null; return new; end if;
+  perform pg_advisory_xact_lock(hashtextextended('avancement:' || v_project::text, 0));
+
+  if new.done then
+    select * into v_step from public.project_steps s where s.project_id = new.project_id
+      and (s.id = new.step_id or (s.whole and new.step_id is null
+           and not exists (select 1 from public.project_steps x where x.project_id = new.project_id and not x.whole)))
+      for update;
+    new.pushed := 0; new.pushed_step := null;
+    if v_step.id is null then return new; end if;
+    if old.pushed_step = v_step.id then new.pushed_step := v_step.id; return new; end if;   -- déjà comptée dans le réglage à la main
+    if v_step.percent >= 90 then return new; end if;
+    select count(*) filter (where not t.done), count(*) filter (where t.done) into v_left, v_done from public.todos t
+      where t.project_id = new.project_id and t.id <> new.id and (v_step.whole or t.step_id = v_step.id);
+    update public.project_steps set percent = percent + (90 - percent) / greatest(v_left + 1, case when v_step.whole then 6 else 3 end - v_done) where id = v_step.id
+      returning percent - v_step.percent into new.pushed;
+    new.pushed_step := v_step.id;
+  else
+    update public.project_steps s set percent = greatest(0, s.percent - old.pushed)
+      where s.id = old.pushed_step and old.pushed > 0 and (s.set_at is null or old.done_at >= s.set_at);
+    if found then new.pushed_step := null; end if;                                           -- sinon la marque reste
+    new.pushed := 0;
+  end if;
+  return new;
+end $$;
 
 -- L'inverse : les tâches d'un intervenant cochées ou rouvertes ailleurs (chantier, À prévoir) font suivre son passage.
 -- Cochées par le patron ou un chef, c'est vérifié ; par un compagnon, c'est à vérifier.

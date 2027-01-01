@@ -607,7 +607,7 @@ async function refreshBell() {
   badge.classList.toggle('flex', !!notifs.length);
 }
 async function openBell() {
-  if (!state.projects.length) await loadProjects();
+  if (needProjects()) await loadProjects();
   const el = openPanel('Nouveautés', notifs.length ? `<div class="space-y-2">${notifs.map((n, i) => `
       <button type="button" data-i="${i}" class="w-full text-left p-3 rounded-lg bg-ink-900/40 hover:bg-ink-700/50 transition">
         <div class="flex justify-between gap-3 text-xs text-slate-500"><b class="text-slate-300">${escapeHtml(n.title)}</b><span class="whitespace-nowrap">${fmtAgo(n.at)}</span></div>
@@ -636,7 +636,7 @@ const mapLink = p => projectAddress(p)
 async function exportCompanyData() {
   // par tranches de 1000 : la base n'en rend jamais plus d'un coup. Une seule lecture ratee, et rien n'est telecharge.
   const all = async (table, col, key = 'id') => { const out = []; for (;;) { let q = supa.from(table).select('*').order(col); if (key !== col) q = q.order(key); const { data, error } = await q.range(out.length, out.length + 999); if (error) throw error; out.push(...data); if (data.length < 1000) return out; } };
-  let got; try { await Promise.all([loadMembers(true), loadProjects()]); if (loadFailed.has('members') || loadFailed.has('projects')) return;
+  let got; try { const kept = fellBack; await Promise.all([loadMembers(true), loadProjects()]); if (kept !== fellBack || loadFailed.has('members') || loadFailed.has('projects')) throw new Error("Je n'ai pas pu relire l'équipe ou les chantiers.");
     got = await Promise.all([all('project_notes', 'created_at'), all('todos', 'created_at'), all('project_steps', 'created_at'), all('project_progress', 'project_id', 'project_id'), all('materials', 'created_at'), all('tools', 'created_at'), all('announcements', 'created_at'),
       ...(canManage() ? [all('contractors', 'created_at'), all('project_contractors', 'created_at'), all('passages', 'created_at')] : [[], [], []]), all('assignments', 'day')]);
   } catch (e) { notify(`L'export n'est pas complet, je ne l'ai pas téléchargé. ${friendly(e.message)}`, 'error'); return; }
@@ -1529,7 +1529,9 @@ const readMsgs = () => { try { const x = JSON.parse(lsGet(msgKey()) || '[]'); re
 const markRead = (id, on) => lsSet(msgKey(), JSON.stringify([...readMsgs().filter(x => x !== id && (cache.announcements || []).some(m => m.id === x)), ...(on ? [id] : [])].slice(-200)));
 
 // ---- Le planning : des passages (qui vient, ou, quels jours, pour quelles taches), equipe et intervenants confondus ----
-const askPlanning = (from, to, project = null, who = null) => supa.rpc('planning', { p_from: from, p_to: to, p_project: project, p_who: who });
+const askPlanning = (from, to, project = null, who = null) => answered(supa.rpc('planning', { p_from: from, p_to: to, p_project: project, p_who: who }));
+// Une lecture qui reste sans reponse est une lecture ratee : sinon l'ecran attendrait sans fin
+const answered = query => withTimeout(query, 12000).catch(error => ({ data: null, error }));
 const seenPassages = new Map();   // pour dire de qui est une tache, dans les listes
 const keepPassages = rows => { rows.forEach(p => seenPassages.set(p.id, p)); return rows; };
 const loadPlanning = async (from, to, held) => keepPassages(await readTable('assignments', () => askPlanning(from, to), held));
@@ -1622,7 +1624,7 @@ async function readPassages(h) {
 async function readHome(h, force, withRewards = true) {
   const today = todayISO();
   await Promise.all([
-    withRewards ? loadRewards(force && !!rewards).catch(() => null) : null, force || loadFailed.has('projects') ? loadProjects() : null,
+    withRewards ? loadRewards(force && !!rewards).catch(() => null) : null, needProjects(force) ? loadProjects() : null,
     loadTable('todos', force), loadTable('materials', force), loadTable('tools', force), loadTable('announcements', force), loadTable('project_steps', force), loadTable('project_progress', force), loadMembers(force),
     canManage() && planCan('contractors') ? loadTable('contractors', force) : null, canManage() && planCan('contractors') ? loadTable('project_contractors', force) : null,
     readPassages(h),
@@ -1831,7 +1833,7 @@ function openBench(host, h, village, app, start = null) {
         let through; try { through = await g.probe(); } catch (x) { through = undefined; }   // la reponse s'est peut-etre perdue, pas l'ecriture
         if (through === 'moved') { note = { text: "Ça vient de changer. Voici où ça en est." }; stale = true; }
         else if (through) { res = through; blind = !!g.blind; }
-        else note = { text: through === undefined ? 'Pas de réseau. Réessaie quand ça capte.' : /délai/i.test(e.message) ? "Le réseau est lent. Je ne sais pas si c'est enregistré." : "Pas de réseau. Ce n'est pas enregistré.", retry: x => gesture(x, g) };
+        else note = { text: through === undefined ? g.lost || 'Pas de réseau. Réessaie quand ça capte.' : /délai/i.test(e.message) ? "Le réseau est lent. Je ne sais pas si c'est enregistré." : "Pas de réseau. Ce n'est pas enregistré.", retry: x => gesture(x, g) };
       }
     }
     free(); g.done?.(!!res, note);
@@ -1841,6 +1843,7 @@ function openBench(host, h, village, app, start = null) {
       return;
     }
     if (res) {
+      ui.wrote = (ui.wrote || 0) + 1;
       const text = g.apply(res), u = { text, queued: inQueue, row: g.row, undo: g.undo && !blind && (() => g.undo(res)), revert: () => g.revert(res), show: g.show };
       ui.bar = u; if (g.row) ui.rows[g.row] = u; if (inQueue) ui.done++;
       tell(text + (g.also?.() || '')); settle();
@@ -1863,7 +1866,7 @@ function openBench(host, h, village, app, start = null) {
       let r;
       try { r = await u.undo(); } catch (e) { if (!isNetError(e)) throw e; r = await u.undo(); }   // la reponse s'est perdue ? refaire la meme annulation ne change rien de plus
       if (r === 'moved') { ui.note = { text: "Ça a changé entre-temps, rien n'a été annulé." }; await app.refresh().catch(() => {}); }
-      else { const part = r !== 'ok' && r !== 'same'; ui.undone = (ui.undone || 0) + 1; u.revert(); ui.note = { text: part ? r : 'Annulé.' }; if (part) await app.refresh().catch(() => {}); if (u.queued && ui.done) ui.done--; if (u.later && ui.later) ui.later--; settle(); app.patch(); }
+      else { const part = r !== 'ok' && r !== 'same'; ui.wrote = (ui.wrote || 0) + 1; u.revert(); ui.note = { text: part ? r : 'Annulé.' }; if (part) await app.refresh().catch(() => {}); if (u.queued && ui.done) ui.done--; if (u.later && ui.later) ui.later--; settle(); app.patch(); }
       if (ui.bar === u) ui.bar = null;
       Object.keys(ui.rows).forEach(k => { if (ui.rows[k] === u) delete ui.rows[k]; });
     } catch (e) {
@@ -1935,15 +1938,18 @@ function openBench(host, h, village, app, start = null) {
       run: async () => { const got = (await set(null, x.id, ids)).map(r => r.id); return got.length ? got : 'moved'; }, probe: async () => { const got = (await ask(supa.from('todos').select('*').in('id', ids))).filter(r => r.step_id === x.id).map(r => r.id); return got.length ? got : null; },
       apply: got => { got.forEach(id => putLocal(cache.todos, id, { step_id: x.id })); if (got.length < ids.length) reread(); return `${plural(got.length, 'tâche')} rangée${got.length > 1 ? 's' : ''} : ${x.name}`; },
       undo: async got => (await set(x.id, null, got)).length ? 'ok' : 'moved', revert: got => got.forEach(id => putLocal(cache.todos, id, { step_id: null })) }; },
-    // r : les jours encore prevus. Le statut change d'abord : si les jours ne peuvent pas partir, il revient, et rien n'est perdu
-    finish: (p, r = null) => { const was = p.status, key = crypto.randomUUID(), undoKey = crypto.randomUUID(), plan = (k, items) => ask(supa.rpc('write_passages', { p_key: k, p_items: items })); let fresh = null;
+    // Le statut change d'abord : la base refuse alors tout nouveau jour. Ensuite seulement on lit les jours encore prevus et on les retire ; refuse, le statut revient.
+    // was : le statut d'avant, retenu a l'ouverture de la question
+    finish: (p, was = p.status) => { const key = crypto.randomUUID(), undoKey = crypto.randomUUID(), cut = addDays(todayISO(), 1), plan = (k, items) => ask(supa.rpc('write_passages', { p_key: k, p_items: items })); let fresh = null, r = null;
       const reopen = () => swapRow('projects', p.id, { status: 'termine' }, { status: was });
-      const run = async () => { const got = await swapRow('projects', p.id, { status: was }, { status: 'termine' }); if (got === 'moved') return got;
-        let res = null; if (r?.items.length) { try { res = await plan(key, r.items); } catch (e) { if (!isNetError(e)) await reopen(); throw e; } if (!res.ok) { await reopen(); return 'moved'; } } fresh = r ? await freshPlan([]) : null; return { res }; };
-      return { name: p.name, run, probe: run,
-        apply: () => { if (r) { if (fresh) landPlan(fresh); else reread(); } putLocal(state.projects, p.id, { status: 'termine', updated_at: new Date().toISOString() }); return `${p.name} est terminé.${r ? ` ${r.count > 1 ? `${r.count} jours retirés` : 'Un jour retiré'} du planning.` : ''}`; },
+      const run = async () => { const got = await swapRow('projects', p.id, { status: was }, { status: 'termine' }); if (got === 'moved') return got; let res = null;
+        try { r ||= E.clearSite({ passages: await ask(askPlanning(cut, cut, p.id)), todos: await ask(supa.from('todos').select('*').eq('project_id', p.id)), site: p.id, from: cut }); if (r.items.length) res = await plan(key, r.items); } catch (e) { if (!isNetError(e)) await reopen(); throw e; }
+        if (res && !res.ok) { await reopen(); return 'moved'; } fresh = res ? await freshPlan([]) : null; return { res }; };
+      const land = () => { if (fresh) landPlan(fresh); else if (r?.items.length) reread(); };
+      return { name: p.name, run, probe: run, lost: 'Pas de réseau. Le chantier est peut-être terminé, avec des jours encore au planning. Réessaie quand ça capte.',
+        apply: ({ res }) => { land(); putLocal(state.projects, p.id, { status: 'termine', updated_at: new Date().toISOString() }); return `${p.name} est terminé.${res ? ` ${r.count > 1 ? `${r.count} jours retirés` : 'Un jour retiré'} du planning.` : ''}`; },
         undo: async ({ res }) => { const got = await reopen(); if (got === 'moved' || !res) return got; const back = await plan(undoKey, r.undo(res)); fresh = await freshPlan([]); return back.ok ? 'ok' : `${p.name} est rouvert, mais le planning a changé entre-temps : remets ses jours.`; },
-        revert: () => { putLocal(state.projects, p.id, { status: was }); if (r) { if (fresh) landPlan(fresh); else reread(); } },
+        revert: () => { putLocal(state.projects, p.id, { status: was }); land(); },
         after: () => { ui.back = []; ui.view = { name: 'delivered', key: 'delivered' }; paint(true); } }; },
     // echeance ou personne : une seule colonne change, et seulement si elle est encore comme affichee
     todoSet: (t, col, value, text) => { const from = { [col]: t[col] ?? null }, to = { [col]: value }; return { row: `set:${t.id}`, name: t.title, blind: true,
@@ -2188,9 +2194,9 @@ function openBench(host, h, village, app, start = null) {
   // ou il est deja pris, chantier par chantier : « à Villa Martin jeu. 11 et à Leroy ven. 12 mars »
   const clashText = busy => { const by = new Map(); busy.forEach(x => by.set(x.project_id, [...(by.get(x.project_id) || []), x])); const all = [...by].map(([id, l]) => `à ${where(id)} ${span(l.map(x => ({ d: x.d, s: x.s })))}`); return all.length === 1 ? all[0] : E.list(all.slice(0, 4).map(x => x.replace(/, (le |l')/, ' $1'))) + (all.length > 4 ? '…' : ''); };
   const openSite = id => ['planifie', 'en_cours'].includes(proj(id)?.status);
-  const upTo = (p, t = todayISO()) => p.days.filter(x => x.d >= t);
+  const upTo = (p, t = todayISO()) => p.days.filter(x => x.d >= t && !overBy(p, x.d, todayISO()));
   const firstDay = p => (upTo(p)[0] || p.days[0] || { d: '9' }).d;
-  const live = (p, t = todayISO()) => E.lastDay(p) >= t || (p.state !== 'verifie' && (!p.days.length || (!!p.contractor_id && !isShut(proj(p.project_id)))));
+  const live = (p, t = todayISO()) => upTo(p, t).length > 0 || (p.state !== 'verifie' && (!p.days.length || (!!p.contractor_id && !isShut(proj(p.project_id)))));
   const visitsOf = test => h.passages.filter(p => test(p) && live(p)).sort((a, b) => firstDay(a) < firstDay(b) ? -1 : 1);
   const phoneOf = p => (cache.contractors || []).find(c => c.id === p.contractor_id)?.phone || '';
   const callBtn = p => phoneOf(p) ? link('Appeler', `tel:${encodeURIComponent(phoneOf(p).replace(/[^0-9+]/g, ''))}`) : '';
@@ -2199,7 +2205,7 @@ function openBench(host, h, village, app, start = null) {
   const see = async (id, site, day = null) => { if (!m0(id)) { if (locked()) return; h.site = site || h.site; wait(null); await app.refresh().catch(() => {}); free(); ui.until = 0; if (!host.isConnected) return; } go({ name: 'passage', id, day }); };
   const seeBtn = x => ({ label: 'Voir le passage', run: () => see(x.passage_id, x.project_id) });
   // un geste prepare une seule fois : toucher deux fois le meme bouton apres une coupure renvoie le meme envoi, jamais un deuxieme
-  const once = (v, parts, make) => { const sig = JSON.stringify([parts, ui.undone || 0, h.passages.map(p => p.rev)]); return (v.sent?.sig === sig ? v.sent : v.sent = { sig, g: make() }).g; };
+  const once = (v, parts, make) => { const sig = JSON.stringify([parts, ui.wrote || 0, h.passages.map(p => p.rev)]); return (v.sent?.sig === sig ? v.sent : v.sent = { sig, g: make() }).g; };
   const leave = (n = 1) => () => { while (n-- > 0) ui.view = ui.back.pop() || calm; ui.rows = {}; ui.ids = {}; ui.open = null; paint(true); };
   const openPlan = (who = [], site = null, { days = [], take = [], only = '', week = '', wrap = null } = {}) => go({ name: 'plan', who, site, days: asMap(days), slot: slotFor(days), week: [mondayOf(days[0]?.d || week || todayISO()), mondayOf(todayISO())].sort()[1], nodate: false, take: new Set(take), add: [], only, wrap, trail: [], fresh: !who.length });
   const soon = d => d && d >= todayISO() && !E.isOff(d) ? [{ d, s: 'jour' }] : [];
@@ -2209,7 +2215,7 @@ function openBench(host, h, village, app, start = null) {
   // choisir des jours : toucher un jour le prend ou l'enleve
   function dayStrip(v, { who = null, except = null, tap = null, site = null, on: lit = d => !!v.days[d] } = {}) {
     const t = todayISO();
-    return `<div class="pl-strip">${[0, 1, 2, 3, 4, 5, 6].map(i => { const d = addDays(v.week, i), s = v.days?.[d], busy = who ? E.onDay(h.passages, d).filter(x => whoKey(x.p) === who && x.p.id !== except) : [];
+    return `<div class="pl-strip">${[0, 1, 2, 3, 4, 5, 6].map(i => { const d = addDays(v.week, i), s = v.days?.[d], busy = who ? there(d).filter(x => whoKey(x.p) === who && x.p.id !== except) : [];
       const note = s && s !== 'jour' ? (s === 'matin' ? 'matin' : 'apr.-m.') : !s && busy.length ? busy.every(x => x.p.project_id === site) ? 'déjà là' : 'pris' : '';
       return `<button type="button" class="pl-day box${d === t ? ' today' : ''}${E.isOff(d) ? ' rest' : ''}" aria-pressed="${!!lit(d)}" data-et="${on(() => tap ? tap(d) : tapDay(v, d))}" data-k="d:${d}" aria-label="${esc(E.fullDay(d, t) + (s ? slotWord(s) : '') + (busy.length ? `, déjà à ${E.list(busy.map(x => where(x.p.project_id)))}` : ''))}"${d < t ? ' disabled' : ''}>${esc(wdShort(d))}<b>${dateOf(d).getDate()}</b>${note ? `<small>${note}</small>` : ''}</button>`; }).join('')}</div>`;
   }
@@ -2221,11 +2227,13 @@ function openBench(host, h, village, app, start = null) {
       ${v.name !== 'plan' && v.slot !== 'jour' && next().length > 1 ? none('Touche les jours concernés.') : ''}
       <div class="et-tools">${btn('Lundi à vendredi', () => { v.nodate = false; for (let i = 0; i < 5; i++) { const d = addDays(v.week, i); if (d >= t && !E.isOff(d)) v.days[d] = v.slot; } paint(); }, { cls: 'et-btn sm', k: 'mon-fri' })}${unsure ? btn('Date à fixer', () => { v.nodate = !v.nodate; if (v.nodate) next().forEach(x => { delete v.days[x.d]; }); paint(); }, { cls: 'et-btn sm' + (v.nodate ? ' go' : ''), k: 'nodate', more: ` aria-pressed="${!!v.nodate}"` }) : ''}</div>`;
   }
+  // une tache ecrite sans toucher « Ajouter » compte quand meme
+  const written = v => { const names = E.splitTasks(v.text || ''); names.forEach(title => v.add.push({ id: crypto.randomUUID(), title })); v.text = ''; return names.length; };
   // choisir des taches du chantier, ou en ecrire
   function taskPick(v, site, p = null) {
     const list = (cache.todos || []).filter(t => t.project_id === site && !t.done && !(p && t.passage_id === p.id)); if (list.some(t => t.passage_id && !m0(t.passage_id))) siteRead(site);   // restee d'un vieux passage : on le lit pour pouvoir la prendre
     const whose = t => { const q = t.passage_id && m0(t.passage_id); return q ? whoName(q, true) : t.assigned_to ? called(`u:${t.assigned_to}`) : ''; };
-    const write = () => { const names = E.splitTasks(v.text || ''); if (!names.length) return $('[data-f="text"]', host)?.focus(); names.forEach(title => v.add.push({ id: crypto.randomUUID(), title })); v.text = ''; paint(); };
+    const write = () => { if (!written(v)) return $('[data-f="text"]', host)?.focus(); paint(); };
     return `<h3 class="et-h3">Quelles tâches\u00a0?</h3><div class="et-pills col">${list.slice(0, 40).map(t => `<button type="button" class="et-pill" aria-pressed="${v.take.has(t.id)}" data-et="${on(() => { if (!v.take.delete(t.id)) v.take.add(t.id); paint(); })}" data-k="t:${esc(t.id)}">${esc(t.title)}${whose(t) ? ` <small>· ${esc(whose(t))}</small>` : ''}</button>`).join('')}${v.add.map((t, i) => `<button type="button" class="et-pill" aria-pressed="true" data-et="${on(() => { v.add.splice(i, 1); paint(); })}" data-k="n:${t.id}">${esc(t.title)} <small>· nouvelle</small></button>`).join('')}</div>${rest(list.length - 40, 'autre')}
       <div class="et-dict"><input type="text" maxlength="200" class="et-field" data-f="text" data-ok="task-ok" data-k="task-text" value="${esc(v.text || '')}" placeholder="Écris une tâche" aria-label="Écris une tâche" autocomplete="off">${btn('Ajouter', write, { k: 'task-ok' })}</div>`;
   }
@@ -2332,13 +2340,13 @@ function openBench(host, h, village, app, start = null) {
       }
       if (!out) v.nodate = false;
       const people = v.who.map(k => ({ ...whoOf(k), ...(k[0] === 'c' ? (({ name, trade }) => ({ name, trade }))(ext.find(c => `c:${c.id}` === k) || {}) : {}) })), rows = days.length || v.nodate ? people.flatMap(x => (days.length ? days : [{}]).map(y => ({ ...x, project_id: v.site, d: y.d, s: y.s || 'jour' }))) : [];
-      const args = { ...world(), rows, take: one ? [...v.take] : [], add: one ? addRows(v, v.site, people[0]) : [] }, text = `${E.list(v.who.map(called))} : ${where(v.site)}, ${span(days)}.`;
+      const args = () => ({ ...world(), rows, take: one ? [...v.take] : [], add: one ? addRows(v, v.site, people[0]) : [] }), text = `${E.list(v.who.map(called))} : ${where(v.site)}, ${span(days)}.`;
       // le calcul est garde tant que rien ne bouge : meme passage, meme numero, si on retouche apres une coupure
-      const plan = mode => once(v[`r${mode}`] ||= {}, [rows, args.take, args.add, mode], () => { const r = E.place({ ...args, mode });
+      const plan = mode => { const a = args(); return once(v[`r${mode}`] ||= {}, [rows, a.take, a.add, mode], () => { const r = E.place({ ...a, mode });
         // une personne : on dit les jours vraiment tenus ici apres le geste, pas ceux qu'on avait demandes
         const got = one && r.after ? E.planRows(r.after).filter(x => whoKey(x) === one && x.project_id === v.site && days.some(y => y.d === x.day)).map(x => ({ d: x.day, s: x.slot })) : [];
-        return { r, ...(r.items?.length ? { g: G.passages(r, one ? `${called(one)} : ${where(v.site)}, ${span(got)}.` : mode === 'keep' ? `${E.list(v.who.map(called))} : ${where(v.site)}, seulement là où c'était libre.` : text, { show: days[0]?.d || null, after: () => { const u = ui.back[ui.back.length - 1]; if (u?.name === 'board' && days[0] && u.mode === 'jour' && !days.some(x => x.d === u.day)) u.day = days[0].d; leave()(); } }) } : {}) }; });
-      const go2 = mode => b => { const x = plan(mode); if (x.g) gesture(b, v.wrap ? v.wrap(x.g) : x.g); }, free = rows.length ? plan('') : null, busy = free?.r.busy || [], here = one && h.passages.filter(p => whoKey(p) === one && p.project_id === v.site && upTo(p).length), am = one && isMe(one), put = am ? 'Me placer' : `Placer ${who}`;
+        return { r, ...(r.items?.length ? { g: G.passages(r, one ? `${called(one)} : ${where(v.site)}, ${span(got)}.` : mode === 'keep' ? `${E.list(v.who.map(called))} : ${where(v.site)}, seulement là où c'était libre.` : text, { show: days[0]?.d || null, after: () => { const u = ui.back[ui.back.length - 1]; if (u?.name === 'board' && days[0] && u.mode === 'jour' && !days.some(x => x.d === u.day)) u.day = days[0].d; leave()(); } }) } : {}) }; }); };
+      const go2 = mode => b => { if (one && v.tasks) written(v); const x = plan(mode); if (x.g) gesture(b, v.wrap ? v.wrap(x.g, v.take) : x.g); else paint(); }, free = rows.length ? plan('') : null, busy = free?.r.busy || [], here = one && h.passages.filter(p => whoKey(p) === one && p.project_id === v.site && upTo(p).length), am = one && isMe(one), put = am ? 'Me placer' : `Placer ${who}`;
       const auto = out && !v.take.size && !v.add.length && (free ? free.r.items?.some(x => x.add?.length) : !here?.length);
       const s = { title: `${who} sur ${where(v.site)}`, body: known('Qui', E.list(v.who.map(called)), 'who') + known('Où', where(v.site), 'site') + (here?.length ? none(`Déjà prévu : ${esc(E.list(here.map(p => span(upTo(p)))))}. Les nouveaux jours s'ajoutent.`) : '') + daysPick(v, { who: one, unsure: out, site: v.site })
         + (one ? (v.tasks ? taskPick(v, v.site) : `<button type="button" class="et-door" data-et="${on(() => { v.tasks = true; paint(); })}" data-k="tasks"><b>Quelles tâches\u00a0?</b><span class="pl-change">${v.take.size + v.add.length ? plural(v.take.size + v.add.length, 'choisie') : 'Choisir'}</span></button>`) + (auto ? none(`Sans tâche choisie, on note : ${esc(E.tradeWork(people[0].trade) || 'Intervention')}.`) : '') : '') };
@@ -2383,7 +2391,7 @@ function openBench(host, h, village, app, start = null) {
       if (!want.length && !v.take.size && !v.add.length && !out) return { title, body, main: ['Choisis un jour', () => {}, true] };
       const x = make(''), no = { label: 'Annuler', run: () => { v.days = asMap(all); v.take.clear(); v.add = []; v.tasks = false; paint(); } };
       if (x.r.busy) { const y = make('move'); return { title, body, strong: `${mineToo ? 'Tu es' : `${who} est`} déjà ${clashText(x.r.busy)}.`, note: sideNotes(y.r, p.project_id, want).join(' '), main: [mineToo ? 'Me déplacer ici' : `Déplacer ${who} ici`, b => gesture(b, y.g)], more: [no] }; }
-      return { title, body, note: moved ? sideNotes(x.r, p.project_id, want).join(' ') : '', main: ['Enregistrer', b => gesture(b, x.g)], more: [no] };
+      return { title, body, note: moved ? sideNotes(x.r, p.project_id, want).join(' ') : '', main: ['Enregistrer', b => { if (written(v)) { const y = make(''); return y.g ? gesture(b, y.g) : paint(); } gesture(b, x.g); }], more: [no] };
     },
     // il en reste, ou il n'est pas venu : ce qui reste, et quand il revient
     again: (m, v) => { const p = m0(v.id); if (!p) return { title: "Ce passage n'existe plus.", body: '' }; const who = whoName(p), done = tasksOf(p).filter(t => t.done), t = m.today, past = p.days.filter(x => x.d <= t), van = planCan('contractors');
@@ -2408,7 +2416,7 @@ function openBench(host, h, village, app, start = null) {
         strong: b0 ? `Impossible : déjà à ${where(b0.project_id)} ${E.dayWord(b0.d, t)}.` : '', note: x && !b0 ? sideNotes(x.r, p.project_id, days).join(' ') : '', main: [days ? 'Décaler' : 'Touche un jour', b => gesture(b, x.g), !days || !!b0] }; },
     // decaler tout un chantier
     shift: (m, v) => { const p = proj(v.id), t = m.today; if (!p) return { title: "Ce chantier n'existe plus.", body: '' }; v.from ||= E.fromDay(t, clock());
-      v.pick ||= new Set(h.passages.filter(x => x.project_id === v.id && x.user_id && upTo(x, v.from).length).map(x => x.id));
+      v.pick ||= new Set(h.passages.filter(x => x.project_id === v.id && x.user_id && upTo(x, v.from).length).map(x => x.id)); v.was ||= shiftSig(v);
       if (m.bad('assignments')) return { title: `Décaler ${p.name}`, body: oops('assignments') };
       const r = once(v, ['calc', v.gap, [...v.pick]], () => E.shiftSite({ ...world(), site: v.id, from: v.from, gap: v.gap, pick: v.pick })), n = r.rows.filter(x => !x.hit && !x.still && v.pick.has(x.p.id)).length, g = () => once(v.r1 ||= {}, ['shift', v.gap, [...v.pick]], () => G.passages(r, `${plural(n, 'passage')} décalé${n > 1 ? 's' : ''} sur ${p.name}.`, { after: v.gone ? () => { leave()(); v.gone(); } : leave() })), by = v.gap.week ? v.gap.week * 7 : v.gap.work;
       return { title: v.asked ? 'Décaler aussi les passages\u00a0?' : `Décaler ${p.name}`, body: (v.asked ? para(`Tu as changé les dates de ${esc(p.name)}. Coche ceux qui suivent.`) : seg('De combien', [[1, '1 jour'], [2, '2 jours'], [7, '1 semaine'], [-1, '1 jour plus tôt']], by, (b, k) => { v.gap = Math.abs(k) === 7 ? { week: k / 7 } : { work: k }; paint(); }, 'by'))
@@ -2416,11 +2424,14 @@ function openBench(host, h, village, app, start = null) {
         main: [n ? `Décaler ${plural(n, 'passage')}` : 'Touche qui décaler', b => gesture(b, g()), !n], more: v.asked ? [{ label: 'Ne rien décaler', run: () => host.closest('[data-modal]')?.remove() }] : [] }; },
     // terminer un chantier qui a encore des jours prevus
     close: (m, v) => { const p = proj(v.id), t = m.today; if (!p) return { title: "Ce chantier n'existe plus.", body: '' }; if (m.bad('assignments')) return { title: p.name, body: oops('assignments') }; const r = once(v.r1 ||= {}, ['clear'], () => E.clearSite({ ...world(), site: v.id, from: addDays(t, 1) }));
-      if (!r.count) return { title: `Terminer ${p.name}\u00a0?`, body: para('Plus aucun jour prévu.'), main: ['Terminer le chantier', b => gesture(b, once(v, ['finish', p.status], () => G.finish(p)))], more: [{ label: 'Annuler', run: back }] };
-      return { title: r.count > 1 ? `${r.count} jours encore prévus sur ${p.name}` : `Un jour encore prévu sur ${p.name}`, body: para(`${esc(E.list([...new Set(h.passages.filter(x => x.project_id === v.id && upTo(x, addDays(t, 1)).length).map(x => whoName(x, true)))]))}. Si le chantier est terminé, ces jours s'en vont du planning.`), main: ['Les retirer et terminer', b => gesture(b, once(v, ['finish', p.status], () => G.finish(p, r)))], more: [{ label: 'Annuler', run: back }] }; },
+      // le meme envoi tant qu'on ne sait pas s'il est passe ; un nouveau sinon
+      v.was ||= isShut(p) ? 'en_cours' : p.status; const end = b => gesture(b, v.g ||= { ...G.finish(p, v.was), done: (ok, note) => { if (ok || !note?.retry) v.g = null; } });
+      if (!r.count) return { title: `Terminer ${p.name}\u00a0?`, body: para('Plus aucun jour prévu.'), main: ['Terminer le chantier', end], more: [{ label: 'Annuler', run: back }] };
+      return { title: r.count > 1 ? `${r.count} jours encore prévus sur ${p.name}` : `Un jour encore prévu sur ${p.name}`, body: para(`${esc(E.list([...new Set(h.passages.filter(x => x.project_id === v.id && upTo(x, addDays(t, 1)).length).map(x => whoName(x, true)))]))}. Si le chantier est terminé, ces jours s'en vont du planning.`), main: ['Les retirer et terminer', end], more: [{ label: 'Annuler', run: back }] }; },
   };
   const payNow = (b, p) => gesture(b, { ...once(ui.view, ['pay', p.id], () => G.review(p, 'ok', { last: true }, `${whoName(p)} a fini à ${where(p.project_id)}. C'est à payer.`)), after: leave(ui.view.name === 'last' && ui.back[ui.back.length - 1]?.name === 'passage' ? 2 : 1) });
   const openShift = (id, more = {}) => go({ name: 'shift', id, gap: { work: 1 }, ...more });
+  const shiftSig = v => JSON.stringify([v.gap, [...(v.pick || [])].sort()]);
   const finishSite = async (b, p) => {
     if ((ui.sending || ui.slides.size) && !(await flush())) return; if (locked()) return;
     wait(b, 'Je vérifie…'); const ok = await readSite(p.id) && !loadFailed.has('assignments'); free(); ui.until = 0; if (!host.isConnected) return;
@@ -2458,7 +2469,8 @@ function openBench(host, h, village, app, start = null) {
     give: (m, v) => { const x = m.todos.find(y => y.id === v.id); if (!x) return { title: 'Cette tâche n\'existe plus.', body: '' };
       // confiee depuis la file, c'est regle pour aujourd'hui : la carte ne revient que demain si la tache est toujours en retard
       const queued = v.queued ??= ui.back[ui.back.length - 1]?.name === 'queue', held = (g, n = 1) => { const key = `todo:${x.id}`; return { ...g, row: null, queued, apply: r => { if (queued) setLater(`hold:${key}`, true); return g.apply(r); }, revert: r => { if (queued) setLater(`hold:${key}`, false); g.revert(r); }, after: leave(n) }; };
-      const wrap = g => held(g, 2), mineIs = y => x.passage_id === y.id; if (x.passage_id && !m0(x.passage_id)) siteRead(x.project_id);
+      // la tache a ete retiree du lot en route : elle n'est confiee a personne, sa carte reste
+      const wrap = (g, take) => take.has(x.id) ? held(g, 2) : { ...g, after: leave(2) }, mineIs = y => x.passage_id === y.id; if (x.passage_id && !m0(x.passage_id)) siteRead(x.project_id);
       const give = (b, id) => (x.assigned_to || null) === id ? back() : gesture(b, held(G.todoSet(x, 'assigned_to', id, id ? `Confié à ${id === me ? 'toi' : firstName(id)} : ${x.title}` : `Confié à personne en particulier : ${x.title}`)));
       const join = (b, p) => mineIs(p) ? back() : gesture(b, held(once(v, ['join', p.id], () => G.passages(E.change({ ...world(), p, want: { take: [x.id] } }), `${whoName(p, true)}, ${span(upTo(p).length ? upTo(p) : p.days)} : ${x.title}`))));
       const site = x.project_id && m.active.some(p => p.id === x.project_id), coming = test => site ? visitsOf(p => p.project_id === x.project_id && test(p) && p.state !== 'verifie') : [];
@@ -2642,7 +2654,7 @@ function openBench(host, h, village, app, start = null) {
   host.addEventListener('shown', () => { shown = true; if (ui.fold) paint(); measure(); follow(); });
   paint(true);
   return {
-    paint, repaint, count: () => queue().length, busy: () => ui.busy, dirty: () => { const v = ui.view, sure = same(asDays(v.days || {})); return v.name === 'plan' ? !!(v.who.length && v.site || (v.neuName || '').trim()) : v.name === 'again' ? v.left.size > 0 || sure !== same((m0(v.id)?.days || []).filter(x => x.d > todayISO())) : v.name === 'slide' ? !!v.to : !!(v.take?.size || v.add?.length || (v.text || '').trim() || v.base && v.days && v.base !== sure); }, place: (site, only = '') => openPlan([], site, { only }), shift: (id, more) => openShift(id, more), see,
+    paint, repaint, count: () => queue().length, busy: () => ui.busy, dirty: () => { const v = ui.view, sure = same(asDays(v.days || {})); return v.name === 'plan' ? !!(v.who.length && v.site || (v.neuName || '').trim()) : v.name === 'again' ? v.left.size > 0 || sure !== same((m0(v.id)?.days || []).filter(x => x.d > todayISO())) : v.name === 'slide' ? !!v.to : v.name === 'shift' ? !!v.was && v.was !== shiftSig(v) : !!(v.take?.size || v.add?.length || (v.text || '').trim() || v.base && v.days && v.base !== sure); }, place: (site, only = '') => openPlan([], site, { only }), shift: (id, more) => openShift(id, more), see,
     tap(key, keys) { if (ui.busy && !ui.sending) return;
       if (ui.view.name === 'plan' && ui.view.who.length && key.startsWith('site:')) return pickSite(ui.view, key.slice(5));   // on peut aussi toucher l'immeuble
       ui.back = []; go(sheetOf(key), false); if (keys) $('.et-title', host)?.focus({ preventScroll: true }); },
@@ -2688,7 +2700,7 @@ async function renderPage(force=false) {
   const host = $('#page');
   if (!host) return;
   home?.close(); home = null; renderTurn++;
-  if (behind) { force = true; behind = false; }   // quelque chose a change depuis la derniere lecture
+  if (behind) { force = true; behind = false; allStale(); }   // quelque chose a change depuis la derniere lecture
   host.innerHTML = '';
   if (state.profile.role === 'super_admin') await renderAdminPage(host, force);
   else if (state.page === 'dashboard') await renderDashboard(host, force);
@@ -3097,7 +3109,7 @@ async function adminLog(wrap) {
 let renderTurn = 0;
 async function renderDashboard(host, force) {
   const node = tpl('tpl-page-dashboard'), turn = ++renderTurn;
-  if (force || !state.projects.length || loadFailed.has('projects')) await loadProjects();
+  if (needProjects(force)) await loadProjects();
   const projects = state.projects;
 
   const isSuper = false;   // le super-admin a son propre espace (renderAdminPage)
@@ -3318,7 +3330,7 @@ async function renderProjects(host, force) {
   const thisWeek = mondayOf(todayISO());
   const readNext = () => loadPlanning(thisWeek, addDays(thisWeek, 60), () => null);
   let [, , coming] = await Promise.all([
-    (force || !state.projects.length) ? loadProjects() : null,
+    needProjects(force) ? loadProjects() : null,
     loadMembers(force),
     readNext(),
     canManage() ? loadTable('project_contractors', force) : null,
@@ -3437,13 +3449,13 @@ async function openBenchSheet(title, start, { site = null, who = null, changed =
   $('.et-title', host)?.focus({ preventScroll: true });
 }
 const openProgress = (p, changed) => openBenchSheet('Avancement', { name: 'site', id: p.id }, { site: p.id, changed,
-  closed: () => { changed(); document.querySelector(`.progress-open[data-site="${CSS.escape(p.id)}"]`)?.focus({ preventScroll: true }); } });   // la liste vient d'etre redessinee : on retrouve le bouton du meme chantier
+  closed: () => { const free = !document.activeElement || document.activeElement === document.body; changed(); if (free) document.querySelector(`.progress-open[data-site="${CSS.escape(p.id)}"]`)?.focus({ preventScroll: true }); } });   // la liste vient d'etre redessinee : on retrouve le bouton du meme chantier
 const openVisits = (p, opts = {}) => openBenchSheet('Planning', { name: 'visits', id: p.id }, { site: p.id, ...opts });
 // Les jours d'un chantier (ou d'un intervenant) ; null si la base n'a pas repondu
 const passagesOf = async (site, who = null, from = todayISO()) => { const { data, error } = await askPlanning(from, addDays(todayISO(), 400), site, who); return error ? null : data || []; };
 const dayCount = list => new Set(list.flatMap(p => p.days.map(x => `${p.id}${x.d}`))).size;
 // Un envoi du planning hors de l'établi, renvoye une fois si la reponse se perd
-async function sendPassages(items) { const key = crypto.randomUUID(), go = () => ask(supa.rpc('write_passages', { p_key: key, p_items: items })); try { return await go(); } catch (e) { if (!isNetError(e)) throw e; return go(); } }
+async function sendPassages(items, key = crypto.randomUUID()) { const go = () => ask(supa.rpc('write_passages', { p_key: key, p_items: items })); try { return await go(); } catch (e) { if (!isNetError(e)) throw e; return go(); } }
 // Une question, un bouton qui dit ce qu'il fait : rend vrai si on l'a touche
 const askSheet = (title, text, yes, no = 'Annuler') => new Promise(done => { const el = openSheet(title, `<div class="px-2 space-y-4 pb-2"><p class="text-sm text-slate-300">${escapeHtml(text)}</p><button type="button" data-yes class="w-full bg-brand-500 hover:bg-brand-400 text-onbrand font-bold py-3 rounded-xl transition">${escapeHtml(yes)}</button><button type="button" data-action="close" class="w-full bg-ink-700 hover:bg-ink-600 font-bold py-3 rounded-xl transition">${escapeHtml(no)}</button></div>`), gone = el.remove.bind(el); let said = false;
   el.remove = () => { gone(); done(said); }; $('[data-yes]', el).addEventListener('click', () => { said = true; el.remove(); }); });
@@ -3519,16 +3531,21 @@ function openProjectModal(p) {
     btn.disabled = false; btn.textContent = 'Enregistrer';
     if (res.error) { notify(res.error.message, 'error'); return; }
     const was = p?.status, reopen = () => swapRow('projects', p.id, { status: payload.status }, { status: was });
-    if (left?.items.length) {
-      // le statut est enregistre ; si les jours ne peuvent pas partir, il revient : jamais un planning vide sur un chantier ouvert
-      let why = null; try { sent = await sendPassages(left.items); } catch (e) { why = e; }
+    if (shutting) {
+      // le statut est enregistre : plus personne ne peut ajouter de jour. On relit, pour retirer aussi ce qu'un collegue a place pendant la question.
+      // Si les jours ne peuvent pas partir, le statut revient : jamais un planning vide sur un chantier ouvert
+      const key = crypto.randomUUID(), clear = async () => { if (!left) { const now = await passagesOf(p.id), todos = await loadTable('todos', true); if (!now || loadFailed.has('todos')) throw new Error('Failed to fetch'); left = E.clearSite({ passages: now, todos, site: p.id, from: addDays(today, 1) }); } return left.items.length ? sendPassages(left.items, key) : { ok: true }; };
+      const lost = `${p.name} est terminé, mais le réseau a coupé : ses jours sont peut-être encore au planning.`, again = async () => { try { const r = await clear(); cache.todos = null; notify(r.ok ? `${p.name} est terminé, plus aucun jour prévu.` : `Le planning a changé entre-temps : vérifie les jours de ${p.name}.`, r.ok ? 'success' : 'error'); renderPage(true); } catch (e) { isNetError(e) ? notify(lost, 'error', { label: 'Réessayer', run: again }) : notify(friendly(e.message), 'error'); } };
+      let why = null; left = null; try { sent = await clear(); } catch (e) { why = e; }
       cache.todos = null;
-      if (!sent?.ok) { state.projects = []; if (why && isNetError(why)) { notify(`${p.name} est terminé, mais le réseau a coupé : vérifie ses jours dans le planning.`, 'error'); close(); return renderPage(true); }
+      if (!sent?.ok) { await loadProjects(); if (why && isNetError(why)) { notify(lost, 'error', { label: 'Réessayer', run: again }); close(); return renderPage(true); }
         const back = await reopen().catch(() => 'moved'); return stop(back === 'moved' ? `${p.name} est terminé, mais ses jours sont encore au planning.` : 'Le planning vient de changer, le chantier reste ouvert. Recommence.'); }
-      notify(`${p.name} est terminé. ${left.count > 1 ? `${left.count} jours retirés` : 'Un jour retiré'} du planning.`, 'success', { label: 'Annuler', run: async () => {
+      const undoKey = crypto.randomUUID(), undo = async () => {
         try { if (await reopen() === 'moved') return notify("Ça a changé entre-temps, rien n'a été annulé.", 'info');
-          const back = await sendPassages(left.undo(sent)); notify(back.ok ? `${p.name} est rouvert, avec ses jours.` : `${p.name} est rouvert, mais le planning a changé entre-temps : remets ses jours.`, back.ok ? 'success' : 'error');
-        } catch (e) { notify(friendly(e.message), 'error'); } cache.todos = null; state.projects = []; renderPage(true); } });
+          const back = left.items.length ? await sendPassages(left.undo(sent), undoKey) : { ok: true }; notify(!back.ok ? `${p.name} est rouvert, mais le planning a changé entre-temps : remets ses jours.` : left.items.length ? `${p.name} est rouvert, avec ses jours.` : `${p.name} est rouvert.`, back.ok ? 'success' : 'error');
+        } catch (e) { if (isNetError(e)) return notify("Pas de réseau. L'annulation n'est peut-être pas passée.", 'error', { label: 'Réessayer', run: undo }); notify(friendly(e.message), 'error'); }
+        cache.todos = null; renderPage(true); };
+      notify(`${p.name} est ${payload.status === 'archive' ? 'archivé' : 'terminé'}.${left.items.length ? ` ${left.count > 1 ? `${left.count} jours retirés` : 'Un jour retiré'} du planning.` : ''}`, 'success', { label: 'Annuler', run: undo });
     } else notify(p ? 'Chantier mis à jour' : (payload.start_date
       ? `Chantier créé, à partir du ${fmtShort(payload.start_date)}. Place maintenant quelqu'un dessus.`
       : 'Chantier créé. Place maintenant quelqu\'un dessus.'), 'success');
@@ -3606,13 +3623,17 @@ const TABLE_ORDER = {
 // et la lecture suivante reessaie.
 const loadFailed = new Set();
 const loadingNow = {};
+// Ce qu'un collegue a change depuis : chaque table reste a relire jusqu'a ce qu'une lecture reussisse, meme si on passe d'abord par une autre page
+const stale = new Map(); let staleTurn = 0;
+const allStale = () => { staleTurn++; ['projects', ...Object.keys(TABLE_ORDER), 'members'].forEach(k => stale.set(k, staleTurn)); };
+const needProjects = force => force || !state.projects.length || loadFailed.has('projects') || stale.has('projects');
 const TABLE_WORDS = { tools: 'les outils', materials: 'le matériel', todos: 'les tâches', announcements: 'les messages', contractors: 'les intervenants', project_contractors: 'les intervenants', projects: 'les chantiers', assignments: 'le planning', members: "l'équipe", project_steps: "l'avancement", project_progress: "l'avancement" };
 // `query` : une fonction qui lance la lecture. `held` : rend ce qu'on a deja, au moment de l'echec (un geste a pu passer pendant la lecture) ; sans reseau, on le garde plutot que de vider l'ecran.
 let staleAt = 0, fellBack = 0;   // fellBack : combien de lectures ont du garder l'ancien
 async function readTable(key, query, held = () => null) {
   const who = state.user?.id;
   for (let tries = 0; ; tries++) {
-    const at = writes, { data, error } = await query();
+    const at = writes, mark = stale.get(key), { data, error } = await answered(query());
     if (who !== state.user?.id) return [];          // quelqu'un d'autre s'est connecte entre-temps
     const old = error && held();
     if (old && !loadFailed.has(key)) { fellBack++;
@@ -3621,11 +3642,12 @@ async function readTable(key, query, held = () => null) {
     }
     if (error) { loadFailed.add(key); notify(`Je n'ai pas pu lire ${TABLE_WORDS[key]}. ${friendly(error.message)}`, 'error'); return []; }
     if (at !== writes && tries < 3) continue;
-    loadFailed.delete(key);
+    loadFailed.delete(key); if (stale.get(key) === mark) stale.delete(key);
     return data || [];
   }
 }
 async function loadTable(table, force=false) {
+  force ||= stale.has(table);
   if (!force && cache[table] && !loadFailed.has(table)) return cache[table];
   if (!force && loadingNow[table]) return loadingNow[table];
   const [col, asc] = TABLE_ORDER[table];
@@ -3634,7 +3656,7 @@ async function loadTable(table, force=false) {
   try { return await job; } finally { if (loadingNow[table] === job) delete loadingNow[table]; }
 }
 async function loadMembers(force=false) {
-  if (!force && cache.members && !loadFailed.has('members')) return cache.members;
+  if (!force && cache.members && !loadFailed.has('members') && !stale.has('members')) return cache.members;
   if (!state.company) { cache.members = []; return []; }
   const who = state.user?.id, co = state.company.id, rows = await readTable('members', () => supa.from('profiles')
     .select('id, first_name, last_name, email, role, status')
@@ -3789,7 +3811,7 @@ async function saveRow(table, payload, existing) {
   const res = existing
     ? await supa.from(table).update(payload).eq('id', existing.id)
     : await supa.from(table).insert({ ...payload, company_id: state.company?.id });
-  if (res.error) { notify(res.error.message, 'error'); return false; }
+  if (res.error) { notify(friendly(res.error.message), 'error'); if (existing && !isNetError(res.error)) { cache[table] = null; renderPage(); } return false; }   // refuse : un collegue l'a peut-etre changee, la prochaine ouverture montre la vraie
   notify(existing ? 'Modifications enregistrées' : 'Ajouté', 'success');
   cache[table] = null;
   renderPage();
@@ -3809,7 +3831,7 @@ async function deleteRow(table, row, label) {
 async function renderModule(host, mod, force) {
   const node = tpl('tpl-page-module');
   await Promise.all([
-    (force || !state.projects.length) ? loadProjects() : null,
+    needProjects(force) ? loadProjects() : null,
     loadMembers(force),
     loadTable(mod.table, force),
     ...(mod.extra || []).map(t => loadTable(t, force)), mod.before?.(),
@@ -4227,7 +4249,8 @@ const MODULES = {
           const step = form.elements.step_id, fill = now => { const list = site.value ? projectSteps(site.value) : [];
             step.innerHTML = [...list.map(x => [x.id, x.name]), ['', NO_STEP]].map(([v, l]) => `<option value="${escapeHtml(v)}">${escapeHtml(l)}</option>`).join(''); step.value = list.some(x => x.id === now) ? now : ''; step.closest('div').hidden = !list.length; };
           fill(row?.step_id); site.addEventListener('change', () => fill(row?.project_id === site.value ? row.step_id : lsGet(`gc.v.step.${site.value}`) || projectSteps(site.value).find(x => x.percent < 100)?.id)); },
-        onSubmit: p => { if (!projectSteps(row?.passage_id ? row.project_id : p.project_id).length && !row?.step_id) delete p.step_id; else if (p.project_id && !row) lsSet(`gc.v.step.${p.project_id}`, p.step_id || '-');
+        onSubmit: p => { if (row && loadFailed.has('project_steps') && (!('project_id' in p) || (p.project_id || null) === (row.project_id || null))) delete p.step_id;   // pas lue, donc pas choisie
+          if (!projectSteps(row?.passage_id ? row.project_id : p.project_id).length && !row?.step_id) delete p.step_id; else if (p.project_id && !row) lsSet(`gc.v.step.${p.project_id}`, p.step_id || '-');
           if (row) { const moved = 'project_id' in p && (p.project_id || null) !== (row.project_id || null); Object.keys(p).forEach(k => { if ((p[k] || null) === (row[k] || null) && !(k === 'step_id' && moved)) delete p[k]; }); if (!Object.keys(p).length) return true; }   // un collegue a pu la donner a quelqu'un entre-temps
           return saveRow('todos', p, row); },
         onDelete: row && (() => deleteRow('todos', row, row.title)),
@@ -4336,7 +4359,7 @@ async function addJournalEntry(project, content, file) {
 // Bouton photo de la barre du bas : on prend la photo d'abord, on choisit le chantier ensuite
 // projectId : chantier deja choisi ; stay : rester ou l'on est au lieu d'ouvrir le journal (renvoie le chantier une fois la photo partie)
 async function openQuickPhoto(file, { projectId = null, stay = null } = {}) {
-  if (!state.projects.length) await loadProjects();
+  if (needProjects()) await loadProjects();
   // Les chantiers ouverts d'abord ; celui ou je suis place aujourd'hui est propose d'office
   const open = state.projects.filter(p => !['termine', 'archive'].includes(p.status));
   const list = [...(open.length ? open : state.projects)];
@@ -5071,7 +5094,7 @@ async function logout() {
 // Plus rien de la personne precedente en memoire
 function wipe() {
   home?.close(); home = null; renderTurn++;
-  rewards = null; rewardsLoading = null; clearTimeout(settleTimer); notifs = []; pulse = null; behind = false; seenPassages.clear();
+  rewards = null; rewardsLoading = null; clearTimeout(settleTimer); notifs = []; pulse = null; behind = false; stale.clear(); seenPassages.clear();
   state.user = state.profile = state.company = null; state.plan = null; state.sponsor = null;
   state.projects = [];
   Object.keys(cache).forEach(k => cache[k] = null);

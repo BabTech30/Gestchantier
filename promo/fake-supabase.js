@@ -161,7 +161,7 @@ function adopt() { [...db.assignments].sort((a, b) => a.day.localeCompare(b.day)
   a.passage_id = p.id; a.contractor_id = null; }); }
 function follow(t, was) {
   if (was?.passage_id && t.passage_id === was.passage_id && (t.project_id !== was.project_id || t.assigned_to !== was.assigned_to)) t.passage_id = null;
-  if (!t.passage_id) { if (was?.passage_id && !t.done) { if (t.assigned_to === was.assigned_to) t.assigned_to = null; if (t.due_date === was.due_date) t.due_date = was.own_due || null; } t.own_due = null; return; }
+  if (!t.passage_id) { if (was?.passage_id) { if (t.assigned_to === was.assigned_to && !t.done) t.assigned_to = null; if (t.due_date === was.due_date) t.due_date = was.own_due || null; } t.own_due = null; return; }
   const p = db.passages.find(x => x.id === t.passage_id); t.own_due = was?.passage_id ? was.own_due : t.due_date || null; t.assigned_to = p.user_id; if (!t.done) t.due_date = least(t.own_due, lastOf(p.id)); }
 function putTodo(t, patch) { const was = { ...t }; Object.assign(t, { updated_at:new Date().toISOString() }, patch); follow(t, was);
   const p = t.passage_id && t.done !== was.done && db.passages.find(x => x.id === t.passage_id); if (!p?.contractor_id) return;
@@ -185,7 +185,7 @@ function writePassages({ p_key, p_items }) {
   let moved = p_items.filter(x => (get(x.id)?.rev ?? null) !== (x.seen ?? null)).map(x => x.id);
   if (!moved.length) moved = p_items.flatMap(x => (x.take || []).map(id => db.todos.find(t => t.id === id)?.passage_id).filter(o => o && !ids.includes(o)));
   if (moved.length) return { data:{ moved }, error:null };
-  const before = Object.fromEntries(p_items.map(x => get(x.id)).filter(p => p?.contractor_id).map(p => [p.id, daysOf(p.id).length])), saved = JSON.stringify(KEPT.map(k => db[k])), back = () => { JSON.parse(saved).forEach((rows, i) => { db[KEPT[i]].length = 0; db[KEPT[i]].push(...rows); }); }, steps = [], lines = [];
+  const before = Object.fromEntries(p_items.map(x => get(x.id)).filter(p => p?.contractor_id).map(p => [p.id, daysOf(p.id).length])), kept = Object.fromEntries(p_items.map(x => get(x.id)).filter(p => p?.contractor_id).map(p => [p.id, p.line_id])), saved = JSON.stringify(KEPT.map(k => db[k])), back = () => { JSON.parse(saved).forEach((rows, i) => { db[KEPT[i]].length = 0; db[KEPT[i]].push(...rows); }); }, steps = [], lines = [];
   const stop = m => { back(); return bad(m); };
   for (const x of p_items) { let p = get(x.id);
     for (const t of x.free || []) { const o = db.todos.find(y => y.id === t.id && y.passage_id === x.id); if (o) { putTodo(o, { passage_id:null }); if (t.assigned_to && !o.done) o.assigned_to = t.assigned_to; } }
@@ -194,7 +194,7 @@ function writePassages({ p_key, p_items }) {
     if (x.gone) { if (p) { const line = p.line_id; dropPassage(p); if (x.unline && !db.passages.some(q => q.line_id === line)) { const i = db.project_contractors.findIndex(l => l.id === line && l.price_ht == null && !l.notes); if (i >= 0) db.project_contractors.splice(i, 1); } } continue; }
     if (x.contractor_id && !myPlan().plan.contractors) { let max = Math.max(before[x.id] ?? -1, ...[...sends.values()].map(s => s.days[x.id] ?? -1)); if (max < 0 && !x.days.length && p_items.some(y => { const q = get(y.id); return q?.contractor_id === x.contractor_id && q.project_id === x.project_id; })) max = 0; if (max < 0 || x.days.length > max) return stop('Les intervenants font partie des offres Pro et Équipe. Regarde « Mon offre ».'); }
     if (!p) { const pr = db.projects.find(y => y.id === x.project_id); if (!pr) return stop("Ce chantier n'existe plus."); let line = null;
-      if (x.contractor_id) { const c = db.contractors.find(y => y.id === x.contractor_id); if (!c) return stop("Cet intervenant n'est plus dans ton carnet."); line = db.project_contractors.filter(l => l.contractor_id === c.id && l.project_id === pr.id && l.status !== 'paye').at(-1);
+      if (x.contractor_id) { const c = db.contractors.find(y => y.id === x.contractor_id); if (!c) return stop("Cet intervenant n'est plus dans ton carnet."); const old = [...sends.values()].reverse().map(z => z.lines?.[x.id]).find(Boolean); line = db.project_contractors.find(l => l.id === old && l.contractor_id === c.id && l.project_id === pr.id) || db.project_contractors.filter(l => l.contractor_id === c.id && l.project_id === pr.id && l.status !== 'paye').at(-1);
         if (!line) { db.project_contractors.push(line = { id:'pc-' + (n++), company_id:C, project_id:pr.id, contractor_id:c.id, role:c.trade, price_ht:null, status:'prevu', notes:null, created_at:now }); lines.push(x.id); } }
       db.passages.push(p = { id:x.id, company_id:C, project_id:pr.id, user_id:x.user_id || null, contractor_id:x.contractor_id || null, line_id:line?.id || null, state:'prevu', created_at:now, created_by:uid }); }
     else { const keep = db.assignments.filter(a => a.passage_id !== p.id || x.days.some(d => same(d, a))); db.assignments.length = 0; db.assignments.push(...keep); }
@@ -212,7 +212,7 @@ function writePassages({ p_key, p_items }) {
     db.todos.filter(t => t.passage_id === p.id && !t.done).forEach(t => { t.due_date = least(t.own_due, lastOf(p.id)); });
     if (p.contractor_id) { if (db.todos.some(t => t.passage_id === p.id && !t.done)) { p.state = 'prevu'; const l = db.project_contractors.find(y => y.id === p.line_id); if (l.status === 'termine') l.status = 'en_cours'; } else if (x.state) p.state = x.state; } }
   const answer = { ok:true, at:new Date().toISOString(), items: ids.map(get).filter(Boolean).map(p => ({ id:p.id, rev:p.rev, state:p.state })), steps, lines };
-  sends.set(p_key, { answer, days:before }); pulse(); return { data:answer, error:null }; }
+  sends.set(p_key, { answer, days:before, lines:kept }); pulse(); return { data:answer, error:null }; }
 function reviewPassage({ p_key, p_id, p_seen, p_action, p_open = null, p_last = false }) {
   if (!manages()) return bad('Réservé au patron et aux chefs.'); if (sends.has(p_key)) return { data:{ ...sends.get(p_key).answer, again:true }, error:null };
   const p = db.passages.find(x => x.id === p_id && x.contractor_id); if (!p || p.rev !== p_seen) return { data:{ moved:true }, error:null };
@@ -228,8 +228,9 @@ function reviewPassage({ p_key, p_id, p_seen, p_action, p_open = null, p_last = 
   else done = false;
   if (done) { p.rev = rev++; pulse(); } const answer = { ok:done, rev:p.rev, state:p.state, line:l.status, others:others() }; sends.set(p_key, { answer, days:{} }); return { data:answer, error:null }; }
 const offline = { data:null, error:{ message:'TypeError: Failed to fetch' } };
-const netFault = async (write, run, name) => { (window.__calls ||= []).push(name); await window.__before?.(name);
-  const m = window.__net; if (m === 'tout' || (write && m === 'avant')) return offline;
+// __fail(nom, arguments) : 'avant', 'apres', 'tout' ou 'pend' (jamais de reponse) pour une demande precise
+const netFault = async (write, run, name, args) => { (window.__calls ||= []).push(name); await window.__before?.(name);
+  const own = window.__fail?.(name, args), m = own || window.__net; if (own === 'pend') return new Promise(() => {}); if (m === 'tout' || (own && m === 'avant') || (write && m === 'avant')) return offline;
   const r = await run(); return write && m === 'apres' ? offline : r; };
 window.__db = db;
 class Q {
@@ -271,7 +272,10 @@ class Q {
         if (old && this.opt.ignoreDuplicates) return; if (old) { Object.assign(old, p); hit.push(old); } else { const r = mk(p); tbl.push(r); hit.push(r); } });
       return out(hit); }
     if (this.op==='insert') { const rows=[].concat(this.payload).map(mk); if (this.t === 'todos') rows.forEach(t => follow(t, null)); tbl.push(...rows); return { data:rows[0], error:null }; }
-    if (this.op==='update') { const rows = tbl.filter(match); rows.forEach(r => this.t === 'todos' ? putTodo(r, this.payload) : Object.assign(r, { updated_at:new Date().toISOString() }, this.payload)); return out(rows); }
+    if (this.op==='update') { const rows = tbl.filter(match), v = this.payload;
+      if (this.t === 'todos' && 'due_date' in v && rows.some(r => r.passage_id && !r.done && !v.done && !('passage_id' in v) && !('project_id' in v && v.project_id !== r.project_id) && !('assigned_to' in v && v.assigned_to !== r.assigned_to) && (v.due_date || null) !== r.due_date)) return bad('Cette tâche suit son passage : change ses jours dans le planning.');
+      if (this.t === 'project_contractors' && rows.some(r => ['start_date', 'end_date'].some(k => k in v && (v[k] || null) !== (r[k] || null)))) return bad('Recharge la page : les jours se règlent maintenant dans le planning.');
+      rows.forEach(r => this.t === 'todos' ? putTodo(r, this.payload) : Object.assign(r, { updated_at:new Date().toISOString() }, this.payload)); return out(rows); }
     if (this.op==='delete') { const gone = tbl.filter(match); gone.forEach(r => tbl.splice(tbl.indexOf(r), 1)); cascade(this.t, gone); return out(gone); }
     let rows = tbl.filter(match).map(r => ({...r}));
     if (this.t==='projects_safe') rows.forEach(r => { delete r.budget_ht; delete r.budget_ttc; });
@@ -371,7 +375,7 @@ export function createClient(){
     functions: { invoke: async () => ({ data: { sent: reminders.devices.length ? 1 : 0, removed: 0, failed: 0, devices: reminders.devices.length }, error: null }) },
     storage: { from: () => ({ createSignedUrls: async paths => ({ data: paths.map(path => ({ path, signedUrl: PHOTO })), error:null }),
       upload: async () => ({ data:{}, error:null }), remove: async () => ({ data:[], error:null }) }) },
-    rpc: (fn, a) => netFault(['write_passages', 'review_passage', 'set_todo_done', 'set_progress', 'add_steps', 'set_step_weight', 'drop_steps'].includes(fn), () => rpc(fn, a), 'rpc:' + fn),
+    rpc: (fn, a) => netFault(['write_passages', 'review_passage', 'set_todo_done', 'set_progress', 'add_steps', 'set_step_weight', 'drop_steps'].includes(fn), () => rpc(fn, a), 'rpc:' + fn, a),
   };
   async function rpc(fn, a) {
       if (['add_steps', 'set_progress', 'set_step_weight', 'drop_steps'].includes(fn)) return progressRpc(fn, a);

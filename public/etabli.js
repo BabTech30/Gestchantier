@@ -281,7 +281,7 @@ export function replaceBy({ passages, todos = [], p, user_id, from }) {
 // Enlever quelqu'un d'une journée, où qu'il soit
 export function clearDay({ passages, todos = [], user_id, d }) { const dr = draft(passages, todos); passages.filter(p => p.user_id === user_id && isHere(p, d)).forEach(p => { const c = dr.edit(p); c.days = c.days.filter(x => x.d !== d); }); return dr.end(); }
 // Un chantier se termine : ce qui était encore prévu s'en va
-export function clearSite({ passages, todos = [], site, from }) { const dr = draft(passages, todos), list = passages.filter(p => p.project_id === site && p.days.some(x => x.d >= from)); list.forEach(p => cut(dr, dr.edit(p), todos, from)); return { ...dr.end(), count: new Set(list.flatMap(p => p.days.filter(x => x.d >= from).map(x => x.d))).size }; }
+export function clearSite({ passages, todos = [], site, from }) { const dr = draft(passages, todos), list = passages.filter(p => p.project_id === site && p.state !== 'verifie' && p.days.some(x => x.d >= from)); list.forEach(p => cut(dr, dr.edit(p), todos, from)); return { ...dr.end(), count: new Set(list.flatMap(p => p.days.filter(x => x.d >= from).map(x => x.d))).size }; }
 // Un intervenant doit revenir, on ne sait pas quand. `days` : les jours où il est vraiment venu ; ce qui reste passe dans un passage « date à fixer »
 export function unsure({ passages, todos = [], p, days }) {
   if (!days.length) return change({ passages, todos, p, want: { days: [], state: 'prevu' } });
@@ -308,7 +308,7 @@ export function slide(days, from, gap, min = from) {
 // Tout un chantier. `pick` : les passages choisis. Rend une ligne par passage ({ p, days, hit }) et l'envoi pour ceux qui peuvent bouger ;
 // un passage gêné (déjà pris ailleurs) ne bouge pas.
 export function shiftSite({ passages, todos = [], site, from, gap, pick = null }) {
-  const rows = passages.filter(p => p.project_id === site && p.days.some(x => x.d >= from)).map(p => ({ p, days: slide(p.days, from, gap), hit: null })).map(r => ({ ...r, still: planRows([r]).every((x, i) => x.day === planRows([r.p])[i].day) })), on = r => !r.hit && !r.still && (!pick || pick.has(r.p.id));
+  const rows = passages.filter(p => p.project_id === site && p.state !== 'verifie' && p.days.some(x => x.d >= from)).map(p => ({ p, days: slide(p.days, from, gap), hit: null })).map(r => ({ ...r, still: planRows([r]).every((x, i) => x.day === planRows([r.p])[i].day) })), on = r => !r.hit && !r.still && (!pick || pick.has(r.p.id));
   const look = r => { if (!r.p.user_id) return null; const now = passages.map(q => ({ q, days: rows.find(x => x.p === q && x !== r && on(x))?.days || q.days }));
     for (const { q, days } of now) if (q !== r.p && q.user_id === r.p.user_id) for (const x of r.days) { const y = days.find(z => z.d === x.d && clash(slotOf(z), x.s)); if (y) return { d: x.d, project_id: q.project_id }; } return null; };
   for (let again = true; again;) { again = false; for (const r of rows) if (!r.hit) { const hit = look(r); if (hit) { r.hit = hit; again = true; } } }
