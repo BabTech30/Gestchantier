@@ -112,7 +112,8 @@ function authError(error) {
   if (/IP addresses mismatch/i.test(m))       return 'Ta connexion internet a changé pendant la vérification. Appuie de nouveau sur Valider.';
   if (/invalid totp|mfa.*invalid|code.*invalid/i.test(m)) return 'Code incorrect ou expiré. Réessaie avec le code affiché en ce moment.';
   if (/different from the old/i.test(m))     return 'Choisis un mot de passe différent de l\'ancien.';
-  if (/password/i.test(m))                   return 'Mot de passe refuse : choisis-en un plus long ou plus complexe.';
+  if (/at least \d+ characters/i.test(m))    return 'Mot de passe trop court : 8 caractères minimum.';
+  if (/password/i.test(m))                   return 'Mot de passe refusé : choisis-en un plus long ou plus complexe.';
   return m;
 }
 
@@ -205,7 +206,7 @@ function showAuth() {
     btn.disabled = false; btn.textContent = 'Créer mon compte';
     if (error) { notify(authError(error), 'error'); return; }
     if (!data.session) {
-      notify('Vérifie ton email pour activer ton compte, puis connecte-toi.', 'success');
+      notify('Un email vient de t\'être envoyé : appuie sur le lien qu\'il contient pour activer ton compte. Pense à regarder dans les spams.', 'success');
       setTab('login');
     } else {
       // Mettre a jour le profile avec first_name / last_name

@@ -7,6 +7,7 @@
 
 ## Fait depuis cette analyse
 
+- Emails de compte envoyés depuis `no-reply@babtech.fr` (Resend, domaine vérifié), en français (`docs/emails/`) ; confirmation de l'adresse email obligatoire à l'inscription ; mot de passe de 8 caractères minimum imposé par le serveur.
 - Mot de passe oublié (lien par email), changement de mot de passe dans « Mon compte », mot de passe provisoire créé par le super-admin.
 - Pilotage super-admin : demandes, visites, comptes, fiche complète de chaque entreprise, suspension, journal des actions.
 - Export des données par le patron (« Mon compte »).
