@@ -247,7 +247,7 @@ html.light .et-sl input::-webkit-slider-thumb { border-color:#b45309; } html.lig
 .pl-day.today, .pl-day.today b, .pl-head.today, .pl-head.today b { color:#fbbf24; } html.light :is(.pl-day.today, .pl-day.today b, .pl-head.today, .pl-head.today b) { color:#92400e; }
 .pl-day.rest { background:repeating-linear-gradient(135deg, transparent 0 6px, rgb(var(--ink-600) / .35) 6px 8px); }
 .pl-day.box { border:1px solid rgb(var(--ink-600)); } .pl-day.box:not(.rest) { background:rgb(var(--ink-700) / .6); }
-.pl-strip .pl-day.pl-day[aria-pressed="true"] { background:#f59e0b; border-color:#f59e0b; } .pl-day[aria-pressed="true"]:is(*, .today), .pl-day[aria-pressed="true"]:is(*, .today) b, html.light .pl-day[aria-pressed="true"], html.light .pl-day[aria-pressed="true"] b { color:#04060d; }
+.pl-strip .pl-day.pl-day[aria-pressed="true"] { background:#f59e0b; border-color:#f59e0b; } .pl-day[aria-pressed="true"]:is(*, .today), .pl-day[aria-pressed="true"]:is(*, .today) b, html.light .pl-strip .pl-day.pl-day[aria-pressed="true"], html.light .pl-strip .pl-day.pl-day[aria-pressed="true"] b { color:#04060d; }
 .pl-day:disabled { opacity:.35; cursor:default; } .pl-day[aria-pressed="true"]:disabled { opacity:.55; }
 .pl-arrow { min-width:48px; font-size:22px; line-height:1; }
 .pl-card { padding:6px 16px 8px; border-radius:16px; } .pl-card > header { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:52px; }
@@ -260,11 +260,12 @@ html.light .et-sl input::-webkit-slider-thumb { border-color:#b45309; } html.lig
 .pl-bar > span { -webkit-hyphens:auto; hyphens:auto; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; overflow-wrap:anywhere; } .pl-bar small { display:block; font-size:11px; font-weight:600; }
 .pl-bar.ext { background:#0c4a6e; color:#bae6fd; } html.light .pl-bar.ext { background:#bae6fd; color:#0c4a6e; }
 .pl-hole { min-height:44px; width:100%; border-radius:8px; background:rgb(var(--ink-700) / .35); color:rgb(var(--slate-400)); display:flex; align-items:center; justify-content:center; font-size:18px; }
-.pl-name { font-size:13px; font-weight:600; display:flex; align-items:center; overflow-wrap:anywhere; line-height:1.15; text-align:left; }
+.pl-name { font-size:12px; font-weight:600; align-self:center; overflow-wrap:anywhere; -webkit-hyphens:auto; hyphens:auto; line-height:1.15; text-align:left; }
 .pl-head { text-align:center; font-size:13px; min-height:44px; color:rgb(var(--slate-400)); } .pl-head b { display:block; color:rgb(var(--slate-100)); }
 .pl-weekbox { margin:0 -20px; padding:12px 8px; display:grid; gap:6px; }
 .et-link.pl-bad { color:#fb7185; } html.light .et-link.pl-bad { color:#be123c; }
 @media (min-width:768px) { .pl-weekbox { margin:0; padding:16px; border-radius:16px; } .pl-wk { grid-template-columns:150px repeat(var(--n,5),minmax(0,1fr)); } .pl-bar { font-size:14px; padding:4px 8px; } .pl-name { font-size:15px; } .etabli.in-page .et-foot:has(.et-main) { bottom:12px; } }
+@media (max-width:899px) { .pl-two > .first { order:-1; } }
 @media (min-width:900px) { .in-page .pl-two:not(.one) { grid-template-columns:minmax(0,1fr) 340px; } }
 @media (max-width:767px) and (min-height:560px) {
   .home:has(.etabli:not(.flat):not([hidden])) { padding-bottom:var(--et-h, 0px); }
@@ -272,7 +273,7 @@ html.light .et-sl input::-webkit-slider-thumb { border-color:#b45309; } html.lig
   .et-grip { display:flex; }
   .etabli:not(.flat) .et-body { overflow-y:auto; overscroll-behavior:contain; margin:0 -16px; padding:2px 16px; }
   .etabli.sheet-mode:not(.flat) { max-height:55vh; max-height:min(55dvh, var(--et-max, 100dvh)); }
-  .etabli:not(.flat):is([data-view="works"], [data-view="where"], [data-view="sort"]) { max-height:88vh; max-height:min(calc(100dvh - var(--tab-h, 62px) - var(--sat) - 12px), 88dvh, var(--et-max, 100dvh)); }
+  .etabli:not(.flat):is([data-view="works"], [data-view="where"], [data-view="sort"], [data-view="plan"], [data-view="passage"], [data-view="again"], [data-view="slide"], [data-view="swap"], [data-view="shift"], [data-view="close"], [data-view="last"]) { max-height:88vh; max-height:min(calc(100dvh - var(--tab-h, 62px) - var(--sat) - 12px), 88dvh, var(--et-max, 100dvh)); }
   .etabli:not(.flat) .et-bar { position:static; }
   .etabli:not(.flat)[data-view="day"] { max-height:46vh; max-height:46dvh; }
 }

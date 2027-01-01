@@ -66,13 +66,15 @@ GestChantier-SaaS/
 ## ▶️ Démarrer en local
 
 **Option 1 — Manuel (5 min) :**
-1. Applique les migrations SQL dans Supabase (SQL Editor) **dans l'ordre** : `001`, `002`, puis `004` → `023`.
+1. Applique les migrations SQL dans Supabase (SQL Editor) **dans l'ordre** : `001`, `002`, puis `004` → `025`.
    - `020` = récompenses (série du journal, chantier qui monte, trophées de l'équipe — aucun classement).
    - `021` = rappels (notifications sur le téléphone). Avant de l'exécuter, remplace `TON-PROJET` par la référence de ton projet Supabase,
      puis déploie la fonction `supabase/functions/rappels` **sans** vérification automatique du jeton (`supabase functions deploy rappels --no-verify-jwt`).
      Elle crée elle-même ses clés de signature au premier appel ; aucun secret à saisir.
    - `022` = intervenants et sous-traitants (carnet, rôle et prix par chantier). Visible par le patron et les chefs uniquement.
    - `023` = offres Gratuit / Pro / Équipe en simulation (aucun paiement : le patron demande, le super-admin active, avec une date de fin possible), limites par offre (personnes, chantiers actifs, chefs, intervenants, rappels), encart partenaire de l'offre gratuite, accord « conseils par e-mail » avec lien de désinscription. Les entreprises déjà créées passent en Équipe, les nouvelles démarrent en Gratuit.
+   - `024` = curseur d'avancement par partie de travaux.
+   - `025` = passages : qui vient, où, quels jours, pour quelles tâches (équipe et intervenants). Reprend les plannings déjà saisis. À passer **juste avant** de mettre en ligne l'appli qui va avec.
 2. Crée ton compte super-admin dans Supabase Auth, puis exécute `sql/003_seed_super_admin.sql` (en dernier).
 3. Ouvre `public/app.html` dans un navigateur (double-clic ou `python3 -m http.server` dans `/public`).
 4. Pour utiliser un autre projet Supabase, change `DEFAULT_CFG` (URL + clé publishable) dans `public/app.html`.
@@ -101,6 +103,7 @@ L'app s'installe comme une vraie app native, fonctionne en mode plein écran, et
 | Module | Admin / Chef | Ouvrier |
 |---|---|---|
 | **À prévoir** (tâches) | crée, modifie, assigne, supprime | voit, **coche** les tâches |
+| **Planning** (passages de l'équipe et des intervenants) | place, décale, remplace, valide « C'est fini ? » | consulte le sien et celui de l'équipe, sans les prix |
 | **Matériel** (à commander → commandé → en stock → livré) | gère | consulte |
 | **Outillage** (état + emplacement) | gère | consulte |
 | **Messages** internes | publie, épingle | lit |

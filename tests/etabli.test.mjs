@@ -229,3 +229,15 @@ test('travaux proposés par métier', () => {
   assert.equal(E.stepChoices('Autre').trade.length, 0); assert.equal(E.stepChoices(null).all.length, 8); assert.equal(E.stepChoices('plâtrerie peinture').trade[3][0], 'Plaques'); assert.equal(E.stepChoices('Chauffagiste plombier').trade[1][0], 'Tuyaux');
   const left = E.stepChoices('Peintre', ['peinture ', 'Sols']); assert.ok(!left.trade.some(x => x[0] === 'Peinture') && !left.all.some(x => ['Peinture', 'Sols'].includes(x[0])));
 });
+test('placer : ce qui est vraiment ajouté', () => {
+  const p = [X('a', K, 'Martin', D([0, 'matin'], 1))], w = { passages: p, todos: [] };
+  let r = E.place({ ...w, rows: [row(K, 'Martin', 1)] }); assert.deepEqual([r.items.length, r.added.length], [0, 0], 'déjà prévu : rien à écrire');
+  r = E.place({ ...w, rows: [row(K, 'Martin', 1), row(K, 'Martin', 2)] }); assert.equal(r.added.length, 1, 'un seul jour en plus');
+  r = E.place({ ...w, rows: [row(K, 'Martin', 0, 'aprem')] }); assert.equal(r.added.length, 1, 'une demi-journée en plus compte');
+  r = E.place({ ...w, rows: [row(K, 'Petit', 0, 'jour'), row(K, 'Petit', 1), row(K, 'Petit', 3)], mode: 'keep' }); assert.deepEqual(r.added.map(x => x.s), ['aprem', 'jour'], "l'après-midi libre et le jour libre, pas le jour pris");
+});
+test('« date à fixer » ne se colle pas à un passage daté', () => {
+  const rows = [row({ contractor_id: 'elec' }, 'Martin')];
+  let r = E.place({ passages: [X('a', Elec, 'Martin', D(0))], who: Elec, rows }); assert.equal(r.items.length, 1); assert.notEqual(r.items[0].id, 'a');
+  r = E.place({ passages: [X('a', Elec, 'Martin', [])], who: Elec, rows }); assert.equal(r.items.length, 0, 'déjà noté sans date');
+});

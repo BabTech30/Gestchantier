@@ -64,6 +64,7 @@ create table public.passage_sends (
   key        uuid primary key,
   company_id uuid not null references public.companies(id) on delete cascade,
   answer     jsonb not null,
+  lines      jsonb not null default '{}',                                            -- {passage d'un intervenant : sa ligne de prix AVANT}, pour qu'annuler le remette sur la même
   days       jsonb not null default '{}',                                            -- {passage d'un intervenant : son nombre de jours AVANT}, pour pouvoir annuler sans l'offre
   at         timestamptz not null default now()
 );
@@ -99,21 +100,30 @@ begin
 end $$;
 
 -- Les intervenants qui avaient des dates : leurs jours ouvrés (tous les jours si c'était un week-end). Dates passées : vérifié, pas de fausse alerte.
+-- Commencé sans date de fin : il est peut-être encore là, l'appli demandera « C'est fini ? ».
 -- Sans date, sur un chantier ouvert et encore « prévu » : date à fixer.
 with l as (
   insert into public.passages (company_id, project_id, contractor_id, line_id, state, created_by, created_at)
   select l.company_id, l.project_id, l.contractor_id, l.id,
-         case when l.status in ('termine', 'paye') or p.status in ('termine', 'archive') or coalesce(l.end_date, l.start_date) < current_date then 'verifie' else 'prevu' end, l.created_by, l.created_at
+         case when l.status in ('termine', 'paye') or p.status in ('termine', 'archive') or coalesce(l.end_date, case when l.status = 'prevu' then l.start_date end) < current_date then 'verifie' else 'prevu' end, l.created_by, l.created_at
   from public.project_contractors l join public.projects p on p.id = l.project_id
   where l.start_date is not null or l.end_date is not null or (l.status = 'prevu' and p.status in ('planifie', 'en_cours'))
   returning id, company_id, project_id, contractor_id, line_id)
 insert into public.assignments (company_id, project_id, contractor_id, passage_id, day)
 select l.company_id, l.project_id, l.contractor_id, l.id, d::date
 from l join public.project_contractors c on c.id = l.line_id
-cross join lateral (select coalesce(c.start_date, c.end_date) as a, least(coalesce(c.end_date, c.start_date), coalesce(c.start_date, c.end_date) + 400) as b) r
+cross join lateral (select coalesce(c.start_date, c.end_date) as a, least(coalesce(c.end_date, c.start_date), coalesce(c.start_date, c.end_date) + 2000) as b) r
 cross join lateral generate_series(r.a, r.b, interval '1 day') d
 where extract(isodow from d) <= 5
    or not exists (select 1 from generate_series(r.a, r.b, interval '1 day') w where extract(isodow from w) <= 5);
+-- Une ancienne version de l'appli encore ouverte sur un téléphone écrit ici : on refuse, plutôt que d'enregistrer des dates que personne ne lit
+create or replace function public.line_dates_moved()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  raise exception 'Recharge la page : les jours se règlent maintenant dans le planning.';
+end $$;
+create trigger project_contractors_old_dates before update of start_date, end_date on public.project_contractors
+  for each row when (new.start_date is distinct from old.start_date or new.end_date is distinct from old.end_date) execute function public.line_dates_moved();
 comment on column public.project_contractors.start_date is 'Remplacé par les passages (025). N''est plus lu.';
 comment on column public.project_contractors.end_date   is 'Remplacé par les passages (025). N''est plus lu.';
 
@@ -166,13 +176,16 @@ begin
       if new.assigned_to is not distinct from old.assigned_to then new.assigned_to := null; end if;
       if new.due_date is not distinct from old.due_date then new.due_date := old.own_due; end if;
     end if;
-    new.own_due := null;
+    if tg_op = 'INSERT' or not new.done then new.own_due := null; end if;         -- déjà faite, elle garde en mémoire sa vraie échéance, si on annule
     return new;
   end if;
   select * into p from public.passages where id = new.passage_id;
   if p.id is null or p.company_id <> new.company_id or p.project_id is distinct from new.project_id then
     raise exception 'Ce passage n''est pas sur ce chantier'; end if;
-  if tg_op = 'UPDATE' and old.passage_id is not null then new.own_due := old.own_due; else new.own_due := new.due_date; end if;
+  if tg_op = 'UPDATE' and (old.passage_id is not null or new.done) then new.own_due := old.own_due; else new.own_due := new.due_date; end if;
+  if tg_op = 'UPDATE' and old.passage_id = new.passage_id and not new.done and not old.done and new.due_date is distinct from old.due_date
+     and new.due_date is distinct from least(old.own_due, public.passage_last_day(p.id)) then
+    raise exception 'Cette tâche suit son passage : change ses jours dans le planning.'; end if;
   new.assigned_to := p.user_id;
   if not new.done then new.due_date := least(new.own_due, public.passage_last_day(p.id)); end if;      -- la plus proche des deux ; least ignore les vides
   return new;
@@ -218,7 +231,7 @@ returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   x jsonb; t jsonb; p public.passages; v_co uuid := public.get_my_company_id(); v_pr public.projects;
   v_ids uuid[]; v_moved jsonb; v_busy jsonb; v_steps uuid[] := '{}'; v_lines uuid[] := '{}'; v_step uuid; v_name text; v_line uuid; v_days jsonb; v_out jsonb;
-  v_pro boolean; v_max int; v_before jsonb;
+  v_pro boolean; v_max int; v_before jsonb; v_rows jsonb;
 begin
   if v_co is null or not public.is_company_manager(v_co) then raise exception 'Réservé au patron et aux chefs.'; end if;
   if p_key is null or jsonb_typeof(p_items) is distinct from 'array' or jsonb_array_length(p_items) not between 1 and 100 then raise exception 'Demande invalide'; end if;
@@ -245,7 +258,7 @@ begin
   end if;
   if v_moved is not null then return jsonb_build_object('moved', v_moved); end if;
   v_pro := public.company_can(v_co, 'contractors');
-  select coalesce(jsonb_object_agg(q.id, (select count(*) from public.assignments a where a.passage_id = q.id)), '{}') into v_before
+  select coalesce(jsonb_object_agg(q.id, (select count(*) from public.assignments a where a.passage_id = q.id)), '{}'), coalesce(jsonb_object_agg(q.id, q.line_id), '{}') into v_before, v_rows
     from public.passages q where q.id = any(v_ids) and q.company_id = v_co and q.contractor_id is not null;
 
   -- on vide d'abord, on remplit ensuite : échanger deux personnes ou décaler une semaine ne se marche pas dessus
@@ -278,6 +291,9 @@ begin
       -- sans l'offre, un intervenant peut être décalé, raccourci, retiré ; et annuler remet ce qu'il avait. Pas de jour en plus.
       if not v_pro and coalesce(p.contractor_id::text, x ->> 'contractor_id') is not null then
         select greatest((v_before ->> (x ->> 'id'))::int, max((days ->> (x ->> 'id'))::int)) into v_max from public.passage_sends where company_id = v_co and at > now() - interval '1 day';
+        -- « il reviendra, je ne sais pas quand » : aucun jour en plus, seulement une date à fixer pour quelqu'un qui est déjà là
+        if v_max is null and jsonb_array_length(v_days) = 0 and exists (select 1 from jsonb_array_elements(p_items) e join public.passages q on q.id = (e ->> 'id')::uuid
+             where q.company_id = v_co and q.contractor_id = (x ->> 'contractor_id')::uuid and q.project_id = (x ->> 'project_id')::uuid) then v_max := 0; end if;
         if v_max is null or jsonb_array_length(v_days) > v_max then raise exception 'Les intervenants font partie des offres Pro et Équipe. Regarde « Mon offre ».'; end if;
       end if;
       if p.id is null then
@@ -286,7 +302,10 @@ begin
         v_line := null;
         if x ->> 'contractor_id' is not null then
           if not exists (select 1 from public.contractors where id = (x ->> 'contractor_id')::uuid and company_id = v_co) then raise exception 'Cet intervenant n''est plus dans ton carnet.'; end if;
-          select id into v_line from public.project_contractors where contractor_id = (x ->> 'contractor_id')::uuid and project_id = v_pr.id and status <> 'paye' order by created_at desc limit 1;
+          -- un passage qu'on remet (annuler) retrouve sa ligne de prix, même payée ; sinon la dernière encore ouverte
+          select l.id into v_line from public.passage_sends z join public.project_contractors l on l.id = (z.lines ->> (x ->> 'id'))::uuid
+            where z.company_id = v_co and l.contractor_id = (x ->> 'contractor_id')::uuid and l.project_id = v_pr.id order by z.at desc limit 1;
+          if v_line is null then select id into v_line from public.project_contractors where contractor_id = (x ->> 'contractor_id')::uuid and project_id = v_pr.id and status <> 'paye' order by created_at desc limit 1; end if;
           if v_line is null then
             insert into public.project_contractors (company_id, project_id, contractor_id, role)
               select v_co, v_pr.id, c.id, c.trade from public.contractors c where c.id = (x ->> 'contractor_id')::uuid returning id into v_line;
@@ -354,7 +373,7 @@ begin
   end;
   select coalesce(jsonb_agg(jsonb_build_object('id', id, 'rev', rev, 'state', state)), '[]') into v_out from public.passages where id = any(v_ids);
   v_out := jsonb_build_object('ok', true, 'at', now(), 'items', v_out, 'steps', to_jsonb(v_steps), 'lines', to_jsonb(v_lines));
-  insert into public.passage_sends (key, company_id, answer, days) values (p_key, v_co, v_out, v_before);
+  insert into public.passage_sends (key, company_id, answer, days, lines) values (p_key, v_co, v_out, v_before, v_rows);
   return v_out;
 end $$;
 
@@ -440,7 +459,7 @@ declare v_co uuid := public.get_my_company_id();
 begin
   if v_co is null or not public.is_company_member(v_co) then raise exception 'Accès refusé'; end if;
   return (select coalesce(json_agg(x order by x.created_at, x.id), '[]') from (
-    select p.id, p.rev, p.project_id, p.user_id, p.contractor_id, p.state, p.created_at, p.created_by, c.name, c.trade,
+    select p.id, p.rev, p.project_id, p.user_id, p.contractor_id, p.state, p.created_at, p.created_by, c.name, c.trade, case when public.is_company_manager(v_co) then p.line_id end as line_id,
            coalesce((select json_agg(json_build_object('d', a.day, 's', a.slot, 'at', a.created_at, 'by', a.created_by) order by a.day) from public.assignments a where a.passage_id = p.id), '[]') as days
     from public.passages p join public.projects pr on pr.id = p.project_id left join public.contractors c on c.id = p.contractor_id
     left join lateral (select max(day) as b from public.assignments where passage_id = p.id) k on true
@@ -597,6 +616,6 @@ revoke all on function public.reminder_compose(uuid, text, date) from public, an
 -- ============================================================
 -- 10. DROITS
 -- ============================================================
-revoke all on function public.passage_last_day(uuid), public.todo_follows_passage(), public.passage_follows_todos(), public.pulse() from public, anon, authenticated;
+revoke all on function public.passage_last_day(uuid), public.todo_follows_passage(), public.passage_follows_todos(), public.line_dates_moved(), public.pulse() from public, anon, authenticated;
 revoke all on function public.write_passages(uuid, jsonb), public.review_passage(uuid, uuid, bigint, text, uuid[], boolean), public.planning(date, date, uuid, uuid) from public, anon;
 grant execute on function public.write_passages(uuid, jsonb), public.review_passage(uuid, uuid, bigint, text, uuid[], boolean), public.planning(date, date, uuid, uuid) to authenticated;

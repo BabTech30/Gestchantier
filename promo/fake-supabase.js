@@ -176,7 +176,7 @@ function planning(a) { adopt(); const openP = p => !['termine', 'archive'].inclu
   return { data: db.passages.filter(p => { const d = daysOf(p.id), b = lastOf(p.id), left = db.todos.some(t => t.passage_id === p.id && !t.done);
     if (a.p_project) return p.project_id === a.p_project; if (a.p_who) return [p.user_id, p.contractor_id].includes(a.p_who);
     return d.some(x => x.day >= a.p_from && x.day <= a.p_to) || (openP(p) && (!b ? (p.contractor_id ? p.state !== 'verifie' : left) : !!p.contractor_id && (p.state === 'fini' || (p.state === 'prevu' && b < a.p_to)))); })
-    .map(p => { const c = db.contractors.find(x => x.id === p.contractor_id); return { id:p.id, rev:p.rev, project_id:p.project_id, user_id:p.user_id, contractor_id:p.contractor_id, state:p.state, created_at:p.created_at, created_by:p.created_by, name:c?.name || null, trade:c?.trade || null,
+    .map(p => { const c = db.contractors.find(x => x.id === p.contractor_id); return { id:p.id, rev:p.rev, project_id:p.project_id, user_id:p.user_id, contractor_id:p.contractor_id, state:p.state, created_at:p.created_at, created_by:p.created_by, name:c?.name || null, trade:c?.trade || null, line_id: manages() ? p.line_id : null,
       days: daysOf(p.id).map(x => ({ d:x.day, s:x.slot, at:x.created_at, by:x.created_by })) }; }), error:null }; }
 function writePassages({ p_key, p_items }) {
   if (!manages()) return bad('Réservé au patron et aux chefs.'); if (!p_key || !p_items.length) return bad('Demande invalide'); adopt();
@@ -192,7 +192,7 @@ function writePassages({ p_key, p_items }) {
     (x.drop || []).forEach(t => { const i = db.todos.findIndex(y => y.id === t.id && y.passage_id === x.id && !y.done && !(y.updated_at > t.at)); if (i >= 0) db.todos.splice(i, 1); });
     (x.unstep || []).forEach(id => { const s = db.project_steps.find(y => y.id === id && !y.percent); if (s && !db.todos.some(t => t.step_id === id)) { db.project_steps.splice(db.project_steps.indexOf(s), 1); stepsGone([s]); } });
     if (x.gone) { if (p) { const line = p.line_id; dropPassage(p); if (x.unline && !db.passages.some(q => q.line_id === line)) { const i = db.project_contractors.findIndex(l => l.id === line && l.price_ht == null && !l.notes); if (i >= 0) db.project_contractors.splice(i, 1); } } continue; }
-    if (x.contractor_id && !myPlan().plan.contractors) { const max = Math.max(before[x.id] ?? -1, ...[...sends.values()].map(s => s.days[x.id] ?? -1)); if (max < 0 || x.days.length > max) return stop('Les intervenants font partie des offres Pro et Équipe. Regarde « Mon offre ».'); }
+    if (x.contractor_id && !myPlan().plan.contractors) { let max = Math.max(before[x.id] ?? -1, ...[...sends.values()].map(s => s.days[x.id] ?? -1)); if (max < 0 && !x.days.length && p_items.some(y => { const q = get(y.id); return q?.contractor_id === x.contractor_id && q.project_id === x.project_id; })) max = 0; if (max < 0 || x.days.length > max) return stop('Les intervenants font partie des offres Pro et Équipe. Regarde « Mon offre ».'); }
     if (!p) { const pr = db.projects.find(y => y.id === x.project_id); if (!pr) return stop("Ce chantier n'existe plus."); let line = null;
       if (x.contractor_id) { const c = db.contractors.find(y => y.id === x.contractor_id); if (!c) return stop("Cet intervenant n'est plus dans ton carnet."); line = db.project_contractors.filter(l => l.contractor_id === c.id && l.project_id === pr.id && l.status !== 'paye').at(-1);
         if (!line) { db.project_contractors.push(line = { id:'pc-' + (n++), company_id:C, project_id:pr.id, contractor_id:c.id, role:c.trade, price_ht:null, status:'prevu', notes:null, created_at:now }); lines.push(x.id); } }
@@ -234,7 +234,7 @@ const netFault = async (write, run, name) => { (window.__calls ||= []).push(name
 window.__db = db;
 class Q {
   constructor(t){ this.t=t; this.op='select'; this.filters=[]; this.payload=null; this.one=false; }
-  select(){ this.back=true; return this; } order(){ return this; } limit(n){ this.max=n; return this; } single(){ this.one=true; return this; }
+  select(){ this.back=true; return this; } order(){ return this; } limit(n){ this.max=n; return this; } range(a,b){ this.from=a; this.max=b-a+1; return this; } single(){ this.one=true; return this; }
   eq(k,v){ this.filters.push(r => r[k]===v); return this; }
   in(k,v){ this.filters.push(r => v.includes(r[k])); return this; }
   gt(k,v){ this.filters.push(r => r[k]>v); return this; } gte(k,v){ this.filters.push(r => r[k]>=v); return this; } lte(k,v){ this.filters.push(r => r[k]<=v); return this; }
@@ -276,7 +276,7 @@ class Q {
     let rows = tbl.filter(match).map(r => ({...r}));
     if (this.t==='projects_safe') rows.forEach(r => { delete r.budget_ht; delete r.budget_ttc; });
     if (this.t==='project_notes') rows.sort((a,b) => b.created_at.localeCompare(a.created_at));
-    if (this.max) rows = rows.slice(0, this.max);
+    if (this.max) rows = rows.slice(this.from || 0, (this.from || 0) + this.max);
     return { data: this.one ? (rows[0]||null) : rows, error:null };
   }
 }

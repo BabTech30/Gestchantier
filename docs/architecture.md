@@ -38,11 +38,11 @@ SaaS de gestion de chantier pour artisans BTP, multi-entreprises, avec hiérarch
 ### 🧢 Chef de chantier
 - Créer / modifier / supprimer des chantiers
 - Gérer le matériel et l'outillage
-- Assigner des ouvriers aux chantiers
+- Placer l'équipe et les intervenants sur les chantiers, et valider ce qu'un intervenant a fini
 - Voir budgets et taux horaires
 
 ### 🦺 Ouvrier
-- Consulter les chantiers où il est assigné
+- Consulter les chantiers, le planning et ce qui est prévu pour lui
 - Cocher des tâches
 - Ajouter des notes de chantier
 - ❌ NE VOIT PAS : budgets, taux horaires des collègues

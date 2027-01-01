@@ -22,7 +22,7 @@
 - Thème clair ou sombre.
 - Brouillons des documents légaux dans `docs/legal/`.
 - Photos de chantier dans le journal (espace privé, réduites avant l'envoi).
-- Planning de la semaine : un chantier par personne et par jour, repris sur le tableau de bord.
+- Planning au jour et à la semaine : équipe et intervenants, jusqu'à deux chantiers par personne et par jour (matin, après-midi), lié aux tâches.
 - Cloche des nouveautés (tâches, messages, planning, notes) à l'ouverture de l'application.
 - Double authentification par code à 6 chiffres, vérifiée côté base de données.
 - Déconnexion de ses autres appareils.

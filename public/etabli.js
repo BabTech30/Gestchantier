@@ -172,7 +172,7 @@ export function daysWords(days, today) {
   if (sorted.length === 1) return dayWord(sorted[0].d, today) + (half(sorted[0]) ? `, ${half(sorted[0])}` : '');
   sorted.forEach(x => { const g = groups[groups.length - 1], last = g && g[g.length - 1];
     if (g && slotOf(last) === slotOf(x) && (shift(last.d, 1) === x.d || (isOff(shift(last.d, 1)) && nextWorkday(last.d) === x.d))) g.push(x); else groups.push([x]); });
-  const name = (d, month) => say(d, { weekday: 'short', day: 'numeric', ...(month ? { month: 'long' } : {}) });
+  const name = (d, month) => say(d, { weekday: 'short', day: 'numeric', ...(month ? { month: 'long' } : {}) }).replace(/ 1(?= |$)/, ' 1er');
   return groups.map((g, i) => { const a = g[0].d, b = g[g.length - 1].d, next = groups[i + 1]?.[0].d, month = !next || next.slice(0, 7) !== b.slice(0, 7);
     return (a === b ? name(b, month) : `${name(a, a.slice(0, 7) !== b.slice(0, 7))} au ${name(b, month)}`) + (half(g[0]) ? ` ${half(g[0])}` : ''); }).join(', ');
 }
@@ -214,9 +214,11 @@ function draft(passages, todos) {
   return { edit, fresh, open, all, give, end };
 }
 // Placer. rows = [{ user_id ou contractor_id, project_id, d, s }] ; who = { name, trade, active } pour un intervenant.
+// `added` : les jours vraiment ajoutés ({ user_id ou contractor_id, d, s }) ; rien à écrire = items vide.
 // Sans `mode`, rend { busy } si quelqu'un de l'équipe est déjà pris ailleurs. mode : 'move' (on l'enlève de là-bas), 'keep' (seulement ce qui est libre), 'share' (matin là-bas, après-midi ici).
-export function place({ passages, todos = [], rows, who = {}, take = [], add = [], mode = '', dr = draft(passages, todos) }) {
-  const busy = [], sorted = [...rows].sort((a, b) => !a.d ? 0 : byDay(a, b)); let first = null, done = 0;
+export function place({ passages, todos = [], rows, who = {}, take = [], add = [], mode = '', dr = null }) {
+  const own = !dr; dr ||= draft(passages, todos);
+  const busy = [], added = [], sorted = [...rows].sort((a, b) => !a.d ? 0 : byDay(a, b)); let first = null, done = 0;
   for (const r of sorted) {
     let want = r.s || 'jour';
     if (r.d && r.user_id) {
@@ -229,21 +231,22 @@ export function place({ passages, todos = [], rows, who = {}, take = [], add = [
         else continue;
       } else hit.forEach(o => { const c = dr.edit(o.p), x = c.days.find(y => y.d === r.d); if (o.s === 'jour' && want !== 'jour') x.s = otherHalf(want); else c.days = c.days.filter(y => y !== x); });
     }
-    const near = p => !p.days.length ? 4 : !r.d ? 0 : Math.min(...p.days.map(x => Math.abs(Math.round((dateOf(x.d) - dateOf(r.d)) / 864e5))));
+    const near = p => !r.d ? (p.days.length ? 99 : 4) : !p.days.length ? 4 : Math.min(...p.days.map(x => Math.abs(Math.round((dateOf(x.d) - dateOf(r.d)) / 864e5))));
     const same = dr.all().filter(p => samePerson(p, r) && p.project_id === r.project_id && (r.user_id ? true : p.state === 'prevu'));
     const join = same.map(p => ({ p, n: near(p) })).filter(x => x.n <= 4).sort((a, b) => a.n - b.n)[0]?.p;
     const c = join ? dr.edit(join) : dr.fresh({ name: r.name ?? who.name, trade: r.trade ?? who.trade, user_id: r.user_id, contractor_id: r.contractor_id }, r.project_id);
-    if (r.d) { const x = c.days.find(y => y.d === r.d); if (!x) c.days.push({ d: r.d, s: want }); else if (x.s !== want) x.s = 'jour'; }
+    const put = s => added.push({ ...(r.user_id ? { user_id: r.user_id } : { contractor_id: r.contractor_id }), d: r.d, s });
+    if (!r.d) { if (!join) put(want); } else { const x = c.days.find(y => y.d === r.d); if (!x) { c.days.push({ d: r.d, s: want }); put(want); } else if (x.s !== want && x.s !== 'jour') { x.s = 'jour'; put(want); } }
     first ||= c; done++;
   }
   if (busy.length) return { busy };
-  if (!first) return { items: [], done: 0 };
+  if (!first || (own && !added.length && !take.length && !add.length)) return { items: [], done: 0, added };
   dr.give(first, take); first.add.push(...add.map(t => ({ id: t.id || newId(), title: t.title, step_id: t.step_id || null, ...(t.step_name ? { step_name: t.step_name } : {}) })));
   const out = dr.end();
   // un intervenant qui vient pour la première fois sans tâche : une tâche au nom de son métier
   out.items.forEach((it, i) => { const c = out.touched.find(p => p.id === it.id); if (!c?.fresh || !c.contractor_id || it.take.length || it.add.length) return;
     const n = passages.filter(p => samePerson(p, c) && p.project_id === c.project_id).length + 1, step = tradeWork(c.trade); it.add.push({ id: newId(), title: autoTitle(c) + (n > 1 ? `, ${n}e passage` : ''), step_id: null, ...(step ? { step_name: step } : {}) }); });
-  return { ...out, done };
+  return { ...out, done, added };
 }
 // Changer les jours ou les tâches d'un passage. want = { days, take, free, add, drop, state }
 export function change({ passages, todos = [], p, want = {}, mode = '', other = null }) {
@@ -305,7 +308,7 @@ export function slide(days, from, gap, min = from) {
 // Tout un chantier. `pick` : les passages choisis. Rend une ligne par passage ({ p, days, hit }) et l'envoi pour ceux qui peuvent bouger ;
 // un passage gêné (déjà pris ailleurs) ne bouge pas.
 export function shiftSite({ passages, todos = [], site, from, gap, pick = null }) {
-  const rows = passages.filter(p => p.project_id === site && p.days.some(x => x.d >= from)).map(p => ({ p, days: slide(p.days, from, gap), hit: null })), on = r => !r.hit && (!pick || pick.has(r.p.id));
+  const rows = passages.filter(p => p.project_id === site && p.days.some(x => x.d >= from)).map(p => ({ p, days: slide(p.days, from, gap), hit: null })).map(r => ({ ...r, still: planRows([r]).every((x, i) => x.day === planRows([r.p])[i].day) })), on = r => !r.hit && !r.still && (!pick || pick.has(r.p.id));
   const look = r => { if (!r.p.user_id) return null; const now = passages.map(q => ({ q, days: rows.find(x => x.p === q && x !== r && on(x))?.days || q.days }));
     for (const { q, days } of now) if (q !== r.p && q.user_id === r.p.user_id) for (const x of r.days) { const y = days.find(z => z.d === x.d && clash(slotOf(z), x.s)); if (y) return { d: x.d, project_id: q.project_id }; } return null; };
   for (let again = true; again;) { again = false; for (const r of rows) if (!r.hit) { const hit = look(r); if (hit) { r.hit = hit; again = true; } } }

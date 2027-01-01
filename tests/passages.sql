@@ -151,7 +151,7 @@ select pg_temp.moi(3);
 select pg_temp.refus($q$ select pg_temp.w(pg_temp.neuf(30, 1, pg_temp.gars(3), '40')) $q$, 'un compagnon ne change pas le planning');
 select pg_temp.refus($q$ select pg_temp.dit(20, 'ok') $q$, 'un compagnon ne valide pas');
 select pg_temp.ok((select count(*) = 0 from public.passages), 'un compagnon ne lit pas les lignes de prix');
-select pg_temp.ok((select bool_or(e ->> 'name' = 'Martin Élec') and bool_and(not (e ? 'line_id' or e ? 'undo')) from json_array_elements(public.planning(current_date, current_date + 7)) x(e0), lateral (select e0::jsonb as e) k), 'mais il voit qui vient');
+select pg_temp.ok((select bool_or(e ->> 'name' = 'Martin Élec') and bool_and(e ->> 'line_id' is null and not e ? 'undo') from json_array_elements(public.planning(current_date, current_date + 7)) x(e0), lateral (select e0::jsonb as e) k), 'mais il voit qui vient');
 select pg_temp.moi(4);
 select pg_temp.ok(json_array_length(public.planning(current_date - 9, current_date + 99)) = 0 and json_array_length(public.planning(null, null, pg_temp.ch(1))) = 0, 'une autre entreprise ne voit rien');
 select pg_temp.ok(pg_temp.w(jsonb_build_object('id', pg_temp.p(20), 'seen', pg_temp.rev(pg_temp.p(20)), 'gone', true)) ? 'moved' and pg_temp.etat(pg_temp.p(20)) is not null, 'ni ne retire rien');
@@ -179,6 +179,32 @@ select pg_temp.w(pg_temp.neuf(43, 2, pg_temp.st(2), '')) as x \gset
 select pg_temp.ok(exists (select 1 from json_array_elements(public.planning(current_date, current_date + 7)) e where e ->> 'id' = pg_temp.p(43)::text), 'date à fixer : visible');
 update public.projects set status = 'termine' where id = pg_temp.ch(2);
 select pg_temp.ok(not exists (select 1 from json_array_elements(public.planning(current_date, current_date + 7)) e where e ->> 'id' = pg_temp.p(43)::text), 'chantier terminé : plus rien à fixer');
+-- annuler un retrait : le passage retrouve SA ligne de prix, même si une autre est plus récente ou s'il était payé
+insert into public.projects (id, company_id, name, status) values ('20000000-0000-0000-0000-000000000009', '10000000-0000-0000-0000-000000000001', 'P9', 'en_cours');
+select pg_temp.w(pg_temp.neuf(60, 9, pg_temp.st(1), '1,2')) as x \gset
+reset role; update public.project_contractors set role = 'Gros œuvre', price_ht = 5000, status = 'paye' where project_id = pg_temp.ch(9);
+insert into public.project_contractors (company_id, project_id, contractor_id, role, price_ht, created_at) values ('10000000-0000-0000-0000-000000000001', pg_temp.ch(9), pg_temp.c(1), 'Enduit', 800, now() + interval '1 minute');
+set local role authenticated; select pg_temp.moi(1);
+select pg_temp.w(jsonb_build_object('id', pg_temp.p(60), 'seen', pg_temp.rev(pg_temp.p(60)), 'gone', true)) as x \gset
+select pg_temp.w(pg_temp.neuf(60, 9, pg_temp.st(1), '1,2', '{"state":"prevu"}')) as x \gset
+select pg_temp.ok((select l.role = 'Gros œuvre' from public.passages p join public.project_contractors l on l.id = p.line_id where p.id = pg_temp.p(60)) and (select count(*) = 2 from public.project_contractors where project_id = pg_temp.ch(9)), 'annuler un retrait : même ligne de prix');
+-- une tâche faite, retirée avec son passage puis remise : elle suit encore les jours
+select pg_temp.w(pg_temp.neuf(61, 9, pg_temp.gars(5), '21,22', jsonb_build_object('add', jsonb_build_array(jsonb_build_object('id', pg_temp.t(61), 'title', 'X'), jsonb_build_object('id', pg_temp.t(62), 'title', 'Y'))))) as x \gset
+select public.set_todo_done(pg_temp.t(61), true) as x \gset
+select pg_temp.w(jsonb_build_object('id', pg_temp.p(61), 'seen', pg_temp.rev(pg_temp.p(61)), 'gone', true)) as x \gset
+select pg_temp.w(pg_temp.neuf(61, 9, pg_temp.gars(5), '21,22', jsonb_build_object('take', jsonb_build_array(pg_temp.t(61), pg_temp.t(62))))) as x \gset
+select public.set_todo_done(pg_temp.t(61), false) as x \gset
+select pg_temp.w(pg_temp.maj(61, '33,34')) as x \gset
+select pg_temp.ok((select bool_and(due_date = current_date + 34 and own_due is null) from public.todos where passage_id = pg_temp.p(61)), 'tâche faite, retirée, remise, rouverte : elle suit ses jours');
+-- l'ancienne appli encore ouverte ne fait pas semblant d'enregistrer
+select pg_temp.refus($q$ update public.todos set due_date = current_date + 40 where id = pg_temp.t(61) $q$, 'échéance d''une tâche de passage changée à la main');
+select pg_temp.refus($q$ update public.project_contractors set start_date = current_date where project_id = pg_temp.ch(9) $q$, 'dates d''un intervenant écrites sur sa ligne');
+update public.todos set title = 'X2', details = 'note' where id = pg_temp.t(61); select pg_temp.ok((select title = 'X2' from public.todos where id = pg_temp.t(61)), 'le reste de la tâche se modifie toujours');
+-- sans l'offre : « je ne sais pas encore » passe, un jour en plus non
+reset role; update public.companies set plan = 'gratuit' where id = '10000000-0000-0000-0000-000000000001'; set local role authenticated; select pg_temp.moi(1);
+select pg_temp.ok((pg_temp.w(pg_temp.maj(60, '1'), pg_temp.neuf(63, 9, pg_temp.st(1), '')) ->> 'ok')::boolean, 'sans l''offre : il reviendra, date à fixer');
+select pg_temp.refus($q$ select pg_temp.w(pg_temp.maj(63, '5')) $q$, 'sans l''offre : pas de jour en plus');
+reset role; update public.companies set plan = 'equipe' where id = '10000000-0000-0000-0000-000000000001'; set local role authenticated; select pg_temp.moi(1);
 -- suppressions
 reset role;
 delete from public.project_contractors where contractor_id = pg_temp.c(1) and project_id = pg_temp.ch(1);
