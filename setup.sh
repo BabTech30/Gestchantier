@@ -86,4 +86,7 @@ echo "       Email : bastiencvc@gmail.com   (Auto Confirm = ON)"
 echo "  2. Lance sql/003_seed_super_admin.sql pour le promouvoir."
 echo "  3. Ouvre public/app.html (ou deploie sur Netlify)."
 echo "  4. Saisis ton Supabase URL + anon key au premier lancement."
+echo "  5. Deploie les deux fonctions serveur (reglage APP_ORIGINS : voir README) :"
+echo "       supabase functions deploy rappels --no-verify-jwt"
+echo "       supabase functions deploy intervention --no-verify-jwt"
 echo

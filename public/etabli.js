@@ -185,7 +185,8 @@ const autoTitle = p => tradeWork(p.trade) || 'Intervention';
 const isAuto = (t, p) => !!p.contractor_id && !t.done && !t.details && (t.title === autoTitle(p) || t.title.startsWith(`${autoTitle(p)}, `) && / passage$/.test(t.title));
 
 // Le brouillon d'un geste : on y change des passages, puis il rend l'envoi ({ items }), l'état d'après et de quoi tout remettre (undo).
-const newId = () => crypto.randomUUID();
+// Un numéro unique, même sur un vieil iPhone (randomUUID n'existe qu'à partir d'iOS 15.4)
+export const newId = () => crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16));
 function draft(passages, todos) {
   const map = new Map(), tasksOf = p => todos.filter(t => t.passage_id === p.id);
   const edit = p => { if (!map.has(p.id)) map.set(p.id, { p, days: p.days.map(x => ({ d: x.d, s: slotOf(x) })), take: [], free: [], add: [], drop: [], fresh: false, gone: false }); return map.get(p.id); };
@@ -415,4 +416,21 @@ export const laterKeys = c => c.kind === 'order' ? c.items.map(id => `order:${id
 export function setAside(data, when, role) {
   const later = data.later || {}, hold = Object.fromEntries(Object.entries(later).filter(([k]) => k.startsWith('hold:')));
   return buildQueue({ ...data, later: hold }, when, role).reduce((n, c) => n + laterKeys(c).filter(k => later[k] === when.today).length, 0);
+}
+
+// ---------- Partagé avec la page de l'intervenant ----------
+// Un numéro à composer : « +33 (0)6 12... » s'appelle sans ce zéro
+export const dial = phone => String(phone || '').replace(/\(\s*0\s*\)/g, '').replace(/[^0-9+]/g, '');
+// Une photo réduite et redessinée (1600 px, JPEG) : légère, et sans le lieu que le téléphone y cache
+export async function shrinkPhoto(file, max = 1600) {
+  let pic, url = '';
+  try { pic = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  catch (e) {                                   // vieux Safari, ou format que createImageBitmap ne lit pas
+    url = URL.createObjectURL(file); pic = new Image();
+    try { await new Promise((ok, ko) => { pic.onload = ok; pic.onerror = () => ko(new Error('image')); pic.src = url; }); } catch (x) { URL.revokeObjectURL(url); throw x; }
+  }
+  const w = pic.naturalWidth || pic.width, h = pic.naturalHeight || pic.height, k = Math.min(1, max / Math.max(w, h)), canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(w * k)); canvas.height = Math.max(1, Math.round(h * k));
+  canvas.getContext('2d').drawImage(pic, 0, 0, canvas.width, canvas.height); pic.close?.(); if (url) URL.revokeObjectURL(url);
+  return new Promise((ok, ko) => canvas.toBlob(b => b ? ok(b) : ko(new Error('image')), 'image/jpeg', 0.82));
 }

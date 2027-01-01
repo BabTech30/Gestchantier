@@ -77,9 +77,10 @@ GestChantier-SaaS/
    - `025` = passages : qui vient, où, quels jours, pour quelles tâches (équipe et intervenants). Reprend les plannings déjà saisis. À passer **juste avant** de mettre en ligne l'appli qui va avec.
    - `026` = lien privé de l'intervenant : il ouvre `intervention.html` sans compte, voit ses jours et ses tâches (jamais les prix), envoie des photos et touche « J'ai fini » ; le patron vérifie.
      Déploie ensuite la fonction `supabase/functions/intervention`, **sans** vérification automatique du jeton (`supabase functions deploy intervention --no-verify-jwt`).
+   - Les deux fonctions n'acceptent que les adresses du secret `APP_ORIGINS` (séparées par des virgules). Ton site a une autre adresse, ou tu essaies en local (`http://localhost:8000`) : règle ce secret, sinon la page de l'intervenant affiche « Pas de réseau ».
 2. Crée ton compte super-admin dans Supabase Auth, puis exécute `sql/003_seed_super_admin.sql` (en dernier).
 3. Ouvre `public/app.html` dans un navigateur (double-clic ou `python3 -m http.server` dans `/public`).
-4. Pour utiliser un autre projet Supabase, change `DEFAULT_CFG` (URL + clé publishable) dans `public/app.html`.
+4. Pour utiliser un autre projet Supabase, change `DEFAULT_CFG` (URL + clé publishable) dans `public/app.js`, `API` dans `public/intervention.js` et l'adresse Supabase de la règle `Content-Security-Policy` dans `netlify.toml`.
 5. Connecte-toi avec ton compte super-admin → tu vois le panneau "Entreprises" pour valider les inscriptions.
 
 **Option 2 — Script automatisé :**

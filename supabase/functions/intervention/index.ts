@@ -47,11 +47,23 @@ async function storage(method: "POST" | "DELETE", path: string, file?: Uint8Arra
   if (!res.ok) throw new Error(`photo, ${method} : ${res.status}`);
 }
 
-const word = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : null);
+// Un mot : le formulaire double les retours à la ligne, et la base refuse le caractère nul ou un demi-émoji
+const word = (v: unknown, max: number) =>
+  typeof v === "string" ? v.replace(/\r\n?/g, "\n").replaceAll("\u0000", "").slice(0, max).replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "") : null;
 
-async function photo(req: Request) {
+// Lire la demande en comptant : la taille annoncée peut mentir ou manquer. null = trop gros, on n'a pas tout lu.
+async function read(req: Request, max: number): Promise<Uint8Array | null> {
+  if (Number(req.headers.get("content-length") ?? 0) > max) return null;
+  const parts: Uint8Array[] = []; let size = 0;
+  for await (const part of req.body ?? []) { size += part.length; if (size > max) return null; parts.push(part); }
+  const all = new Uint8Array(size); let at = 0;
+  for (const part of parts) { all.set(part, at); at += part.length; }
+  return all;
+}
+
+async function photo(req: Request, body: Uint8Array) {
   let form: FormData;
-  try { form = await req.formData(); } catch { return reply(req, 400, { error: "Demande invalide" }); }
+  try { form = await new Response(body as BodyInit, { headers: { "Content-Type": req.headers.get("content-type") ?? "" } }).formData(); } catch { return reply(req, 400, { error: "Demande invalide" }); }
   const lien = form.get("lien"), passage = form.get("passage"), id = form.get("photo"), file = form.get("fichier");
   if (typeof lien !== "string" || !TOKEN.test(lien)) return reply(req, 200, { ok: false, why: "lien" });
   if (typeof passage !== "string" || !ID.test(passage) || typeof id !== "string" || !ID.test(id) || !(file instanceof File)) return reply(req, 400, { error: "Demande invalide" });
@@ -62,9 +74,9 @@ async function photo(req: Request) {
   const who = { p_token: lien, p_passage: passage, p_photo: id };
   const place = await rpc("ext_photo_start", who);
   if (!place.ok) return reply(req, 200, { ok: false, why: place.why });
-  if (place.saved) return reply(req, 200, { ok: true });
-  await storage("POST", place.path, bytes);
-  const saved = await rpc("ext_photo_save", { ...who, p_text: word(form.get("mot"), 500) });
+  if (place.saved && !place.path) return reply(req, 200, { ok: true });   // effacée du journal depuis
+  if (!place.saved) await storage("POST", place.path, bytes);
+  const saved = await rpc("ext_photo_save", { ...who, p_path: place.path, p_text: word(form.get("mot"), 500) });   // déjà là : seulement son mot, s'il a changé
   if (!saved.ok) await storage("DELETE", place.path).catch((e) => console.error("intervention :", (e as Error).message));   // lien coupé ou passage vérifié pendant l'envoi
   return reply(req, 200, { ok: saved.ok, why: saved.why });
 }
@@ -73,10 +85,13 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(req) });
   if (req.method !== "POST") return reply(req, 405, { error: "Méthode non autorisée" });
   if (!SUPABASE_URL || !SERVICE_KEY) return reply(req, 500, { error: "Fonction mal configurée" });
-  if (!(Number(req.headers.get("content-length")) <= MAX_PHOTO + 10000)) return reply(req, 413, { error: "Trop gros" });
   try {
-    if ((req.headers.get("content-type") ?? "").startsWith("multipart/form-data")) return await photo(req);
-    const body = await req.json().catch(() => null);
+    const form = (req.headers.get("content-type") ?? "").startsWith("multipart/form-data");
+    const bytes = await read(req, form ? MAX_PHOTO + 10000 : 10000);
+    if (!bytes) return reply(req, 413, { error: "Trop gros" });
+    if (form) return await photo(req, bytes);
+    let body = null;
+    try { body = JSON.parse(new TextDecoder().decode(bytes)); } catch { /* demande invalide, plus bas */ }
     if (!body || typeof body !== "object") return reply(req, 400, { error: "Demande invalide" });
     if (typeof body.lien !== "string" || !TOKEN.test(body.lien)) return reply(req, 200, { ok: false, why: "lien" });
     if (body.action === "ouvrir") return reply(req, 200, await rpc("ext_open", { p_token: body.lien }));

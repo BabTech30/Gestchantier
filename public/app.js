@@ -1628,7 +1628,7 @@ async function readHome(h, force, withRewards = true) {
   await Promise.all([
     withRewards ? loadRewards(force && !!rewards).catch(() => null) : null, needProjects(force) ? loadProjects() : null,
     loadTable('todos', force), loadTable('materials', force), loadTable('tools', force), loadTable('announcements', force), loadTable('project_steps', force), loadTable('project_progress', force), loadMembers(force),
-    canManage() && planCan('contractors') ? loadTable('contractors', force) : null, canManage() && planCan('contractors') ? loadTable('project_contractors', force) : null,
+    canManage() ? loadTable('contractors', force) : null, canManage() && planCan('contractors') ? loadTable('project_contractors', force) : null,
     readPassages(h),
   ]);
   if (!force && h.plan.some(a => !state.projects.some(p => p.id === a.project_id))) await loadProjects();   // un chantier cree entre-temps
@@ -1942,7 +1942,7 @@ function openBench(host, h, village, app, start = null) {
       undo: async got => (await set(x.id, null, got)).length ? 'ok' : 'moved', revert: got => got.forEach(id => putLocal(cache.todos, id, { step_id: null })) }; },
     // Le statut change d'abord : la base refuse alors tout nouveau jour. Ensuite seulement on lit les jours encore prevus et on les retire ; refuse, le statut revient.
     // was : le statut d'avant, retenu a l'ouverture de la question
-    finish: (p, was = p.status) => { const key = crypto.randomUUID(), undoKey = crypto.randomUUID(), cut = addDays(todayISO(), 1), plan = (k, items) => ask(supa.rpc('write_passages', { p_key: k, p_items: items })); let fresh = null, r = null;
+    finish: (p, was = p.status) => { const key = E.newId(), undoKey = E.newId(), cut = addDays(todayISO(), 1), plan = (k, items) => ask(supa.rpc('write_passages', { p_key: k, p_items: items })); let fresh = null, r = null;
       const reopen = () => swapRow('projects', p.id, { status: 'termine' }, { status: was });
       const run = async () => { const got = await swapRow('projects', p.id, { status: was }, { status: 'termine' }); if (got === 'moved') return got; let res = null;
         try { r ||= E.clearSite({ passages: await ask(askPlanning(cut, cut, p.id)), todos: await ask(supa.from('todos').select('*').eq('project_id', p.id)), site: p.id, from: cut }); if (r.items.length) res = await plan(key, r.items); } catch (e) { if (!isNetError(e)) await reopen(); throw e; }
@@ -1974,7 +1974,7 @@ function openBench(host, h, village, app, start = null) {
       undo: () => swapRow('tools', t.id, { status: 'ok' }, { status: old }), revert: () => putLocal(cache.tools, t.id, { status: old }) }; },
     // tout changement du planning : un seul envoi, tout ou rien, numerote. Renvoye apres une coupure, il ne compte qu'une fois.
     // r : ce que rend un calcul d'etabli.js ({ items, undo, after }) ; text : ce qu'on a fait
-    passages: (r, text, more = {}) => { const key = crypto.randomUUID(), undoKey = crypto.randomUUID(), sites = [...new Set(r.items.map(x => x.project_id || m0(x.id)?.project_id).filter(Boolean))]; let left = null;
+    passages: (r, text, more = {}) => { const key = E.newId(), undoKey = E.newId(), sites = [...new Set(r.items.map(x => x.project_id || m0(x.id)?.project_id).filter(Boolean))]; let left = null;
       const send = async (k, items) => { const res = await ask(supa.rpc('write_passages', { p_key: k, p_items: items }));
         if (res.busy) { const days = res.busy.map(x => x.day).sort(); reach(days[0], days[days.length - 1]); return 'moved'; }   // pris un jour qu'on ne voyait pas : on le relit
         if (res.moved && sites[0] && res.moved.some(id => !m0(id))) h.site = sites[0];   // un vieux passage qu'on n'avait pas lu : la relecture le prend
@@ -1984,7 +1984,7 @@ function openBench(host, h, village, app, start = null) {
         undo: async ({ res }) => { const got = await send(undoKey, r.undo(res)); if (got === 'moved') return got; left = got.fresh; return 'ok'; },
         revert: () => { if (left) landPlan(left); else reread(); } }; },
     // « C'est fini ? » : la reponse du patron ou d'un chef
-    review: (p, action, { open = null, last = false, rev = p.rev } = {}, text = '', more = {}) => { const key = crypto.randomUUID(), undoKey = crypto.randomUUID(), sites = hasSteps(p.project_id) ? [p.project_id] : []; let left = null;
+    review: (p, action, { open = null, last = false, rev = p.rev } = {}, text = '', more = {}) => { const key = E.newId(), undoKey = E.newId(), sites = hasSteps(p.project_id) ? [p.project_id] : []; let left = null;
       const send = async (k, seen, act) => { const res = await ask(supa.rpc('review_passage', { p_key: k, p_id: p.id, p_seen: seen, p_action: act, p_open: act === 'reprendre' ? open : null, p_last: act === 'ok' && last })); return res.moved || !res.ok ? 'moved' : { res, fresh: await freshPlan(sites) }; };
       return { name: whoName(p), ...more, run: () => send(key, rev, action), probe: () => send(key, rev, action),
         apply: got => { const up = floorAfter(p.project_id, () => { if (got.fresh) landPlan(got.fresh); else reread(); }); ui.review = got.res; return [text, up].filter(Boolean).join(' '); },
@@ -1995,7 +1995,7 @@ function openBench(host, h, village, app, start = null) {
       apply: () => { cache.contractors = [...(cache.contractors || []), row].sort((a, b) => a.name.localeCompare(b.name)); return `${row.name} est dans ton carnet.`; },
       undo: async () => { if (h.passages.some(p => p.contractor_id === row.id) || (await ask(supa.from('project_contractors').select('id').eq('contractor_id', row.id))).length) return 'moved'; await ask(supa.from('contractors').delete().eq('id', row.id)); return 'ok'; }, revert: () => { cache.contractors = (cache.contractors || []).filter(x => x.id !== row.id); }, after: then }),
     add: (titles, projectId, rest = [], step = '') => { const at = new Date().toISOString(), nth = {}, keep = draftKeep.ids;
-      const idOf = title => { const k = `${projectId || ''}|${title}|${nth[title] = (nth[title] || 0) + 1}`; if (!keep.has(k)) keep.set(k, crypto.randomUUID()); return keep.get(k); };
+      const idOf = title => { const k = `${projectId || ''}|${title}|${nth[title] = (nth[title] || 0) + 1}`; if (!keep.has(k)) keep.set(k, E.newId()); return keep.get(k); };
       const rows = titles.map(title => ({ id: idOf(title), company_id: state.company.id, project_id: projectId || null, title, category: projectId ? 'Chantier' : null, priority: 'normale', ...(step ? { step_id: step } : {}) })), ids = rows.map(r => r.id);
       let last = '';
       const there = async () => { const got = await ask(supa.from('todos').select('*').in('id', ids)); last = got.map(r => r.updated_at || '').sort().pop() || ''; return got.length ? got.map(r => r.id) : null; };
@@ -2201,7 +2201,7 @@ function openBench(host, h, village, app, start = null) {
   const live = (p, t = todayISO()) => upTo(p, t).length > 0 || (p.state !== 'verifie' && (!p.days.length || (!!p.contractor_id && !isShut(proj(p.project_id)))));
   const visitsOf = test => h.passages.filter(p => test(p) && live(p)).sort((a, b) => firstDay(a) < firstDay(b) ? -1 : 1);
   const phoneOf = p => (cache.contractors || []).find(c => c.id === p.contractor_id)?.phone || '';
-  const callBtn = p => phoneOf(p) ? link('Appeler', `tel:${encodeURIComponent(phoneOf(p).replace(/[^0-9+]/g, ''))}`) : '';
+  const callBtn = p => phoneOf(p) ? link('Appeler', `tel:${E.dial(phoneOf(p))}`) : '';
   const linkBtn = id => btn('Envoyer son lien', () => go({ name: 'link', id }), { k: 'link' });
   const wdShort = d => dateOf(d).toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', '');
   // ouvrir un passage ; s'il est plus vieux que ce qu'on a lu, on va le chercher
@@ -2231,7 +2231,7 @@ function openBench(host, h, village, app, start = null) {
       <div class="et-tools">${btn('Lundi à vendredi', () => { v.nodate = false; for (let i = 0; i < 5; i++) { const d = addDays(v.week, i); if (d >= t && !E.isOff(d)) v.days[d] = v.slot; } paint(); }, { cls: 'et-btn sm', k: 'mon-fri' })}${unsure ? btn('Date à fixer', () => { v.nodate = !v.nodate; if (v.nodate) next().forEach(x => { delete v.days[x.d]; }); paint(); }, { cls: 'et-btn sm' + (v.nodate ? ' go' : ''), k: 'nodate', more: ` aria-pressed="${!!v.nodate}"` }) : ''}</div>`;
   }
   // une tache ecrite sans toucher « Ajouter » compte quand meme
-  const written = v => { const names = E.splitTasks(v.text || ''); names.forEach(title => v.add.push({ id: crypto.randomUUID(), title })); v.text = ''; return names.length; };
+  const written = v => { const names = E.splitTasks(v.text || ''); names.forEach(title => v.add.push({ id: E.newId(), title })); v.text = ''; return names.length; };
   // choisir des taches du chantier, ou en ecrire
   function taskPick(v, site, p = null) {
     const list = (cache.todos || []).filter(t => t.project_id === site && !t.done && !(p && t.passage_id === p.id)); if (list.some(t => t.passage_id && !m0(t.passage_id))) siteRead(site);   // restee d'un vieux passage : on le lit pour pouvoir la prendre
@@ -2326,13 +2326,15 @@ function openBench(host, h, village, app, start = null) {
       const read = async () => { v.reading = true; v.bad = false; try { v.link = await rpc('contractor_link'); v.phone ??= v.link ? v.link.phone || '' : state.profile?.phone || ''; } catch (e) { v.bad = true; } v.reading = false; if (host.isConnected && ui.view === v) paint(); };
       if (k === undefined && !v.reading && !v.bad) read();
       if (k === undefined) return { title, body: v.bad ? `<div class="et-oops" role="alert"><span>Je n'ai pas pu lire son lien.</span>${btn('Réessayer', () => { read(); paint(); }, { k: 'reread' })}</div>` : '<div class="spinner mx-auto my-6"></div>' };
-      const act = async (b, word, run, done = '') => { if (locked()) return; wait(b, word); let note = done; try { await run(); } catch (e) { note = isNetError(e) ? "Ça n'est pas passé : pas assez de réseau. Réessaie." : friendly(e.message); } free(); ui.until = 0; if (!host.isConnected) return; if (note) { ui.note = { text: note }; tell(note); } paint(true); };
+      const act = async (b, word, run, done = '') => { if (locked()) return; wait(b, word); let note = done, ko = false; try { await run(); } catch (e) { ko = true; note = isNetError(e) ? "Ça n'est pas passé : pas assez de réseau. Réessaie." : friendly(e.message); } free(); ui.until = 0;
+        if (!host.isConnected || ui.view !== v) { if (note) notify(`${title} : ${note}`, ko ? 'error' : 'success'); if (host.isConnected) paint(); return; } if (note) { ui.note = { text: note }; tell(note); } paint(true); };
       const make = async () => { v.link = await rpc('contractor_link', { p_make: true, p_phone: (v.phone || '').trim() }); v.edit = false; };
-      const field = `<label class="et-lab">Le numéro qu'il peut appeler (si tu veux)<input type="tel" maxlength="25" class="et-field pl-in" data-f="phone" data-ok="make" data-k="phone" value="${esc(v.phone || '')}" autocomplete="tel"></label>`;
+      const field = `<label class="et-lab">Le numéro qu'il peut appeler (si tu veux)<input type="tel" maxlength="25" class="et-field pl-in" data-f="phone" data-ok="${k ? 'make' : 'main'}" data-k="phone" value="${esc(v.phone || '')}" autocomplete="tel"></label>`;
       const intro = para("Il l'ouvre sur son téléphone, sans créer de compte. Il voit ses chantiers, l'adresse, ses jours et ses tâches, <b>jamais les prix</b>. Il envoie ses photos et touche « J'ai fini » : toi, tu vérifies.");
+      if (!k && !planCan('contractors')) return { title, body: para("Il n'a pas de lien. Les intervenants font partie des offres Pro et Équipe. Regarde « Mon offre ».") };
       if (!k) return { title, body: intro + field, main: ['Créer son lien', b => act(b, 'Je crée…', make)] };
       const url = `${location.origin}/intervention.html#${k.token}`, text = `Bonjour, voici le lien pour les chantiers avec ${state.company?.name || 'nous'} : ${url}\nJours, adresse, tâches, photos et « J'ai fini » : tout est dessus, sans compte à créer.`;
-      const num = (c.phone || '').replace(/[^0-9+]/g, ''), wa = num.startsWith('+') ? num.slice(1) : num.startsWith('00') ? num.slice(2) : /^0[1-9]\d{8}$/.test(num) ? '33' + num.slice(1) : '', body = encodeURIComponent(text);
+      const num = E.dial(c.phone), wa = num.startsWith('+') ? num.slice(1) : num.startsWith('00') ? num.slice(2) : /^0[1-9]\d{8}$/.test(num) ? '33' + num.slice(1) : '', body = encodeURIComponent(text);
       const copy = async () => { try { await navigator.clipboard.writeText(url); ui.note = { text: 'Lien copié.' }; tell('Lien copié.'); paint(); } catch (e) { prompt('Copie le lien :', url); } };
       const cut = async b => { if (await askSheet(`Couper le lien de ${c.name} ?`, "Il ne verra plus rien et ne pourra plus rien envoyer. Ce qu'il a déjà envoyé reste. Tu pourras lui en faire un autre.", 'Couper le lien')) act(b, 'Je coupe…', async () => { await rpc('cut_contractor_link'); v.link = null; }, 'Le lien est coupé.'); };
       return { title, body: (k.seen ? para(`Ouvert pour la dernière fois ${esc(E.dayWord(isoOf(k.seen), m.today))}.`) : para("Pas encore ouvert. Envoie-le-lui : c'est toujours le même lien, pour tous ses chantiers."))
@@ -2348,7 +2350,7 @@ function openBench(host, h, village, app, start = null) {
         const at = k => m.placed(first).filter(a => a.key === k), sub = (k, other) => at(k).length ? E.list(at(k).map(a => where(a.project_id) + (a.s === 'jour' ? '' : slotWord(a.s)))) : other;
         const pill = (k, name, other) => `<button type="button" class="et-pill pl-pill" aria-pressed="${v.who.includes(k)}" data-et="${on(() => { if (v.many) { v.who = v.who.includes(k) ? v.who.filter(x => x !== k) : [...v.who, k]; if (v.who.length > 1) { v.take.clear(); v.add = []; } return paint(); } v.who = [k]; done(); })}" data-k="p:${esc(k)}">${esc(name)}<span>${esc(sub(k, other))}</span></button>`;
         const busy = k => at(k).length ? 1 : 0, sorted = [...team].sort((a, b) => busy(`u:${a.id}`) - busy(`u:${b.id}`));
-        const add = b => { const name = (v.neuName || '').trim(); if (!name) { $('[data-f="neuName"]', host)?.focus(); return; } const row = v.neuRow?.name === name ? v.neuRow : v.neuRow = { id: crypto.randomUUID(), company_id: state.company.id, name, trade: (v.neuTrade || '').trim() || null, kind: 'sous_traitant' };
+        const add = b => { const name = (v.neuName || '').trim(); if (!name) { $('[data-f="neuName"]', host)?.focus(); return; } const row = v.neuRow?.name === name ? v.neuRow : v.neuRow = { id: E.newId(), company_id: state.company.id, name, trade: (v.neuTrade || '').trim() || null, kind: 'sous_traitant' };
           gesture(b, G.contractor(row, () => { v.who = v.many ? [...v.who, `c:${row.id}`] : [`c:${row.id}`]; v.neu = false; v.neuName = v.neuTrade = ''; if (v.many) { v.ask = 'who'; paint(true); } else done(); })); };
         return { title: v.site ? `Qui vient sur ${where(v.site)}\u00a0?` : 'Qui veux-tu placer\u00a0?', body: (team.length ? `<h3 class="et-h3">Équipe</h3><div class="et-pills">${sorted.map(x => pill(`u:${x.id}`, memberName(x.id) + (x.id === me ? ' (toi)' : ''), E.isOff(first) ? '' : 'pas placé')).join('')}</div>` : m.bad('members') ? oops('members') : '')
           + (m.van ? `<h3 class="et-h3">Intervenants</h3>${m.bad('contractors') ? oops('contractors') : ext.length ? `<div class="et-pills">${ext.map(c => pill(`c:${c.id}`, c.name, c.trade || 'métier à préciser')).join('')}</div>` : none("Ton carnet est vide : ajoute ton premier intervenant.")}
@@ -2509,7 +2511,7 @@ function openBench(host, h, village, app, start = null) {
       if (shut) return { title: shut.name, page: 'projects', cta: 'Voir tous les chantiers', body: para(esc(E.cap([STATUS_LABELS[shut.status], shut.end_date && isShut(shut) ? `fin le ${E.dayMonth(shut.end_date, m.today)}` : ''].filter(Boolean).join(' · ')))) + (projectAddress(shut) ? `<div class="et-tools">${link('Y aller', mapUrl(shut), true)}${manager && shut.client_phone ? link('Appeler le client', `tel:${encodeURIComponent(shut.client_phone)}`) : ''}</div>` : '') + siteDoors(shut, m) };
       if (!p) return { title: "Ce chantier n'existe plus.", page: 'projects', cta: 'Voir tous les chantiers', body: '' };
       const own = m.open.filter(t => t.project_id === p.id), who = m.placed(m.today).filter(a => a.project_id === p.id).map(a => a.user_id === me ? 'toi' : whoName(a.p, true)), next = visitsOf(x => x.project_id === p.id), way = m.ordered.filter(x => x.project_id === p.id), got = m.materials.filter(x => x.project_id === p.id && x.status === 'livre');
-      return { title: siteTitle(p), page: 'projects', cta: 'Voir tous les chantiers', body: para(`${roughly(p) > 0 ? `<b>${esc(E.cap(E.percentWords(roughly(p))))}${roughly(p) < 100 ? ' fait' : ''}.</b> ` : ''}${esc(goalOf(p))}`) + `<div class="et-tools">${photoBtn(p)}${btn('Journal', () => openNotesModal(proj(p.id)), { k: 'notes', aria: 'Photos et journal du chantier' })}${projectAddress(p) ? link('Y aller', mapUrl(p), true) : ''}${manager && p.client_phone ? link('Appeler le client', `tel:${encodeURIComponent(p.client_phone)}`) : ''}</div>`
+      return { title: siteTitle(p), page: 'projects', cta: 'Voir tous les chantiers', body: para(`${roughly(p) > 0 ? `<b>${esc(E.cap(E.percentWords(roughly(p))))}${roughly(p) < 100 ? ' fait' : ''}.</b> ` : ''}${esc(goalOf(p))}`) + `<div class="et-tools">${photoBtn(p)}${btn('Journal', () => openNotesModal(proj(p.id)), { k: 'notes', aria: 'Photos et journal du chantier' })}${projectAddress(p) ? link('Y aller', mapUrl(p), true) : ''}${manager && p.client_phone ? link('Appeler le client', `tel:${E.dial(p.client_phone)}`) : ''}</div>`
         + siteWork(p, m, own)
         + (m.bad('assignments') ? line('Qui vient', 'planning pas lu') : manager ? `<div class="et-row"><h3 class="et-h3">Qui vient</h3>${btn("Placer quelqu'un", () => openPlan([], p.id), { cls: 'et-btn sm go', k: 'place' })}</div>${next.slice(0, 4).map(x => passLine(x, m)).join('') || (siteRead(p.id) ? none('Personne de prévu.') : '')}${siteWait(p.id)}${next.length > 4 ? btn(`Voir les ${next.length}`, () => go({ name: 'visits', id: p.id }), { k: 'visits' }) : ''}`
           : line("Prévus aujourd'hui", who.length ? esc(E.cap(E.list(who))) : 'Personne') + btn('Qui vient', () => go({ name: 'visits', id: p.id }), { k: 'visits', aria: `Qui vient sur ${p.name}` }))
@@ -2783,7 +2785,7 @@ const B_MAIN = 'bg-brand-500 hover:bg-brand-400 text-onbrand', B_SOFT = 'bg-ink-
 const A_BTN = 'text-sm font-bold px-3.5 py-2 rounded-lg whitespace-nowrap transition';
 const aBtn = (cls, action, id, label) => `<button type="button" class="${cls} ${A_BTN}" data-do="${action}" data-id="${escapeHtml(id)}">${label}</button>`;
 const aMail = email => email ? `<a href="mailto:${encodeURIComponent(email)}" class="${B_SOFT} ${A_BTN}">Écrire</a>` : '';
-const aTel = phone => phone ? `<a href="tel:${escapeHtml(String(phone).replace(/[^+\d]/g, ''))}" class="${B_SOFT} ${A_BTN}">Appeler</a>` : '';
+const aTel = phone => phone ? `<a href="tel:${E.dial(phone)}" class="${B_SOFT} ${A_BTN}">Appeler</a>` : '';
 const daysSince = d => d ? Math.floor((Date.now() - new Date(d).getTime()) / 86400e3) : null;
 // Une entreprise active qu'on n'a pas vue depuis 2 semaines merite un coup de fil
 const isQuiet = c => c.status === 'active' && (daysSince(c.last_activity) === null || daysSince(c.last_activity) >= 14);
@@ -3325,7 +3327,7 @@ async function renderDashboard(host, force) {
     ];
     if (showFinance) widgets.push(card('Devis à relancer', staleQuotes.length
       ? staleQuotes.map(p => row(escapeHtml(p.name), `${escapeHtml(p.client_name || 'Client non renseigné')} · devis depuis ${Math.floor((Date.now() - new Date(p.created_at)) / 86400e3)} jours`,
-          p.client_phone ? `<a href="tel:${encodeURIComponent(p.client_phone)}" class="badge bg-emerald-900/60 text-emerald-300">Appeler</a>` : '')).join('')
+          p.client_phone ? `<a href="tel:${E.dial(p.client_phone)}" class="badge bg-emerald-900/60 text-emerald-300">Appeler</a>` : '')).join('')
       : empty('Aucun devis en attente depuis plus de 15 jours.'), 'Les chantiers restés au stade « devis » depuis plus de 15 jours.'));
     widgetsEl.innerHTML = widgets.join('');
     };
@@ -3455,7 +3457,7 @@ async function openBenchSheet(title, start, { site = null, who = null, changed =
   el.addEventListener('keydown', e => { if (e.key !== 'Escape' || e.defaultPrevented) return; const last = $$('[data-modal]').pop(); if (last === el) el.remove(); else last.querySelector('[data-action="close"]')?.click(); });
   el.querySelector('[data-action="close"]').focus({ preventScroll: true });
   const van = canManage() && planCan('contractors');
-  await Promise.all([loadTable('todos', true), van ? loadTable('contractors', true) : null, van ? loadTable('project_contractors', true) : null, readHome(h, false, false)]);   // des passages d'aujourd'hui avec des taches d'hier : on ne melange pas
+  await Promise.all([loadTable('todos', true), canManage() ? loadTable('contractors', true) : null, van ? loadTable('project_contractors', true) : null, readHome(h, false, false)]);   // des passages d'aujourd'hui avec des taches d'hier : on ne melange pas
   if (!el.isConnected) return;
   bench = openBench(host, h, null, { patch: moved, gone: () => { moved(); closed(true); }, refresh: () => readHome(h, true, false).then(changed) }, start);
   then?.(bench);
@@ -3468,7 +3470,7 @@ const openVisits = (p, opts = {}) => openBenchSheet('Planning', { name: 'visits'
 const passagesOf = async (site, who = null, from = todayISO()) => { const { data, error } = await askPlanning(from, addDays(todayISO(), 400), site, who); return error ? null : data || []; };
 const dayCount = list => new Set(list.flatMap(p => p.days.map(x => `${p.id}${x.d}`))).size;
 // Un envoi du planning hors de l'établi, renvoye une fois si la reponse se perd
-async function sendPassages(items, key = crypto.randomUUID()) { const go = () => ask(supa.rpc('write_passages', { p_key: key, p_items: items })); try { return await go(); } catch (e) { if (!isNetError(e)) throw e; return go(); } }
+async function sendPassages(items, key = E.newId()) { const go = () => ask(supa.rpc('write_passages', { p_key: key, p_items: items })); try { return await go(); } catch (e) { if (!isNetError(e)) throw e; return go(); } }
 // Une question, un bouton qui dit ce qu'il fait : rend vrai si on l'a touche
 const askSheet = (title, text, yes, no = 'Annuler') => new Promise(done => { const el = openSheet(title, `<div class="px-2 space-y-4 pb-2"><p class="text-sm text-slate-300">${escapeHtml(text)}</p><button type="button" data-yes class="w-full bg-brand-500 hover:bg-brand-400 text-onbrand font-bold py-3 rounded-xl transition">${escapeHtml(yes)}</button><button type="button" data-action="close" class="w-full bg-ink-700 hover:bg-ink-600 font-bold py-3 rounded-xl transition">${escapeHtml(no)}</button></div>`), gone = el.remove.bind(el); let said = false;
   el.remove = () => { gone(); done(said); }; $('[data-yes]', el).addEventListener('click', () => { said = true; el.remove(); }); });
@@ -3547,13 +3549,13 @@ function openProjectModal(p) {
     if (shutting) {
       // le statut est enregistre : plus personne ne peut ajouter de jour. On relit, pour retirer aussi ce qu'un collegue a place pendant la question.
       // Si les jours ne peuvent pas partir, le statut revient : jamais un planning vide sur un chantier ouvert
-      const key = crypto.randomUUID(), clear = async () => { if (!left) { const now = await passagesOf(p.id), todos = await loadTable('todos', true); if (!now || loadFailed.has('todos')) throw new Error('Failed to fetch'); left = E.clearSite({ passages: now, todos, site: p.id, from: addDays(today, 1) }); } return left.items.length ? sendPassages(left.items, key) : { ok: true }; };
+      const key = E.newId(), clear = async () => { if (!left) { const now = await passagesOf(p.id), todos = await loadTable('todos', true); if (!now || loadFailed.has('todos')) throw new Error('Failed to fetch'); left = E.clearSite({ passages: now, todos, site: p.id, from: addDays(today, 1) }); } return left.items.length ? sendPassages(left.items, key) : { ok: true }; };
       const lost = `${p.name} est terminé, mais le réseau a coupé : ses jours sont peut-être encore au planning.`, again = async () => { try { const r = await clear(); cache.todos = null; notify(r.ok ? `${p.name} est terminé, plus aucun jour prévu.` : `Le planning a changé entre-temps : vérifie les jours de ${p.name}.`, r.ok ? 'success' : 'error'); renderPage(true); } catch (e) { isNetError(e) ? notify(lost, 'error', { label: 'Réessayer', run: again }) : notify(friendly(e.message), 'error'); } };
       let why = null; left = null; try { sent = await clear(); } catch (e) { why = e; }
       cache.todos = null;
       if (!sent?.ok) { await loadProjects(); if (why && isNetError(why)) { notify(lost, 'error', { label: 'Réessayer', run: again }); close(); return renderPage(true); }
         const back = await reopen().catch(() => 'moved'); return stop(back === 'moved' ? `${p.name} est terminé, mais ses jours sont encore au planning.` : 'Le planning vient de changer, le chantier reste ouvert. Recommence.'); }
-      const undoKey = crypto.randomUUID(), undo = async () => {
+      const undoKey = E.newId(), undo = async () => {
         try { if (await reopen() === 'moved') return notify("Ça a changé entre-temps, rien n'a été annulé.", 'info');
           const back = left.items.length ? await sendPassages(left.undo(sent), undoKey) : { ok: true }; notify(!back.ok ? `${p.name} est rouvert, mais le planning a changé entre-temps : remets ses jours.` : left.items.length ? `${p.name} est rouvert, avec ses jours.` : `${p.name} est rouvert.`, back.ok ? 'success' : 'error');
         } catch (e) { if (isNetError(e)) return notify("Pas de réseau. L'annulation n'est peut-être pas passée.", 'error', { label: 'Réessayer', run: undo }); notify(friendly(e.message), 'error'); }
@@ -3580,8 +3582,12 @@ function openProjectModal(p) {
       const gone = await passagesOf(p.id), days = gone ? dayCount(gone) : 0, tasks = (await loadTable('todos')).filter(t => t.project_id === p.id).length, lost = [days ? plural(days, 'jour') + ' de planning' : '', tasks ? plural(tasks, 'tâche') : ''].filter(Boolean);
       if (!gone) { notify("Je n'ai pas pu lire ce qu'il y a sur ce chantier. Réessaie quand ça capte.", 'error'); return; }
       if (!(await askSheet(`Supprimer ${p.name} ?`, `${lost.length ? `${E.cap(E.list(lost))} ${lost.length > 1 || days > 1 || tasks > 1 ? 'partent' : 'part'} avec lui. ` : ''}On ne peut pas revenir en arrière. S'il est fini, passe-le plutôt en « Terminé ».`, 'Supprimer ce chantier'))) return;
+      const { data: pics, error: unread } = await supa.from('project_notes').select('photo_path').eq('project_id', p.id);
+      if (unread) { notify(unread.message, 'error'); return; }
       const { error } = await supa.from('projects').delete().eq('id', p.id);
       if (error) { notify(error.message, 'error'); return; }
+      const files = pics.map(n => n.photo_path).filter(Boolean);          // ses photos partent avec lui, par lots
+      for (let i = 0; i < files.length; i += 100) await supa.storage.from(PHOTO_BUCKET).remove(files.slice(i, i + 100)).catch(() => {});
       notify('Chantier supprimé', 'success');
       close();
       state.projects = [];
@@ -4124,7 +4130,7 @@ const MODULES = {
       rows.forEach(c => {
         const mine = lines.filter(l => l.contractor_id === c.id);
         const sites = [...new Set(mine.map(l => projectName(l.project_id)).filter(Boolean))];
-        const tel = (c.phone || '').replace(/[^0-9+]/g, '');
+        const tel = E.dial(c.phone);
         const card = document.createElement('div');
         card.className = 'glass rounded-2xl p-5 transition cursor-pointer hover:border-brand-500/40';
         card.innerHTML = `
@@ -4336,23 +4342,13 @@ const MODULES = {
 // JOURNAL DE CHANTIER (notes datees, ouvert a toute l'équipe)
 // ============================================================
 const PHOTO_BUCKET = 'chantier-photos';
-// Reduit la photo avant l'envoi (1600 px maxi, JPEG) : rapide meme avec peu de reseau
-async function compressImage(file, max = 1600) {
-  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
-  const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bmp.width * k); canvas.height = Math.round(bmp.height * k);
-  canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
-  return new Promise((ok, ko) => canvas.toBlob(b => b ? ok(b) : ko(new Error('image')), 'image/jpeg', 0.82));
-}
-
 // Ajoute une note (et sa photo) au journal d'un chantier. Renvoie l'erreur, ou null si tout s'est bien passe.
 async function addJournalEntry(project, content, file) {
   let photo_path = null, error = null;
   if (file) {
     try {
-      const blob = await compressImage(file);
-      photo_path = `${project.company_id}/${project.id}/${crypto.randomUUID()}.jpg`;
+      const blob = await E.shrinkPhoto(file);
+      photo_path = `${project.company_id}/${project.id}/${E.newId()}.jpg`;
       ({ error } = await supa.storage.from(PHOTO_BUCKET).upload(photo_path, blob, { contentType: 'image/jpeg' }));
     } catch (e) { error = { message: "Cette image n'a pas pu être lue. Essaie avec une autre photo." }; }
   }

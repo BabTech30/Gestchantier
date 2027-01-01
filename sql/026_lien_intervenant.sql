@@ -147,38 +147,52 @@ end $$;
 -- Le numéro de la photo vient du téléphone : renvoyée après une coupure, elle n'est jamais en double.
 create or replace function public.ext_photo_start(p_token text, p_passage uuid, p_photo uuid)
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare k private.contractor_links; v public.passages; e private.contractor_events; v_day timestamptz := now() - interval '24 hours';
+declare k private.contractor_links; v public.passages; e private.contractor_events; n public.project_notes; v_path text; v_day timestamptz := now() - interval '24 hours';
 begin
   k := public.ext_link(p_token);
   if k.contractor_id is null then return '{"ok": false, "why": "lien"}'; end if;
   perform pg_advisory_xact_lock(hashtextextended('photos:' || k.company_id::text, 0));      -- deux envois en même temps se comptent l'un l'autre
   select * into e from private.contractor_events where photo = p_photo;
-  if e.saved and e.contractor_id = k.contractor_id and e.passage_id = p_passage then return '{"ok": true, "saved": true}'; end if;
+  if e.saved and e.contractor_id = k.contractor_id and e.passage_id = p_passage then
+    return jsonb_build_object('ok', true, 'saved', true, 'path', (select photo_path from public.project_notes where id = e.note_id)); end if;
   v := public.ext_passage(k, p_passage);
   if v.id is null or p_photo is null or (e.id is not null and (e.contractor_id <> k.contractor_id or e.passage_id <> v.id)) then return '{"ok": false, "why": "passage"}'; end if;
+  v_path := v.company_id || '/' || v.project_id || '/' || p_photo || '.jpg';
   if e.id is null then
+    -- le journal a déjà une photo de ce nom (passage retiré puis remis, ou photo de quelqu'un d'autre) : on ne l'écrase jamais
+    select * into n from public.project_notes where photo_path = v_path;
+    if n.id is not null then
+      if n.author_id is null and n.author_label = (select name || ' · intervenant' from public.contractors where id = k.contractor_id) then return jsonb_build_object('ok', true, 'saved', true, 'path', v_path); end if;
+      return '{"ok": false, "why": "passage"}';
+    end if;
     if (select count(*) from private.contractor_events where passage_id = v.id and kind = 'photo') >= 60 then return '{"ok": false, "why": "plein"}'; end if;
     if (select count(*) from private.contractor_events where contractor_id = k.contractor_id and kind = 'photo' and at > v_day) >= 60
        or (select count(*) from private.contractor_events where company_id = k.company_id and kind = 'photo' and at > v_day) >= 300 then return '{"ok": false, "why": "limite"}'; end if;
     insert into private.contractor_events (company_id, contractor_id, passage_id, kind, photo) values (k.company_id, k.contractor_id, v.id, 'photo', p_photo);
   end if;
-  return jsonb_build_object('ok', true, 'saved', false, 'path', v.company_id || '/' || v.project_id || '/' || p_photo || '.jpg');
+  return jsonb_build_object('ok', true, 'saved', false, 'path', v_path);
 end $$;
 
-create or replace function public.ext_photo_save(p_token text, p_passage uuid, p_photo uuid, p_text text default null)
+create or replace function public.ext_photo_save(p_token text, p_passage uuid, p_photo uuid, p_path text, p_text text default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare k private.contractor_links; v public.passages; e private.contractor_events; v_note uuid;
+declare k private.contractor_links; v public.passages; e private.contractor_events; n public.project_notes; v_text text := left(btrim(coalesce(p_text, '')), 500); v_label text; v_note uuid;
 begin
-  -- d'abord : déjà au journal ? Après cette ligne, un refus veut dire que le fichier ne sert à rien : la fonction serveur l'efface.
   select * into e from private.contractor_events where photo = p_photo and passage_id = p_passage for update;
-  if e.saved then return '{"ok": true}'; end if;
-  k := public.ext_link(p_token);
+  k := public.ext_link(p_token); v := public.ext_passage(k, p_passage);
+  select name || ' · intervenant' into v_label from public.contractors where id = k.contractor_id;
+  -- d'abord : déjà au journal ? Après cette ligne, un refus veut dire que le fichier ne sert à rien : la fonction serveur l'efface.
+  select * into n from public.project_notes where photo_path = p_path;
+  if n.id is not null then
+    -- renvoyée après une coupure, avec un mot ajouté ou changé : on garde le dernier, tant que ce n'est pas vérifié
+    if v_text <> '' and v_text <> n.content and v.id is not null and n.project_id = v.project_id and n.author_id is null and n.author_label = v_label then
+      update public.project_notes set content = v_text where id = n.id; end if;
+    return '{"ok": true}';
+  end if;
+  if e.saved then return '{"ok": true}'; end if;                                            -- effacée du journal depuis : elle ne revient pas
   if k.contractor_id is null then return '{"ok": false, "why": "lien"}'; end if;
-  v := public.ext_passage(k, p_passage);
-  if v.id is null or e.contractor_id is distinct from k.contractor_id then return '{"ok": false, "why": "passage"}'; end if;
+  if v.id is null or e.contractor_id is distinct from k.contractor_id or p_path is distinct from v.company_id || '/' || v.project_id || '/' || p_photo || '.jpg' then return '{"ok": false, "why": "passage"}'; end if;
   insert into public.project_notes (company_id, project_id, content, photo_path, author_id, author_label)
-    select v.company_id, v.project_id, left(btrim(coalesce(p_text, '')), 500), v.company_id || '/' || v.project_id || '/' || p_photo || '.jpg', null, c.name || ' · intervenant'
-    from public.contractors c where c.id = k.contractor_id returning id into v_note;
+    values (v.company_id, v.project_id, v_text, p_path, null, v_label) returning id into v_note;
   update private.contractor_events set saved = true, note_id = v_note where id = e.id;
   return '{"ok": true}';
 end $$;
@@ -186,7 +200,7 @@ end $$;
 -- « J'ai fini » (fini) et « Je me suis trompé » (annuler). Rien n'est coché, le chantier n'avance pas : le patron vérifie d'abord.
 create or replace function public.ext_report(p_token text, p_passage uuid, p_action text, p_text text default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare k private.contractor_links; v public.passages; e private.contractor_events; v_note uuid;
+declare k private.contractor_links; v public.passages; e private.contractor_events; v_note uuid; v_text text := nullif(btrim(p_text), ''); v_still boolean;
 begin
   if p_action is null or p_action not in ('fini', 'annuler') then raise exception 'Réponse inconnue'; end if;
   k := public.ext_link(p_token);
@@ -196,19 +210,25 @@ begin
   v := public.ext_passage(k, p_passage);
   if v.id is null then return '{"ok": false, "why": "passage"}'; end if;
   if p_action = 'fini' then
-    if v.state = 'fini' then return '{"ok": true}'; end if;                                 -- double appui
+    if v.state = 'fini' then                                                                -- double appui, ou l'équipe a déjà tout coché
+      if v_text is null then return '{"ok": true}'; end if;
+      select * into e from private.contractor_events where passage_id = v.id and kind = 'fini' and at = v.reported_at order by id desc limit 1;
+      update public.project_notes set content = left('J''ai fini. ' || v_text, 520) where id = e.note_id;
+      if found then return '{"ok": true}'; end if;                                          -- un mot ajouté ou changé après une coupure : on garde le dernier
+    end if;                                                                                 -- sinon son mot entre au journal, et c'est lui qui annonce
     if (select count(*) from private.contractor_events where contractor_id = k.contractor_id and kind <> 'photo' and at > now() - interval '24 hours') >= 30 then return '{"ok": false, "why": "limite"}'; end if;
     insert into public.project_notes (company_id, project_id, content, author_id, author_label)
-      select v.company_id, v.project_id, left('J''ai fini.' || coalesce(' ' || nullif(btrim(p_text), ''), ''), 520), null, c.name || ' · intervenant'
+      select v.company_id, v.project_id, left('J''ai fini.' || coalesce(' ' || v_text, ''), 520), null, c.name || ' · intervenant'
       from public.contractors c where c.id = k.contractor_id returning id into v_note;
     update public.passages set state = 'fini', reported_at = now(), reported_by = null, undo = null, rev = nextval('public.passages_rev') where id = v.id;
     insert into private.contractor_events (company_id, contractor_id, passage_id, kind, note_id) values (k.company_id, k.contractor_id, v.id, 'fini', v_note);
   else
     if v.state <> 'fini' then return '{"ok": true}'; end if;
-    select * into e from private.contractor_events where passage_id = v.id and kind = 'fini' and at = v.reported_at;
+    select * into e from private.contractor_events where passage_id = v.id and kind = 'fini' and at = v.reported_at order by id desc limit 1;
     if e.id is null then return '{"ok": false, "why": "passage"}'; end if;                  -- dit par quelqu'un de l'équipe, pas par lui
     delete from public.project_notes where id = e.note_id;
-    update public.passages set state = 'prevu', reported_at = null, reported_by = null, undo = null, rev = nextval('public.passages_rev') where id = v.id;
+    select coalesce(bool_and(done), false) into v_still from public.todos where passage_id = v.id;      -- l'équipe a tout coché de son côté : toujours à vérifier
+    update public.passages set state = case when v_still then 'fini' else 'prevu' end, reported_at = case when v_still then clock_timestamp() end, reported_by = null, undo = null, rev = nextval('public.passages_rev') where id = v.id;
     insert into private.contractor_events (company_id, contractor_id, passage_id, kind) values (k.company_id, k.contractor_id, v.id, 'annuler');
   end if;
   return '{"ok": true}';
@@ -217,18 +237,20 @@ end $$;
 -- ============================================================
 -- 4. UN PASSAGE PEUT MAINTENANT ÊTRE « FINI, À VÉRIFIER » AVEC DES TÂCHES PAS COCHÉES
 -- ============================================================
--- La même fonction que 025, à une ligne près : le patron ou un chef coche la dernière tâche d'un passage annoncé fini, c'est vérifié.
+-- La même fonction que 025, plus deux choses. Le patron ou un chef coche la dernière tâche d'un passage annoncé fini : c'est vérifié.
+-- Décocher rend un passage « prévu », sauf si l'intervenant a dit « J'ai fini » : sa réponse reste à vérifier.
 create or replace function public.passage_follows_todos()
 returns trigger language plpgsql security definer set search_path = public as $$
-declare v_line uuid;
+declare v_line uuid; v_said boolean;
 begin
   if not exists (select 1 from public.todos where passage_id = new.passage_id and not done) then
     update public.passages set state = case when public.is_company_manager(company_id) then 'verifie' else 'fini' end,
-      reported_at = now(), reported_by = auth.uid(), undo = null
+      reported_at = case when state = 'fini' then reported_at else now() end, reported_by = case when state = 'fini' then reported_by else auth.uid() end, undo = null
      where id = new.passage_id and contractor_id is not null and (state = 'prevu' or (state = 'fini' and public.is_company_manager(company_id)));
   elsif not new.done then
-    update public.passages set state = 'prevu', reported_at = null, reported_by = null, undo = null, rev = nextval('public.passages_rev')
-     where id = new.passage_id and contractor_id is not null and state <> 'prevu' returning line_id into v_line;
+    v_said := exists (select 1 from public.passages v join private.contractor_events e on e.passage_id = v.id and e.kind = 'fini' and e.at = v.reported_at where v.id = new.passage_id);
+    update public.passages set state = case when v_said then 'fini' else 'prevu' end, reported_at = case when v_said then reported_at end, reported_by = null, undo = null, rev = nextval('public.passages_rev')
+     where id = new.passage_id and contractor_id is not null and state <> case when v_said then 'fini' else 'prevu' end returning line_id into v_line;
     update public.project_contractors set status = 'en_cours' where id = v_line and status = 'termine';
   end if;
   return null;
@@ -376,7 +398,10 @@ begin
            and not (p.state = 'fini' and x ->> 'state' is null and coalesce(x -> 'take', '[]') = '[]' and coalesce(x -> 'add', '[]') = '[]') then
           update public.passages set state = 'prevu', reported_at = null, reported_by = null where id = p.id and state <> 'prevu';
           update public.project_contractors set status = 'en_cours' where id = p.line_id and status = 'termine';
-        elsif x ->> 'state' is not null then update public.passages set state = x ->> 'state' where id = p.id;
+        -- « fini » remis par un « Annuler » : s'il venait de l'intervenant, c'est de nouveau sa réponse
+        elsif x ->> 'state' is not null then update public.passages set state = x ->> 'state',
+            reported_at = case x ->> 'state' when 'prevu' then null when 'fini' then coalesce(reported_at, (select e.at from (select kind, at from private.contractor_events
+              where passage_id = p.id and kind <> 'photo' order by id desc limit 1) e where e.kind = 'fini')) else reported_at end where id = p.id;
         end if;
       end if;
     end loop;
@@ -388,6 +413,71 @@ begin
   return v_out;
 end $$;
 
+-- La même fonction que 025, à une ligne près : « Il en reste » remet « prévu », même après un « J'ai fini » de l'intervenant.
+create or replace function public.review_passage(p_key uuid, p_id uuid, p_seen bigint, p_action text, p_open uuid[] default null, p_last boolean default false)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare v public.passages; l public.project_contractors; u jsonb; s record; v_ok boolean := true; v_co uuid := public.get_my_company_id();
+begin
+  if v_co is null or not public.is_company_manager(v_co) then raise exception 'Réservé au patron et aux chefs.'; end if;
+  if p_key is null or p_action is null or p_action not in ('ok', 'reprendre', 'annuler') then raise exception 'Réponse inconnue'; end if;
+  select * into v from public.passages where id = p_id and company_id = v_co and contractor_id is not null;
+  if v.id is null then return '{"moved": true}'; end if;
+  perform pg_advisory_xact_lock(hashtextextended('planning:' || v.company_id::text, 0));
+  perform pg_advisory_xact_lock(hashtextextended('avancement:' || v.project_id::text, 0));
+  select * into v from public.passages where id = p_id for update;
+  select answer into u from public.passage_sends where key = p_key and company_id = v_co;
+  if u is not null then return u || '{"again": true}'; end if;
+  if v.id is null or v.rev is distinct from p_seen then return '{"moved": true}'; end if;
+  p_last := coalesce(p_last, false) and not exists (select 1 from public.passages o where o.line_id = v.line_id and o.id <> v.id and o.state <> 'verifie');      -- un autre passage reste à vérifier : pas encore à payer
+  select * into l from public.project_contractors where id = v.line_id for update;
+  u := jsonb_build_object('action', p_action, 'state', v.state, 'line', l.status, 'reported_at', v.reported_at, 'reported_by', v.reported_by, 'steps', '[]'::jsonb,
+                          'total', (select percent from public.project_progress where project_id = v.project_id),
+                          'floor', (select floor from public.project_progress where project_id = v.project_id));
+
+  if p_action = 'ok' and (v.state <> 'verifie' or (p_last and l.status in ('prevu', 'en_cours'))) then
+    if v.state = 'verifie' and v.undo ->> 'action' = 'ok' then u := v.undo;      -- « Oui, tout est fini » juste après « C'est bon » : un seul « Annuler »
+    else u := u || jsonb_build_object('at', now(), 'tasks', (select coalesce(jsonb_agg(id), '[]') from public.todos where passage_id = v.id and not done)); end if;
+    update public.passages set state = 'verifie' where id = v.id;
+    update public.todos set done = true, done_at = now(), done_by = auth.uid() where passage_id = v.id and not done;
+    if p_last then
+      update public.project_contractors set status = 'termine' where id = l.id and status in ('prevu', 'en_cours');
+      for s in select x.id, x.percent, x.set_at from public.project_steps x where x.percent < 100
+                 and x.id in (select step_id from public.todos where passage_id = v.id)
+                 and not exists (select 1 from public.todos t where t.step_id = x.id and not t.done) loop
+        u := jsonb_set(u, '{steps}', (u -> 'steps') || jsonb_build_object('id', s.id, 'percent', s.percent, 'set_at', s.set_at, 'now', now()));
+        update public.project_steps set percent = 100, set_at = now(), set_by = auth.uid() where id = s.id;
+      end loop;
+    else update public.project_contractors set status = 'en_cours' where id = l.id and status = 'prevu'; end if;
+    update public.passages set undo = u where id = v.id;
+
+  elsif p_action = 'reprendre' and exists (select 1 from public.todos where passage_id = v.id and done and (p_open is null or id = any(p_open))) then
+    u := u || jsonb_build_object('tasks', (select jsonb_agg(id) from public.todos where passage_id = v.id and done and (p_open is null or id = any(p_open))));
+    update public.todos set done = false, done_at = null, done_by = null where passage_id = v.id and done and (p_open is null or id = any(p_open));   -- sa ligne suit
+    update public.passages set state = 'prevu', reported_at = null, reported_by = null, undo = u where id = v.id;
+
+  elsif p_action = 'annuler' and v.undo is not null then
+    u := v.undo;
+    if u ->> 'action' = 'ok' then
+      update public.project_steps x set percent = (e ->> 'percent')::numeric, set_at = (e ->> 'set_at')::timestamptz
+        from jsonb_array_elements(u -> 'steps') e where x.id = (e ->> 'id')::uuid and x.percent = 100 and x.set_at = (e ->> 'now')::timestamptz;
+      update public.todos set done = false, done_at = null, done_by = null
+       where passage_id = v.id and done and done_at = (u ->> 'at')::timestamptz and u -> 'tasks' ? id::text;
+    else
+      update public.todos set done = true, done_at = now(), done_by = (u ->> 'reported_by')::uuid where passage_id = v.id and not done and u -> 'tasks' ? id::text;
+    end if;
+    update public.project_contractors set status = u ->> 'line' where id = l.id and status <> 'paye' and l.status <> 'paye';
+    update public.passages set state = u ->> 'state', reported_by = (u ->> 'reported_by')::uuid, reported_at = (u ->> 'reported_at')::timestamptz, undo = null where id = v.id;
+    update public.project_progress set floor = greatest(floor, (u ->> 'floor')::int), kept_at = percent       -- les étages gardés reviennent aussi
+     where project_id = v.project_id and abs(percent - (u ->> 'total')::numeric) < 0.01 and floor < (u ->> 'floor')::int;
+  else v_ok := false; end if;
+
+  if v_ok then update public.passages set rev = nextval('public.passages_rev') where id = v.id; end if;
+  select jsonb_build_object('ok', v_ok, 'rev', n.rev, 'state', n.state, 'line', (select status from public.project_contractors where id = l.id),
+            'others', (select count(*) from public.passages o where o.line_id = l.id and o.state <> 'verifie')) into u from public.passages n where n.id = v.id;
+  insert into public.passage_sends (key, company_id, answer) values (p_key, v_co, u);
+  return u;
+end $$;
+
 -- ============================================================
 -- 5. DROITS
 -- ============================================================
@@ -395,5 +485,5 @@ revoke all on function public.contractor_link(uuid, boolean, text), public.cut_c
 grant execute on function public.contractor_link(uuid, boolean, text), public.cut_contractor_link(uuid) to authenticated;
 
 revoke all on function public.note_label_guard(), public.ext_link(text), public.ext_passage(private.contractor_links, uuid) from public, anon, authenticated, service_role;
-revoke all on function public.ext_open(text), public.ext_photo_start(text, uuid, uuid), public.ext_photo_save(text, uuid, uuid, text), public.ext_report(text, uuid, text, text) from public, anon, authenticated;
-grant execute on function public.ext_open(text), public.ext_photo_start(text, uuid, uuid), public.ext_photo_save(text, uuid, uuid, text), public.ext_report(text, uuid, text, text) to service_role;
+revoke all on function public.ext_open(text), public.ext_photo_start(text, uuid, uuid), public.ext_photo_save(text, uuid, uuid, text, text), public.ext_report(text, uuid, text, text) from public, anon, authenticated;
+grant execute on function public.ext_open(text), public.ext_photo_start(text, uuid, uuid), public.ext_photo_save(text, uuid, uuid, text, text), public.ext_report(text, uuid, text, text) to service_role;

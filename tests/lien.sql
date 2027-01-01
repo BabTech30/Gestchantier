@@ -1,4 +1,4 @@
--- Contrôles de sql/026_lien_intervenant.sql, sur une base de test (jamais en ligne) : psql -v ON_ERROR_STOP=1 -f tests/passages.sql
+-- Contrôles de sql/026_lien_intervenant.sql, sur une base de test (jamais en ligne) : psql -v ON_ERROR_STOP=1 -f tests/lien.sql
 \set QUIET on
 \t on
 begin;
@@ -85,11 +85,25 @@ select public.ext_photo_start(:'k1', pg_temp.p(1), pg_temp.ph(1)) as x \gset
 select pg_temp.ok(:'x'::jsonb ->> 'path' = '10000000-0000-0000-0000-000000000001/' || pg_temp.ch(1) || '/' || pg_temp.ph(1) || '.jpg' and not (:'x'::jsonb ->> 'saved')::boolean, 'photo : place réservée dans le dossier du chantier');
 select pg_temp.ok((public.ext_open(:'k1') #>> '{passages,0,photos}')::int = 0, 'pas comptée tant qu''elle n''est pas arrivée');
 select pg_temp.ok(public.ext_photo_start(:'k1', pg_temp.p(1), pg_temp.ph(1)) = :'x'::jsonb, 'même photo renvoyée : même place');
-select pg_temp.ok((public.ext_photo_save(:'k1', pg_temp.p(1), pg_temp.ph(1), ' Tableau posé ') ->> 'ok')::boolean and (public.ext_photo_save(:'k1', pg_temp.p(1), pg_temp.ph(1), 'x') ->> 'ok')::boolean, 'photo enregistrée, même deux fois');
+select pg_temp.ok((public.ext_photo_save(:'k1', pg_temp.p(1), pg_temp.ph(1), :'x'::jsonb ->> 'path', ' Tableau posé ') ->> 'ok')::boolean and (public.ext_photo_save(:'k1', pg_temp.p(1), pg_temp.ph(1), :'x'::jsonb ->> 'path') ->> 'ok')::boolean, 'photo enregistrée, même deux fois');
 select pg_temp.ok((public.ext_photo_start(:'k1', pg_temp.p(1), pg_temp.ph(1)) ->> 'saved')::boolean, 'déjà là : rien à renvoyer');
-select pg_temp.ok(public.ext_photo_save(:'k1', pg_temp.p(1), pg_temp.ph(2)) ->> 'why' = 'passage', 'pas de photo sans réservation');
+select pg_temp.ok(public.ext_photo_save(:'k1', pg_temp.p(1), pg_temp.ph(2), 'x') ->> 'why' = 'passage', 'pas de photo sans réservation');
 select pg_temp.ok(public.ext_photo_start(:'k1', pg_temp.p(3), pg_temp.ph(3)) ->> 'why' = 'passage' and public.ext_photo_start(:'k1', pg_temp.p(4), pg_temp.ph(3)) ->> 'why' = 'passage', 'pas de photo sur le passage d''un autre, ni de l''équipe');
 select pg_temp.ok(public.ext_photo_start(:'k3', pg_temp.p(1), pg_temp.ph(1)) ->> 'why' = 'passage' and public.ext_photo_start(:'k1', pg_temp.p(2), pg_temp.ph(1)) ->> 'why' = 'passage', 'un numéro de photo déjà pris ne se détourne pas');
+select pg_temp.ok(public.ext_photo_start(:'k1', pg_temp.p(1), pg_temp.ph(1)) ->> 'path' = :'x'::jsonb ->> 'path' and (public.ext_photo_save(:'k1', pg_temp.p(1), pg_temp.ph(1), :'x'::jsonb ->> 'path', 'Tableau posé, fuite ici') ->> 'ok')::boolean, 'renvoyée avec un mot en plus');
+select pg_temp.ok((select content = 'Tableau posé, fuite ici' from public.project_notes where photo_path = :'x'::jsonb ->> 'path'), 'le dernier mot est gardé');
+select public.ext_photo_save(:'k1', pg_temp.p(1), pg_temp.ph(1), :'x'::jsonb ->> 'path', 'Tableau posé') as y \gset
+-- la photo d'un autre, du même nom : jamais écrasée, jamais réécrite
+reset role; insert into public.project_notes (company_id, project_id, content, photo_path, author_id) values ('10000000-0000-0000-0000-000000000001', pg_temp.ch(2), 'AU PATRON', '10000000-0000-0000-0000-000000000001/' || pg_temp.ch(2) || '/' || pg_temp.ph(5) || '.jpg', pg_temp.u(1));
+set local role service_role; select pg_temp.lui();
+select pg_temp.ok(public.ext_photo_start(:'k1', pg_temp.p(2), pg_temp.ph(5)) ->> 'why' = 'passage', 'le nom d''une photo de l''équipe est refusé');
+select public.ext_photo_save(:'k1', pg_temp.p(2), pg_temp.ph(5), '10000000-0000-0000-0000-000000000001/' || pg_temp.ch(2) || '/' || pg_temp.ph(5) || '.jpg', 'PIRATE') as y \gset
+select pg_temp.ok(exists (select 1 from public.project_notes where content = 'AU PATRON') and not exists (select 1 from public.project_notes where content = 'PIRATE'), 'et son texte ne change pas');
+-- le passage retiré puis remis : la photo déjà arrivée est reconnue, et un refus ne fait jamais effacer son fichier
+savepoint a; reset role; delete from private.contractor_events where photo = pg_temp.ph(1); set local role service_role;
+select pg_temp.ok((public.ext_photo_start(:'k1', pg_temp.p(1), pg_temp.ph(1)) ->> 'saved')::boolean, 'passage retiré puis remis : la photo est reconnue');
+select pg_temp.ok((public.ext_photo_save('0000000000000000000000000000000000000000', pg_temp.p(1), pg_temp.ph(1), :'x'::jsonb ->> 'path', 'x') ->> 'ok')::boolean, 'lien coupé pendant le renvoi : son fichier reste');
+rollback to a;
 select pg_temp.ok((select count(*) = 1 and bool_and(content = 'Tableau posé' and author_id is null and author_label = 'Martin Élec · intervenant') from public.project_notes where project_id = pg_temp.ch(1)), 'le journal a la photo, une fois, signée');
 
 -- j'ai fini
@@ -98,6 +112,17 @@ select coalesce((select percent from public.project_progress where project_id = 
 reset role; set local role service_role; select pg_temp.lui();
 select pg_temp.ok((public.ext_report(:'k1', pg_temp.p(1), 'fini', 'Reste le disjoncteur à étiqueter') ->> 'ok')::boolean and (public.ext_report(:'k1', pg_temp.p(1), 'fini') ->> 'ok')::boolean and pg_temp.etat(pg_temp.p(1)) = 'fini', 'j''ai fini, même touché deux fois');
 select pg_temp.ok((select count(*) = 1 from public.project_notes where content = 'J''ai fini. Reste le disjoncteur à étiqueter'), 'son mot est au journal, une fois');
+select public.ext_report(:'k1', pg_temp.p(1), 'fini', 'Couper l''eau') as y \gset
+select pg_temp.ok((select count(*) = 1 and bool_and(content = 'J''ai fini. Couper l''eau') from public.project_notes where content like 'J''ai fini%'), 'un mot changé après une coupure : le dernier est gardé');
+-- une tâche cochée puis décochée par l'équipe ne perd pas sa réponse
+reset role; set local role authenticated; select pg_temp.moi(1);
+select public.set_todo_done(pg_temp.t(1), true), public.set_todo_done(pg_temp.t(1), false) \gset y_
+select pg_temp.ok(pg_temp.etat(pg_temp.p(1)) = 'fini', 'cocher puis décocher : toujours à vérifier');
+select public.set_todo_done(pg_temp.t(1), true), public.set_todo_done(pg_temp.t(2), true) \gset y_
+select pg_temp.ok(pg_temp.etat(pg_temp.p(1)) = 'verifie', 'tout coché par le patron : vérifié');
+select public.set_todo_done(pg_temp.t(2), false), public.set_todo_done(pg_temp.t(1), false) \gset y_
+select pg_temp.ok(pg_temp.etat(pg_temp.p(1)) = 'fini', 'il se ravise : de nouveau à vérifier');
+reset role; set local role service_role; select pg_temp.lui();
 select pg_temp.ok((select bool_and(not done) from public.todos where passage_id = pg_temp.p(1)) and coalesce((select percent from public.project_progress where project_id = pg_temp.ch(1)), 0) = :avant, 'rien n''est coché, le chantier n''a pas bougé');
 select pg_temp.ok((public.ext_open(:'k1') #>> '{passages,0,mine}')::boolean, 'il peut se reprendre');
 select pg_temp.ok(pg_temp.rev(pg_temp.p(1)) <> :vu, 'le planning ouvert chez le patron sait que ça a changé');
@@ -114,7 +139,7 @@ select pg_temp.ok(pg_temp.etat(pg_temp.p(1)) = 'prevu', 'une tâche en plus : il
 select pg_temp.w(pg_temp.maj(1, '-1,0', jsonb_build_object('free', jsonb_build_array(jsonb_build_object('id', pg_temp.t(3))), 'state', 'fini'))) as x \gset
 select pg_temp.ok(pg_temp.etat(pg_temp.p(1)) = 'fini', 'annuler cet ajout : il a de nouveau fini');
 reset role; set local role service_role; select pg_temp.lui();
-select pg_temp.ok(public.ext_report(:'k1', pg_temp.p(1), 'annuler') ->> 'why' = 'passage', 'repris par le patron : plus à lui de l''annuler');
+select pg_temp.ok((public.ext_open(:'k1') #>> '{passages,0,mine}')::boolean, 'et c''est toujours sa réponse : il peut se reprendre');
 reset role; set local role authenticated; select pg_temp.moi(1);
 select pg_temp.w(pg_temp.maj(1, '-1,0', '{"state": "prevu"}')) as x \gset
 select pg_temp.ok(pg_temp.etat(pg_temp.p(1)) = 'prevu', 'il en reste : prévu');
@@ -126,6 +151,14 @@ select pg_temp.ok(pg_temp.etat(pg_temp.p(1)) = 'verifie' and (select bool_and(do
 select pg_temp.dit(1, 'annuler') as x \gset
 reset role; set local role service_role; select pg_temp.lui();
 select pg_temp.ok(pg_temp.etat(pg_temp.p(1)) = 'fini' and (public.ext_open(:'k1') #>> '{passages,0,mine}')::boolean, 'annulé : de nouveau à vérifier, et c''est toujours le sien');
+-- « Il en reste » sur un passage vérifié : prévu, même s'il avait dit « J'ai fini » ; annuler revient
+savepoint b; reset role; set local role authenticated; select pg_temp.moi(1);
+select pg_temp.dit(1, 'ok') as x \gset
+select pg_temp.dit(1, 'reprendre', array[pg_temp.t(1)]) as x \gset
+select pg_temp.ok(pg_temp.etat(pg_temp.p(1)) = 'prevu', 'il en reste : prévu, pas « à vérifier »');
+select pg_temp.dit(1, 'annuler') as x \gset
+select pg_temp.ok(pg_temp.etat(pg_temp.p(1)) = 'verifie', 'annulé : vérifié');
+rollback to b;
 -- le patron coche tout à la main
 reset role; set local role authenticated; select pg_temp.moi(1);
 select public.set_todo_done(pg_temp.t(1), true), public.set_todo_done(pg_temp.t(2), true) \gset y_
@@ -143,13 +176,19 @@ reset role; update public.passages set state = 'fini', reported_at = now() - int
 set local role service_role; select pg_temp.lui();
 select pg_temp.ok(public.ext_report(:'k1', pg_temp.p(2), 'annuler') ->> 'why' = 'passage' and pg_temp.etat(pg_temp.p(2)) = 'fini', 'noté par l''équipe : pas à lui de l''annuler');
 
+-- ... mais son mot n'est jamais perdu, et il peut alors se reprendre
+select public.ext_report(:'k1', pg_temp.p(2), 'fini', 'Fuite sous l''évier') as x \gset
+select pg_temp.ok(exists (select 1 from public.project_notes where content = 'J''ai fini. Fuite sous l''évier') and pg_temp.etat(pg_temp.p(2)) = 'fini', 'déjà noté fini : son mot arrive quand même');
+reset role; update public.todos set done = true where id = pg_temp.t(20); update public.passages set state = 'fini' where id = pg_temp.p(2); set local role service_role; select pg_temp.lui();
+select pg_temp.ok((public.ext_report(:'k1', pg_temp.p(2), 'annuler') ->> 'ok')::boolean and pg_temp.etat(pg_temp.p(2)) = 'fini' and not (select x -> 'mine' = 'true' from jsonb_array_elements(public.ext_open(:'k1') -> 'passages') x where x ->> 'id' = pg_temp.p(2)::text), 'il se reprend, mais l''équipe a tout coché : toujours à vérifier');
+
 -- signer à la place d'un intervenant
 reset role; set local role authenticated; select pg_temp.moi(3);
 insert into public.project_notes (company_id, project_id, content, author_label) values ('10000000-0000-0000-0000-000000000001', pg_temp.ch(1), 'FAUX', 'Martin Élec · intervenant');
 select pg_temp.ok((select author_label is null and author_id = pg_temp.u(3) from public.project_notes where content = 'FAUX'), 'personne ne signe à sa place');
 
 -- les limites
-reset role; update public.passages set state = 'prevu' where id = pg_temp.p(2);
+reset role; update public.todos set done = false where id = pg_temp.t(20); update public.passages set state = 'prevu' where id = pg_temp.p(2);
 set local role service_role; select pg_temp.lui();
 select pg_temp.ok((select count(*) filter (where (x ->> 'ok')::boolean) = 59 and count(*) filter (where x ->> 'why' = 'limite') = 11 from (select public.ext_photo_start(:'k1', pg_temp.p(2), gen_random_uuid()) as x from generate_series(1, 70)) y), '60 photos par jour, pas une de plus');
 reset role; update private.contractor_events set at = now() - interval '2 days' where kind = 'photo';
