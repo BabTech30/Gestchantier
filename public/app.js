@@ -411,7 +411,9 @@ function openMore() {
   const pages = MORE_PAGES.filter(p => pagesFor(state.profile.role).includes(p));
   const row = (attr, icon, label, on = false) => `<button type="button" ${attr} class="sheet-row ${on ? 'on' : ''}">${ico(MORE_ICONS[icon])}<span>${label}</span></button>`;
   const el = openSheet('Plus', `
-    ${pages.map(p => row(`data-go="${p}"`, p, PAGE_TITLES[p], state.page === p)).join('')}
+    ${pages.filter(p => !LIST_PAGES.includes(p)).map(p => row(`data-go="${p}"`, p, PAGE_TITLES[p], state.page === p)).join('')}
+    <div class="sheet-h">Les listes de tous les chantiers</div>
+    ${pages.filter(p => LIST_PAGES.includes(p)).map(p => row(`data-go="${p}"`, p, PAGE_TITLES[p], state.page === p)).join('')}
     <div class="border-t border-ink-700/50 my-2"></div>
     ${state.profile.role === 'admin' ? row('data-do="offer"', 'offer', 'Mon offre') : ''}
     ${row('data-do="reminders"', 'bell', 'Rappels')}
@@ -2440,6 +2442,9 @@ function openBench(host, h, village, app, start = null) {
   // le dernier chantier choisi donne aussi les taches proposees : en changer les oublie
   const pickSite = (v, id) => { if (v.site !== id) v.take.clear(); if (!v.site) v.trail.push('site'); v.site = id; v.ask = null; paint(true); };
 
+  // tout le reste d'un chantier : photos, intervenants et prix, materiel, fiche
+  const siteDoors = (p, m) => { const n = (cache.project_contractors || []).filter(l => l.project_id === p.id).length, buy = m.materials.filter(x => x.project_id === p.id && x.status === 'a_commander').length, door = (k, label, sub, fn) => `<button type="button" class="et-door" data-et="${on(fn)}" data-k="${k}"><b>${label}</b><span>${esc(sub)}</span></button>`, leaveTo = fn => () => { host.closest('[data-modal]')?.remove(); fn(); };
+    return `<div class="et-doors">${door('notes', 'Photos et journal', '', () => openNotesModal(p))}${m.van ? door('crew', 'Intervenants et prix', n ? plural(n, 'intervenant') : '', () => openProjectContractors(p, () => app.refresh().then(paint).catch(() => {}))) : ''}${door('stuff', 'Matériel', buy ? `${buy} à commander` : '', leaveTo(() => { moduleFilters.materials = { ...MODULES.materials.defaultFilters, project: p.id }; navigate('materials'); }))}${manager ? door('edit', 'Modifier le chantier', 'nom, dates, client, prix', leaveTo(() => openProjectModal(proj(p.id)))) : ''}</div>`; };
   const SHEETS = { ...PLAN_SHEETS,
     list: m => ({ title: 'Tous les bâtiments', body: [
         ['todos', 'Bureau', m.bad('todos') ? 'pas lu' : m.open.length ? `${plural(m.open.length, 'tâche')}${m.late.length ? `, ${m.late.length} en retard` : ''}` : 'rien en attente'],
@@ -2451,7 +2456,7 @@ function openBench(host, h, village, app, start = null) {
         ['messages', 'Messages', m.fresh.length ? `${m.fresh.length} ${m.fresh.length > 1 ? 'nouveaux' : 'nouveau'}` : 'rien de nouveau'], ['rewards', 'Trophées', m.r ? `${m.r.trophies.length} sur ${TROPHIES.length}` : ''],
         ...(manager ? [['team', 'Équipe', plural(m.members.length, 'personne')]] : []), ...(m.van ? [['contractors', 'Intervenants', 'sous-traitants et prix']] : []), ['delivered', 'Chantiers livrés', String(m.nDone || 'aucun')],
       ].map(([key, name, sub]) => `<button type="button" class="et-door" data-et="${on(() => go(sheetOf(key)))}" data-k="door:${esc(key)}"><b>${esc(name)}</b><span>${esc(sub)}</span></button>`).join('') }),
-    todos: m => ({ title: 'Bureau · À prévoir', page: 'todos', body: m.bad('todos') ? oops('todos')
+    todos: m => ({ title: 'Bureau · Les tâches', page: 'todos', body: m.bad('todos') ? oops('todos')
         : para(m.open.length ? `${plural(m.open.length, 'tâche')} à faire${m.late.length ? `, dont <b class="text-rose-300">${m.late.length} en retard</b>` : ''}${m.dueToday.length ? `, ${m.dueToday.length} pour aujourd'hui` : ''}.` : 'Aucune tâche en attente.') + todoLines('todos', m.open, m, 25) + addBtn(m.sites[0]?.id) }),
     materials: m => ({ title: 'Dépôt · Matériel', page: 'materials', body: m.bad('materials') ? oops('materials') : (() => { const ids = keep('mat', [...m.toOrder, ...m.ordered]);
         return para(m.toOrder.length ? `${plural(m.toOrder.length, 'commande')} à passer.${m.ordered.length ? ` ${m.ordered.length} en route.` : ''}` : m.materials.length ? `Rien à commander.${m.ordered.length ? ` ${plural(m.ordered.length, 'article')} en route.` : ''}` : `Le dépôt est vide. À ranger ici : ${esc(m.T.fournitures.toLowerCase())}.`)
@@ -2479,12 +2484,16 @@ function openBench(host, h, village, app, start = null) {
           + coming(y => y.user_id === p.id).slice(0, 1).map(y => door('with:' + y.id, `<small>Avec son passage</small> ${esc(span(upTo(y)))}`, mineIs(y) ? 'déjà confiée' : '', b => join(b, y), mineIs(y))).join('')).join('')
         + (m.van && site ? `<h3 class="et-h3">Intervenants</h3>${(cache.contractors || []).map(c => { const y = coming(q => q.contractor_id === c.id)[0]; return door('c:' + c.id, esc(c.name), y && mineIs(y) ? 'déjà confiée' : y ? E.cap(span(upTo(y).length ? upTo(y) : y.days)) : 'choisir ses jours', b => y ? join(b, y) : openPlan([`c:${c.id}`], x.project_id, { take: [x.id], wrap }), y && mineIs(y)); }).join('')}${btn('+ Nouvel intervenant', () => { openPlan([], x.project_id, { take: [x.id], only: 'c', wrap }); ui.view.neu = true; paint(); }, { k: 'neu' })}` : '')
         + btn('Personne en particulier', b => give(b, null), { k: 'nobody' }) }; },
-    site: (m, v) => { const p = m.active.find(x => x.id === v.id); if (!p) return { title: 'Ce chantier n\'est plus en cours.', page: 'projects', cta: 'Voir les chantiers', body: '' };
+    site: (m, v) => { const p = m.active.find(x => x.id === v.id), shut = !p && proj(v.id);
+      // devis, termine ou archive : plus rien a faire avancer, mais ses photos, ses prix et sa fiche restent la
+      if (shut) return { title: shut.name, page: 'projects', cta: 'Voir tous les chantiers', body: para(esc(E.cap([STATUS_LABELS[shut.status], shut.end_date && isShut(shut) ? `fin le ${E.dayMonth(shut.end_date, m.today)}` : ''].filter(Boolean).join(' · ')))) + (projectAddress(shut) ? `<div class="et-tools">${link('Y aller', mapUrl(shut), true)}${manager && shut.client_phone ? link('Appeler le client', `tel:${encodeURIComponent(shut.client_phone)}`) : ''}</div>` : '') + siteDoors(shut, m) };
+      if (!p) return { title: "Ce chantier n'existe plus.", page: 'projects', cta: 'Voir tous les chantiers', body: '' };
       const own = m.open.filter(t => t.project_id === p.id), who = m.placed(m.today).filter(a => a.project_id === p.id).map(a => a.user_id === me ? 'toi' : whoName(a.p, true)), next = visitsOf(x => x.project_id === p.id), way = m.ordered.filter(x => x.project_id === p.id), got = m.materials.filter(x => x.project_id === p.id && x.status === 'livre');
-      return { title: siteTitle(p), page: 'projects', cta: 'Ouvrir la page complète', body: para(`${roughly(p) > 0 ? `<b>${esc(E.cap(E.percentWords(roughly(p))))}${roughly(p) < 100 ? ' fait' : ''}.</b> ` : ''}${esc(goalOf(p))}`) + `<div class="et-tools">${photoBtn(p)}${projectAddress(p) ? link('Y aller', mapUrl(p), true) : ''}${manager && p.client_phone ? link('Appeler', `tel:${encodeURIComponent(p.client_phone)}`) : ''}</div>`
+      return { title: siteTitle(p), page: 'projects', cta: 'Voir tous les chantiers', body: para(`${roughly(p) > 0 ? `<b>${esc(E.cap(E.percentWords(roughly(p))))}${roughly(p) < 100 ? ' fait' : ''}.</b> ` : ''}${esc(goalOf(p))}`) + `<div class="et-tools">${photoBtn(p)}${projectAddress(p) ? link('Y aller', mapUrl(p), true) : ''}${manager && p.client_phone ? link('Appeler le client', `tel:${encodeURIComponent(p.client_phone)}`) : ''}</div>`
         + siteWork(p, m, own)
         + (m.bad('assignments') ? line('Qui vient', 'planning pas lu') : manager ? `<div class="et-row"><h3 class="et-h3">Qui vient</h3>${btn("Placer quelqu'un", () => openPlan([], p.id), { cls: 'et-btn sm go', k: 'place' })}</div>${next.slice(0, 4).map(x => passLine(x, m)).join('') || (siteRead(p.id) ? none('Personne de prévu.') : '')}${siteWait(p.id)}${next.length > 4 ? btn(`Voir les ${next.length}`, () => go({ name: 'visits', id: p.id }), { k: 'visits' }) : ''}`
           : line("Prévus aujourd'hui", who.length ? esc(E.cap(E.list(who))) : 'Personne'))
+        + siteDoors(p, m)
         + (way.length ? line('Attendu', esc(way.map(x => x.name + (x.needed_by ? `, ${E.dayWord(x.needed_by, m.today)}` : '')).join(' · '))) : '') + (got.length ? line('Livré', esc(got.slice(0, 6).map(x => x.name).join(' · '))) : '')
         + (projectAddress(p) ? line('Adresse', esc(projectAddress(p))) : '') }; },
     add: (m, v) => ({ title: v.project ? `À faire sur ${where(v.project)}` : 'Ajouter des tâches', body: `
@@ -2664,10 +2673,10 @@ function openBench(host, h, village, app, start = null) {
 // ============================================================
 // NAVIGATION
 // ============================================================
-const PAGE_TITLES = { dashboard:'Tableau de bord', projects:'Chantiers', planning:'Planning', todos:'À prévoir', materials:'Matériel', tools:'Outillage',
+const PAGE_TITLES = { dashboard:'Accueil', projects:'Chantiers', planning:'Planning', todos:'Toutes les tâches', materials:'Matériel', tools:'Outillage',
                       messages:'Messages', contractors:'Intervenants', team:'Équipe', rewards:'Trophées', companies:'Entreprises', users:'Utilisateurs', offers:'Offres', notices:'Annonces', log:'Journal' };
 // Pages rangees dans « Plus » sur telephone
-const MORE_PAGES = ['todos', 'materials', 'tools', 'messages', 'contractors', 'team', 'rewards'];
+const MORE_PAGES = ['team', 'contractors', 'tools', 'rewards', 'todos', 'materials', 'messages'], LIST_PAGES = ['todos', 'materials', 'messages'];   // les listes completes : le quotidien se fait depuis l'accueil et le chantier
 const ADMIN_PAGES = ['dashboard', 'companies', 'users', 'offers', 'notices', 'log'];
 // Chaque role a son propre menu : le super-admin ne voit pas les ecrans d'artisan, et inversement
 function pagesFor(role) {
@@ -3384,7 +3393,7 @@ async function renderProjects(host, force) {
       card.innerHTML = `
         <div class="flex items-start justify-between gap-3 mb-3">
           <div class="min-w-0">
-            <div class="font-bold truncate">${escapeHtml(p.name)}</div>
+            <button type="button" data-site="${escapeHtml(p.id)}" class="site-open block max-w-full text-left font-bold truncate min-h-[44px] -my-2">${escapeHtml(p.name)}</button>
             <div class="text-xs text-slate-500 mt-0.5">${escapeHtml(p.reference || '')}</div>
           </div>
           <span class="badge ${STATUS_COLORS[p.status]}">${STATUS_LABELS[p.status]}</span>
@@ -3400,30 +3409,11 @@ async function renderProjects(host, force) {
         ${planLine(p)}
         ${workLine(p)}
         ${showFinance && p.budget_ht ? `<div class="mt-3 text-sm"><span class="text-slate-500">Budget HT :</span> <b class="text-brand-400">${fmtMoney(p.budget_ht)}</b></div>` : ''}
-        <div class="mt-3 flex flex-wrap justify-end gap-2">
-          ${['planifie', 'en_cours'].includes(p.status) ? `<button type="button" data-site="${escapeHtml(p.id)}" class="progress-open text-sm min-h-[44px] bg-brand-500/15 hover:bg-brand-500/25 text-brand-400 font-semibold px-4 rounded-lg">Avancement</button>` : ''}
-          ${isShut(p) ? '' : `<button type="button" class="to-planning text-sm min-h-[44px] bg-ink-700 hover:bg-ink-600 text-slate-200 font-semibold px-4 rounded-lg">${canManage() && ['planifie', 'en_cours'].includes(p.status) ? "Placer quelqu'un" : 'Qui vient'}</button>`}
-          ${canManage() && planCan('contractors') ? `<button type="button" class="contractors text-xs bg-ink-700 hover:bg-ink-600 text-slate-200 px-3 py-1.5 rounded-lg">Intervenants${lineCount(p) ? ` · ${lineCount(p)}` : ''}</button>` : ''}
-          <button type="button" class="journal text-xs bg-ink-700 hover:bg-ink-600 text-slate-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15z"/><path d="M6.5 17A2.5 2.5 0 0 0 4 19.5 2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>
-            Journal
-          </button>
-        </div>
+        ${canManage() && ['planifie', 'en_cours'].includes(p.status) ? '<div class="mt-3 flex justify-end"><button type="button" class="to-planning text-sm min-h-[44px] bg-brand-500/15 hover:bg-brand-500/25 text-brand-400 font-semibold px-4 rounded-lg">Placer quelqu\'un</button></div>' : ''}
       `;
-      card.querySelector('.journal').addEventListener('click', e => {
-        e.stopPropagation();
-        openNotesModal(p);
-      });
-      card.querySelector('.progress-open')?.addEventListener('click', e => { e.stopPropagation(); openProgress(p, () => { if (list.isConnected) renderList(); }); });
-      card.querySelector('.to-planning')?.addEventListener('click', e => { e.stopPropagation();
-        openVisits(p, { then: canManage() && ['planifie', 'en_cours'].includes(p.status) ? b => b.place(p.id) : null, closed: async touched => { if (!touched) return; coming = await readNext(); if (list.isConnected) renderList(); } }); });
-      card.querySelector('.contractors')?.addEventListener('click', e => {
-        e.stopPropagation();
-        openProjectContractors(p);
-      });
-      if (canEdit) {
-        card.addEventListener('click', () => openProjectModal(p));
-      }
+      const again = async touched => { if (touched) { const got = await readNext(); if (got) coming = got; } if (list.isConnected) renderList(); };
+      card.querySelector('.to-planning')?.addEventListener('click', e => { e.stopPropagation(); openVisits(p, { then: b => b.place(p.id), closed: again }); });
+      card.addEventListener('click', () => openSite(p, again));
       list.appendChild(card);
     });
   }
@@ -3448,8 +3438,8 @@ async function openBenchSheet(title, start, { site = null, who = null, changed =
   then?.(bench);
   $('.et-title', host)?.focus({ preventScroll: true });
 }
-const openProgress = (p, changed) => openBenchSheet('Avancement', { name: 'site', id: p.id }, { site: p.id, changed,
-  closed: () => { const free = !document.activeElement || document.activeElement === document.body; changed(); if (free) document.querySelector(`.progress-open[data-site="${CSS.escape(p.id)}"]`)?.focus({ preventScroll: true }); } });   // la liste vient d'etre redessinee : on retrouve le bouton du meme chantier
+const openSite = (p, closed = () => {}) => openBenchSheet('Chantier', { name: 'site', id: p.id }, { site: p.id,
+  closed: async touched => { await closed(touched); document.querySelector(`.site-open[data-site="${CSS.escape(p.id)}"]`)?.focus({ preventScroll: true }); } });   // la liste vient d'etre redessinee : on retrouve le meme chantier
 const openVisits = (p, opts = {}) => openBenchSheet('Planning', { name: 'visits', id: p.id }, { site: p.id, ...opts });
 // Les jours d'un chantier (ou d'un intervenant) ; null si la base n'a pas repondu
 const passagesOf = async (site, who = null, from = todayISO()) => { const { data, error } = await askPlanning(from, addDays(todayISO(), 400), site, who); return error ? null : data || []; };
@@ -3893,12 +3883,12 @@ const fmtRate = c => c.rate != null ? `${fmtPrice(c.rate)} HT ${RATE_UNITS[c.rat
 const sumHT = lines => lines.reduce((t, l) => t + (Number(l.price_ht) || 0), 0);
 
 // Intervenants d'un chantier : qui, pour faire quoi, a quel prix
-async function openProjectContractors(p) {
+async function openProjectContractors(p, done = () => {}) {
   const el = openSheet('Intervenants', '<div class="spinner mx-auto my-8"></div>');
   const body = $('[data-bind="body"]', el);
   const ctl = 'w-full min-w-0 bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brand-500';
   const fail = error => { notify(error.message, 'error'); return false; };
-  const changed = async () => { cache.project_contractors = null; await draw(); if (['projects', 'contractors'].includes(state.page)) renderPage(); };
+  const changed = async () => { cache.project_contractors = null; await draw(); done(); if (['projects', 'contractors'].includes(state.page)) renderPage(); };
 
   async function draw() {
     const [list, lines] = await Promise.all([loadTable('contractors'), loadTable('project_contractors')]);
