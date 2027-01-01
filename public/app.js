@@ -596,9 +596,9 @@ async function refreshBell() {
     canManage() ? q('project_notes') : [],
   ]);
   notifs = [
-    ...notices.map(n => ({ at: n.created_at, page: 'dashboard', title: 'Message de GestChantier', text: n.title })),
+    ...notices.filter(n => !readNotices().includes(n.id)).map(n => ({ at: n.created_at, page: 'dashboard', title: 'Message de GestChantier', text: n.title })),
     ...todos.filter(t => t.created_by !== me).map(t => ({ at: t.created_at, page: 'todos', title: 'Nouvelle tâche pour toi', text: t.title, project: t.project_id })),
-    ...msgs.filter(m => m.author_id !== me).map(m => ({ at: m.created_at, page: 'messages', title: 'Nouveau message', text: m.title })),
+    ...msgs.filter(m => m.author_id !== me && !readMsgs().includes(m.id)).map(m => ({ at: m.created_at, page: 'messages', title: 'Nouveau message', text: m.title })),
     // une ligne par passage, pas une par jour
     ...Object.values(Object.groupBy ? Object.groupBy(assigns.filter(a => a.created_by !== me), a => a.passage_id || a.id) : assigns.filter(a => a.created_by !== me).reduce((o, a) => { (o[a.passage_id || a.id] ||= []).push(a); return o; }, {}))
       .map(l => ({ at: l[0].created_at, page: 'planning', title: 'Tu es placé', text: E.cap(E.daysWords(l.map(a => ({ d: a.day, s: a.slot })), todayISO())), project: l[0].project_id })),
@@ -706,7 +706,8 @@ function showApp() {
   if (!pagesFor(state.profile.role).includes(state.page)) state.page = 'dashboard';
   navigate(state.page);
   refreshBell();
-  if (!isSuper) { loadRewards().catch(() => {}); syncPush().catch(() => {}); }
+  if (!isSuper) loadRewards().catch(() => {});
+  syncPush().catch(() => {});
 }
 
 const ROLE_LABELS = {
@@ -1478,7 +1479,7 @@ function villageSvg(b, { sites, pawns, team, van, lit, at, trade: T = vTrade('')
 
   // ---- etiquettes (au-dessus de tout) ----
   pill('rewards', 70, 94, 'mid', { hi: 136 }); pill('todos', 195, 104, 'mid', { lo: 140, hi: 242 });
-  pill('messages', 338, 64, 'mid', { lo: 262 }); pill('projects', 318, 92, 'mid', { lo: 248 });
+  pill('messages', 338, 64, 'mid', { lo: 262 }); pill('projects', 318, 99, 'mid', { lo: 248 });
   pill('planning', 8, 244, 'start', { hi: 136 });
   // les deux chantiers se partagent la largeur sous les immeubles : celui de droite d'abord, l'autre prend la place qui reste
   if (sites[1]) pill(`site:${sites[1].id}`, 386, 247, 'end', { lo: 262 });
@@ -1528,7 +1529,27 @@ const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 // Messages marques « J'ai lu » dans l'accueil : un par un, sur l'appareil
 const msgKey = () => `gc.v.lus.${state.user.id}`;
 const readMsgs = () => { try { const x = JSON.parse(lsGet(msgKey()) || '[]'); return Array.isArray(x) ? x : []; } catch (e) { return []; } };
-const markRead = (id, on) => lsSet(msgKey(), JSON.stringify([...readMsgs().filter(x => x !== id && (cache.announcements || []).some(m => m.id === x)), ...(on ? [id] : [])].slice(-200)));
+const markRead = (id, on) => { const ids = [].concat(id), gc = (cache.notices || []).some(n => ids.includes(n.id)), was = gc ? readNotices() : readMsgs().filter(x => (cache.announcements || []).some(m => m.id === x));
+  lsSet(gc ? noticeKey() : msgKey(), JSON.stringify([...was.filter(x => !ids.includes(x)), ...(on ? ids : [])].slice(-200))); refreshBell().catch(() => {}); };
+// Annonces de GestChantier (ecrites dans l'espace super-admin) : au village, elles se lisent comme un message
+const noticeKey = () => `gc.notices.${state.user.id}`;
+const readNotices = () => { try { const x = JSON.parse(lsGet(noticeKey()) || '[]'); return Array.isArray(x) ? x : []; } catch (e) { return []; } };
+async function loadNotices() {
+  const who = state.user?.id, { data, error } = await answered(supa.from('platform_notices').select('*').gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false }).limit(5));
+  if (!error && who === state.user?.id) cache.notices = data || [];   // hors reseau : on garde celles deja lues
+}
+// Avant, ouvrir la cloche valait lecture, et un message n'etait nouveau que 7 jours : ce qui etait deja ecarte ainsi le reste
+function adoptBell() {
+  const flag = `gc.v.lus.ok.${state.user.id}`; if (lsGet(flag) || !cache.announcements || loadFailed.has('announcements')) return;
+  const cut = Date.parse(lsGet(seenKey()) || '') || Date.now() - 7 * 86400e3, seen = readMsgs();
+  const old = cache.announcements.filter(m => Date.parse(m.created_at) <= cut && m.author_id !== state.user.id && !seen.includes(m.id) && Date.now() - Date.parse(m.created_at) < BOARD_MS)
+    .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))).map(m => m.id);
+  if (old.length) markRead(old, true);
+  lsSet(flag, '1');
+}
+// Un message reste deux semaines au panneau du village ; epingle, il y reste tant qu'un plus recent ne le remplace pas
+const BOARD_MS = 14 * 86400e3;
+let justWrote = false;   // on vient d'ecrire un message : le village s'ouvre sur le panneau
 
 // ---- Le planning : des passages (qui vient, ou, quels jours, pour quelles taches), equipe et intervenants confondus ----
 const askPlanning = (from, to, project = null, who = null) => answered(supa.rpc('planning', { p_from: from, p_to: to, p_project: project, p_who: who }));
@@ -1549,7 +1570,8 @@ const isShut = p => ['termine', 'archive'].includes(p?.status);
 // Tout ce que l'accueil montre, calcule a partir des donnees en memoire. `day` : le jour montre par les pions (aujourd'hui, ou demain depuis le planning)
 function homeModel(h) {
   const today = todayISO(), me = state.profile.id, manager = canManage(), r = rewards;
-  const todos = cache.todos || [], materials = cache.materials || [], tools = cache.tools || [], msgs = cache.announcements || [], members = cache.members || [], passages = h.passages || [], plan = h.plan, day = h.day || today;
+  const todos = cache.todos || [], materials = cache.materials || [], tools = cache.tools || [], members = cache.members || [], passages = h.passages || [], plan = h.plan, day = h.day || today;
+  const msgs = [...(cache.announcements || []), ...(h.village ? cache.notices || [] : []).map(n => ({ id: n.id, title: n.title, content: n.body || '', created_at: n.created_at, gc: true }))];
   const bad = t => loadFailed.has(t);
   const active = state.projects.filter(p => ['en_cours', 'planifie'].includes(p.status))
     .map(p => ({ ...p, ...progressOf((r?.projects || []).find(x => x.id === p.id) || { id: p.id }), steps: projectSteps(p.id) }))
@@ -1562,9 +1584,10 @@ function homeModel(h) {
   const byNeed = (a, b) => (a.needed_by || '9').localeCompare(b.needed_by || '9');
   const toOrder = materials.filter(m => m.status === 'a_commander').sort(byNeed), ordered = materials.filter(m => m.status === 'commande').sort(byNeed), stock = materials.filter(m => m.status === 'en_stock');
   const broken = tools.filter(t => t.status !== 'ok');
-  // nouveau = ni vu dans la cloche, ni marque « J'ai lu » ici
-  const bell = Date.parse(lsGet(seenKey()) || ''), since = bell || Date.now() - 7 * 86400e3, seenMsgs = readMsgs();
-  const fresh = msgs.filter(m => new Date(m.created_at).getTime() > since && m.author_id !== me && !seenMsgs.includes(m.id));
+  // nouveau = ecrit par quelqu'un d'autre, et pas encore marque « J'ai lu » (ouvrir la cloche ne vaut pas lecture)
+  const since = Date.now() - BOARD_MS, recent = x => new Date(x.created_at).getTime() > since, seenMsgs = readMsgs(), seenNotices = readNotices();
+  const fresh = msgs.filter(x => x.gc ? !seenNotices.includes(x.id) : recent(x) && x.author_id !== me && !seenMsgs.includes(x.id));
+  const byDate = [...msgs].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))), board = byDate.find(x => fresh.includes(x) || (!x.gc && recent(x))) || byDate.find(x => x.pinned) || byDate.find(x => x.gc) || null;
   // une ligne par personne et par chantier : quelqu'un sur deux chantiers dans la journee en a deux
   const placed = d => E.onDay(passages, d).filter(({ p }) => !overBy(p, d, today) && (p.contractor_id || members.some(m => m.id === p.user_id))).map(({ p, s }) => ({ p, s, key: whoKey(p), user_id: p.user_id, project_id: p.project_id }));
   const crowd = d => new Set(placed(d).map(a => a.key)).size;
@@ -1575,14 +1598,14 @@ function homeModel(h) {
   const stamp = p => String(p.updated_at || p.end_date || p.created_at || '');
   const done = state.projects.filter(p => ['termine', 'archive'].includes(p.status)).sort((x, y) => stamp(y).localeCompare(stamp(x)));
   const nDone = Math.max(Number(r?.counts?.delivered) || 0, done.length);
-  return { today, me, manager, r, todos, materials, tools, msgs, members, passages, plan, day, bad, active, sites, open, late, dueToday, toOrder, ordered, stock, broken, fresh, placed, crowd, mine, own, done, nDone,
+  return { today, me, manager, r, todos, materials, tools, msgs, members, passages, plan, day, bad, active, sites, open, late, dueToday, toOrder, ordered, stock, broken, fresh, board, placed, crowd, mine, own, done, nDone,
     people: members.filter(m => m.status === 'active'), nextStep: V_STEPS.find(x => x.n > nDone), lit: Math.min(5, Number(r?.counts?.journal_days) || 0),
     T: vTrade(state.company?.trade), van: manager && planCan('contractors') };
 }
 
 // Ce que disent les etiquettes et les lecteurs d'ecran
 function villageLabels(m) {
-  const { manager, today, open, late, toOrder, broken, fresh, active, tools, r, nDone, done, T, bad } = m, lost = 'pas lu';
+  const { manager, today, open, late, toOrder, broken, fresh, board, active, tools, r, nDone, done, T, bad } = m, lost = 'pas lu';
   const team = m.crowd(today), sites = m.mine(today).map(x => x.site), site = sites[0];
   const b = {
     todos: { label: 'Bureau', sub: bad('todos') ? lost : open.length ? `${plural(open.length, 'tâche')} à faire` : 'rien en attente', n: late.length || null, tone: 'rose',
@@ -1590,7 +1613,7 @@ function villageLabels(m) {
     planning: { label: 'Planning', sub: bad('assignments') ? lost : manager ? (team ? `${team} placé${team > 1 ? 's' : ''} aujourd’hui` : 'personne aujourd’hui') : (site ? sites.length > 1 ? 'toi : 2 chantiers' : `toi : ${vShort(site.name, 14)}` : 'rien pour toi ce jour'),
       aria: `Planning : ${bad('assignments') ? lost : manager ? `${plural(team, 'personne')} prévue${team > 1 ? 's' : ''} sur les chantiers aujourd'hui` : site ? `aujourd'hui tu es sur ${E.list(sites.map(x => x.name))}` : "tu n'es placé sur aucun chantier aujourd'hui"}` },
     projects: { label: 'Chantiers', n: active.length || null, sub: active.length ? '' : 'aucun en cours', aria: `Chantiers : ${active.length} en cours ou planifiés` },
-    messages: { label: 'Messages', n: fresh.length || null, sub: bad('announcements') ? lost : '', aria: `Messages : ${bad('announcements') ? lost : fresh.length ? `${fresh.length} ${fresh.length > 1 ? 'nouveaux messages' : 'nouveau message'}` : 'rien de nouveau'}` },
+    messages: { label: 'Messages', n: fresh.length || null, sub: bad('announcements') ? lost : board ? vShort(board.title, 22) : 'rien au panneau', aria: `Messages : ${bad('announcements') ? lost : `${fresh.length ? `${fresh.length} ${fresh.length > 1 ? 'nouveaux messages' : 'nouveau message'}` : 'rien de nouveau'}${board ? `. Au panneau : ${board.title}` : ''}`}` },
     materials: { label: 'Dépôt', n: toOrder.length || null, tone: 'rose', sub: bad('materials') ? lost : toOrder.length ? 'à commander' : 'rien à commander', aria: `Dépôt, matériel : ${bad('materials') ? lost : toOrder.length ? `${toOrder.length} à commander` : 'rien à commander'}${m.ordered.length ? `, ${m.ordered.length} en commande` : ''}` },
     tools: { label: 'Atelier', n: broken.length || null, tone: 'orange', sub: bad('tools') ? lost : broken.length ? 'à réparer' : tools.length ? `${plural(tools.length, 'outil')} · tout est là` : 'aucun outil',
       aria: `Atelier, outillage : ${bad('tools') ? lost : broken.length ? `${broken.length} à réparer` : 'tout est en état'}` },
@@ -1627,11 +1650,12 @@ async function readHome(h, force, withRewards = true) {
   const today = todayISO();
   await Promise.all([
     withRewards ? loadRewards(force && !!rewards).catch(() => null) : null, needProjects(force) ? loadProjects() : null,
-    loadTable('todos', force), loadTable('materials', force), loadTable('tools', force), loadTable('announcements', force), loadTable('project_steps', force), loadTable('project_progress', force), loadMembers(force),
+    loadTable('todos', force), loadTable('materials', force), loadTable('tools', force), loadTable('announcements', force), h.village ? loadNotices() : null, loadTable('project_steps', force), loadTable('project_progress', force), loadMembers(force),
     canManage() ? loadTable('contractors', force) : null, canManage() && planCan('contractors') ? loadTable('project_contractors', force) : null,
     readPassages(h),
   ]);
   if (!force && h.plan.some(a => !state.projects.some(p => p.id === a.project_id))) await loadProjects();   // un chantier cree entre-temps
+  adoptBell();
   h.at = Date.now();
 }
 
@@ -1694,7 +1718,7 @@ function paintVillage(box, h, onTap) {
 
 // Ouvre l'accueil : lit les donnees, pose le village (ou non) et l'établi
 async function openHome(node, { village, force }) {
-  const h = { passages: [], plan: [], day: null, siteIds: null, at: 0, changed: null };
+  const h = { passages: [], plan: [], day: null, siteIds: null, at: 0, changed: null, village };
   await readHome(h, force);
   const host = $('[data-bind="etabli"]', node), hintBox = $('[data-bind="home-hint"]', node), manager = canManage();
   const hint = () => { if (!village) return;
@@ -1712,6 +1736,7 @@ async function openHome(node, { village, force }) {
   const v = village ? paintVillage($('[data-bind="village"]', node), h, (key, keys) => bench.tap(key, keys)) : null;
   const bench = openBench(host, h, v, { patch: () => api.patch(), refresh: () => readHome(h, true, false).then(() => api.patch()) });
   hint();
+  if (justWrote) { justWrote = false; if (village) bench.tap('messages'); }
   return api;
 }
 // Le pouls : un chiffre que la base augmente a chaque changement de l'entreprise. S'il a bouge, un collegue (ou nous) a change quelque chose : on relit.
@@ -1732,6 +1757,7 @@ async function beat() {
 setInterval(beat, 20000);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !state.profile) return;
+  if (state.profile.role === 'super_admin') { if (state.page === 'dashboard' && Date.now() - adminAt > 30000 && !$('[data-modal]')) rereadPilotage().catch(() => {}); return; }
   if (home && Date.now() - home.at > 60000 && allCalm()) home.refresh().catch(() => {}); else beat();
 });
 
@@ -2154,7 +2180,7 @@ function openBench(host, h, village, app, start = null) {
       return { title: x.title, detail: [where(x.project_id), whenDue(x, t), given(x)].filter(Boolean).join(' · '), main: ["C'est fait", b => gesture(b, G.todo(x))], more: x.passage_id ? [seeBtn(x)] : old ? [give, move] : [move, give], link: put };
     }
     const x = m.msgs.find(y => y.id === c.id), long = x.content.length > 130 || x.content.split('\n').length > 3;
-    return { title: x.title, detail: x.content, lines: ui.full === x.id ? 0 : 3, main: ["J'ai lu", () => local(`Lu : ${x.title}`, () => markRead(x.id, true), () => markRead(x.id, false))],
+    return { title: x.title, detail: [x.gc ? 'Message de GestChantier.' : x.author_id && x.author_id !== m.me ? `De ${firstName(x.author_id)}.` : '', x.content].filter(Boolean).join(' '), lines: ui.full === x.id ? 0 : 3, main: ["J'ai lu", () => local(`Lu : ${x.title}`, () => markRead(x.id, true), () => markRead(x.id, false))],
       more: [...(long && ui.full !== x.id ? [{ label: 'Lire en entier', run: () => { ui.full = x.id; paint(); } }] : []), put] };
   }
 
@@ -2179,7 +2205,9 @@ function openBench(host, h, village, app, start = null) {
     return `<div class="et-line" data-line="${esc(key)}"><div class="et-line-t"><b>${esc(a.name)}</b><span>${esc([MAT_STATUS[a.status][0].toLowerCase(), sub].filter(Boolean).join(' · '))}</span></div><div class="et-line-r">${right}</div>
       ${opened && a.status === 'commande' ? `<div class="et-line-x">${btn('Au dépôt', b => gesture(b, gotAt(a, false)), { k: 'depot:' + a.id })}${btn('Sur le chantier', b => gesture(b, gotAt(a, true)), { k: 'site:' + a.id })}</div>` : ''}</div>`;
   }
-  const msgLine = (x, m) => line(esc(x.title), `<span class="et-clamp">${esc(x.content)}</span>`, m.fresh.includes(x) ? btn("J'ai lu", () => local(`Lu : ${x.title}`, () => markRead(x.id, true), () => markRead(x.id, false)), { cls: 'et-btn sm go', k: 'msg:' + x.id, aria: `J'ai lu : ${x.title}` }) : '');
+  const msgLine = (x, m) => line(esc(x.title), `<small class="et-by">${esc(`${x.gc ? 'GestChantier' : x.author_id === m.me ? 'Toi' : memberName(x.author_id) || 'Équipe'} · ${fmtAgo(x.created_at)}`)}</small>${x.content ? `<span class="et-clamp">${esc(x.content)}</span>` : ''}`, m.fresh.includes(x) ? btn("J'ai lu", () => local(`Lu : ${x.title}`, () => markRead(x.id, true), () => markRead(x.id, false)), { cls: 'et-btn sm go', k: 'msg:' + x.id, aria: `J'ai lu : ${x.title}` }) : '');
+  // la journee du compagnon : une annonce de GestChantier avant les taches, les messages de l'equipe apres
+  const news = (m, first) => { const k = first ? 'press' : 'news', l = keep(k, m.fresh.filter(x => E.pressing(x) === first)).map(id => m.msgs.find(x => x.id === id)).filter(Boolean); return l.length ? `<h3 class="et-h3">${first ? 'À lire' : 'Messages'}</h3>${l.map(x => msgLine(x, m)).join('')}` : ''; };
   const siteTitle = p => `${p.name} · ${floorWords(p).replace(/ /g, '\u00a0')}`;
   const addBtn = (project = '') => manager ? btn('+ Ajouter des tâches', () => go({ name: 'add', project }), { k: 'add' }) : '';
 
@@ -2475,7 +2503,7 @@ function openBench(host, h, village, app, start = null) {
         ['planning', 'Planning', m.bad('assignments') ? 'pas lu' : manager ? `${m.crowd(m.today) || 'personne'} ${m.crowd(m.today) > 1 ? 'placés ' : m.crowd(m.today) ? 'placé ' : ''}aujourd'hui` : E.list(m.mine(m.today).map(x => x.site.name)) || "rien pour toi aujourd'hui"],
         ...m.active.map(p => [`site:${p.id}`, p.name, floorWords(p)]),
         ...(m.active.length ? [] : [['projects', 'Chantiers', 'aucun en cours']]),
-        ['messages', 'Messages', m.fresh.length ? `${m.fresh.length} ${m.fresh.length > 1 ? 'nouveaux' : 'nouveau'}` : 'rien de nouveau'], ['rewards', 'Trophées', m.r ? `${m.r.trophies.length} sur ${TROPHIES.length}` : ''],
+        ['messages', 'Messages', m.fresh.length ? `${m.fresh.length} ${m.fresh.length > 1 ? 'nouveaux' : 'nouveau'}` : m.board ? vShort(m.board.title, 26) : 'rien au panneau'], ['rewards', 'Trophées', m.r ? `${m.r.trophies.length} sur ${TROPHIES.length}` : ''],
         ...(manager ? [['team', 'Équipe', plural(m.members.length, 'personne')]] : []), ...(m.van ? [['contractors', 'Intervenants', 'sous-traitants et prix']] : []), ['delivered', 'Chantiers livrés', String(m.nDone || 'aucun')],
       ].map(([key, name, sub]) => `<button type="button" class="et-door" data-et="${on(() => go(sheetOf(key)))}" data-k="door:${esc(key)}"><b>${esc(name)}</b><span>${esc(sub)}</span></button>`).join('') }),
     todos: m => ({ title: 'Bureau · Les tâches', page: 'todos', body: m.bad('todos') ? oops('todos')
@@ -2547,7 +2575,9 @@ function openBench(host, h, village, app, start = null) {
     projects: m => ({ title: 'Chantiers', page: 'projects', cta: 'Ouvrir les chantiers', body: para(m.active.length ? `${plural(m.active.length, 'chantier')} en cours ou planifié${m.active.length > 1 ? 's' : ''}. Chaque tâche cochée et chaque avancée notée font monter l'immeuble.` : 'Aucun chantier en cours. Le terrain est libre.')
         + m.active.map(p => `<button type="button" class="et-door" data-et="${on(() => go(sheetOf(`site:${p.id}`)))}" data-k="door:${esc(p.id)}"><b>${esc(p.name)}</b><span>${floorWords(p)}</span></button>`).join('') + (manager ? btn('Créer un chantier', () => openProjectModal(), { k: 'new' }) : '') }),
     messages: m => ({ title: 'Messages', page: 'messages', cta: 'Lire les messages', body: m.bad('announcements') ? oops('announcements')
-        : para(m.fresh.length ? `${m.fresh.length} ${m.fresh.length > 1 ? 'nouveaux messages' : 'nouveau message'}.` : 'Rien de nouveau sur le panneau.') + keep('msgs', m.fresh.length ? sortMessages(m.fresh) : sortMessages(m.msgs).slice(0, 3)).map(id => m.msgs.find(x => x.id === id)).filter(Boolean).map(x => msgLine(x, m)).join('') }),
+        : (m.fresh.length ? para(`${m.fresh.length} ${m.fresh.length > 1 ? 'nouveaux messages' : 'nouveau message'}.`) : m.board ? '' : para('Aucun message au panneau.'))
+          + keep('msgs', m.msgs.filter(x => x === m.board || x.pinned || m.fresh.includes(x) || Date.now() - Date.parse(x.created_at) < BOARD_MS).sort((a, b) => (b === m.board) - (a === m.board) || m.fresh.includes(b) - m.fresh.includes(a) || String(b.created_at).localeCompare(String(a.created_at))).slice(0, Math.max(3, m.fresh.length + 1))).map(id => m.msgs.find(x => x.id === id)).filter(Boolean).map(x => msgLine(x, m)).join('')
+          + (manager ? btn('Écrire un message', () => MODULES.messages.edit(), { k: 'write' }) : '') }),
     rewards: m => ({ title: 'Salle des trophées', page: 'rewards', cta: 'Voir les trophées', body: m.r ? para(`${esc(journalTitle(m.r))}.`) + line("Trophées de l'équipe", 'Gagnés ensemble, sans classement', vTag(`${m.r.trophies.length} sur ${TROPHIES.length}`, 'amber'))
         + line('Lampadaires du village', "Un par jour de journal, jusqu'à cinq. Ils restent allumés.", vTag(`${m.lit} sur 5`, m.lit ? 'amber' : 'slate')) : para("Les trophées de l'équipe.") }),
     team: m => ({ title: 'Équipe', page: 'team', cta: "Voir l'équipe", body: para(`${plural(m.members.length, 'personne')} dans l'équipe.`) + m.members.slice(0, 8).map(x => line(esc(memberName(x.id)), esc(ROLE_LABELS[x.role] || ''))).join('') + rest(m.members.length - 8, 'autre') }),
@@ -2564,8 +2594,9 @@ function openBench(host, h, village, app, start = null) {
       const spot = ({ site, s }) => (here.length > 1 || s !== 'jour' ? `<h3 class="et-h3">${esc([E.SLOTS[s] ? E.cap(E.SLOTS[s]) : '', here.length > 1 ? site.name : ''].filter(Boolean).join(' : '))}</h3>` : '') + (projectAddress(site) ? para(esc(projectAddress(site))) : '') + `<div class="et-tools">${photoBtn(site, here.length > 1)}${projectAddress(site) ? link('Y aller', mapUrl(site), true) : ''}</div>`;
       return { page: own.length > 15 ? 'todos' : '', cta: 'Voir toutes les tâches', title: lost ? `Je n'ai pas pu lire ${TABLE_WORDS[lost]}.` : here.length > 1 ? `Aujourd'hui, tu es sur ${E.list([...new Set(here.map(x => x.site.name))])}.` : p ? `Aujourd'hui, tu es sur ${p.name}.` : E.offName(t) ? `C'est ${E.offName(t)}.` : "Rien de prévu pour toi aujourd'hui.", body: (lost ? oops(lost) : p ? here.map(spot).join('') : E.offName(t) ? '' : para('Vois avec ton chef.'))
         + (clock() >= E.EVENING && q.length ? para(`<b>${esc(E.cap(E.dayWord(d, t)))}</b> : ${esc(q.map(x => [x.site.name + slotWord(x.s).replace(/^ /, ', '), projectAddress(x.site)].filter(Boolean).join(', ')).join(' ; '))}.`) : '')
+        + news(m, true)
         + `<h3 class="et-h3">À faire</h3>` + (m.bad('todos') ? oops('todos') : keep('day', own).length ? todoLines('day', own, m, 15, x => here.length !== 1 || x.project_id !== p.id) : none('Rien de noté pour toi.'))
-        + (m.bad('announcements') ? oops('announcements') : keep('news', m.fresh).length ? `<h3 class="et-h3">Messages</h3>` + ui.ids.news.map(id => m.msgs.find(x => x.id === id)).filter(Boolean).map(x => msgLine(x, m)).join('') : '') }; },
+        + (m.bad('announcements') ? oops('announcements') : news(m, false)) }; },
   };
   const addLabel = () => { const n = Math.min(E.BATCH, E.splitTasks(ui.draft).length); return n > 1 ? `Ajouter les ${n} tâches` : n ? 'Ajouter la tâche' : 'Ajouter des tâches'; };
   // ---------- peindre ----------
@@ -2777,7 +2808,7 @@ function userStatus(u) {
   return ['Actif', 'bg-emerald-900/60 text-emerald-300'];
 }
 // ---------- Espace super-admin : Pilotage, Entreprises, Utilisateurs, Annonces, Journal ----------
-let adminCache = null;
+let adminCache = null, adminAt = 0;
 // Filtres et recherches : gardes d'un ecran a l'autre
 const adminUI = { companies: 'all', users: 'all', q: { companies: '', users: '', log: '' }, noticeTarget: '', offersTab: 'plans', sponsorEdit: null };
 const B_MAIN = 'bg-brand-500 hover:bg-brand-400 text-onbrand', B_SOFT = 'bg-ink-700 hover:bg-ink-600',
@@ -2857,13 +2888,20 @@ async function openCompanyDetail(id) {
       </div>`).join('')}</div>` : aEmpty('Aucun chantier.')}`, true);
 }
 
+// De retour sur l'appli : Pilotage se relit en silence. Sans reseau, l'ecran reste tel quel ; sinon il se repeint a la meme hauteur.
+async function rereadPilotage() {
+  const who = state.user?.id, [main, offers] = await Promise.all([answered(supa.rpc('admin_overview')), answered(supa.rpc('admin_offers'))]);
+  if (main.error || !main.data || who !== state.user?.id || state.page !== 'dashboard' || $('[data-modal]')) return;
+  adminCache = { ...main.data, offers: offers.error ? adminCache?.offers ?? null : offers.data }; adminAt = Date.now();
+  const y = window.scrollY; await renderPage(); window.scrollTo(0, y);
+}
 async function renderAdminPage(host, force) {
   const page = state.page;
   host.innerHTML = '<div class="spinner mx-auto my-10"></div>';
   if (force || !adminCache) {
     const [{ data, error }, offers] = await Promise.all([supa.rpc('admin_overview'), supa.rpc('admin_offers')]);
     if (error) { notify(error.message, 'error'); host.innerHTML = aEmpty("Les données n'ont pas pu être chargées. Appuie sur Rafraîchir."); return; }
-    adminCache = { ...data, offers: offers.error ? null : offers.data };
+    adminCache = { ...data, offers: offers.error ? null : offers.data }; adminAt = Date.now();
   }
   const wrap = document.createElement('div');
   wrap.className = 'anim-in space-y-5';
@@ -2872,6 +2910,7 @@ async function renderAdminPage(host, force) {
   wrap.addEventListener('click', e => adminClick(e, adminCache));
   host.innerHTML = '';
   host.appendChild(wrap);
+  const alertBox = $('[data-bind="signup-alert"]', wrap); if (alertBox) paintSignupAlert(alertBox).catch(() => {});
 }
 
 function adminClick(e, { companies, users }) {
@@ -2938,6 +2977,7 @@ function adminPilotage(wrap, { visits, users, companies, offers }) {
     </div>`;
 
   wrap.innerHTML = `
+    <div data-bind="signup-alert"></div>
     ${offers?.requests.length ? aCard(`Demandes d'offre <span class="text-amber-400">(${offers.requests.length})</span>`, "Ces patrons ont demandé à changer d'offre. Aucun paiement n'est pris : tu actives à la main.",
       `<div class="space-y-2">${requestRows(offers)}</div>`) : ''}
     ${pending.length ? aCard(`À valider <span class="text-amber-400">(${pending.length})</span>`, "Ces entreprises viennent de s'inscrire. Elles n'ont accès à rien tant que tu ne les as pas validées.",
@@ -3169,13 +3209,10 @@ async function renderDashboard(host, force) {
     kpis[3] = { label:'CA en cours', value: fmtMoney(ca), color:'text-brand-400' };
   }
 
-  // Annonces de GestChantier (envoyees depuis l'espace super-admin) : en haut, jusqu'a « J'ai lu »
+  // Annonces de GestChantier : en haut, jusqu'a « J'ai lu ». Au village, elles sont au panneau et dans l'établi.
   const noticesEl = $('[data-bind="notices"]', node);
-  const readKey = `gc.notices.${state.user.id}`;
-  const readIds = () => { try { return JSON.parse(localStorage.getItem(readKey) || '[]'); } catch (e) { return []; } };
-  const { data: allNotices } = await supa.from('platform_notices').select('*').gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false }).limit(5);
   const paintNotices = () => {
-    const list = (allNotices || []).filter(n => !readIds().includes(n.id));
+    const list = village ? [] : (cache.notices || []).filter(n => !readNotices().includes(n.id));
     noticesEl.hidden = !list.length;
     noticesEl.innerHTML = list.map(n => `
       <div class="glass rounded-2xl p-4 md:p-5 border-l-4 border-l-brand-500">
@@ -3187,10 +3224,9 @@ async function renderDashboard(host, force) {
   };
   noticesEl.addEventListener('click', e => {
     const b = e.target.closest('[data-read]'); if (!b) return;
-    try { localStorage.setItem(readKey, JSON.stringify([...readIds(), b.dataset.read].slice(-50))); } catch (err) {}
-    paintNotices();
+    markRead(b.dataset.read, true); paintNotices();
   });
-  paintNotices();
+  if (!village) loadNotices().then(paintNotices).catch(() => {});
   // Recompenses et rappels : remplis a part, sans retarder l'affichage de l'accueil
   paintPushCard($('[data-bind="push-card"]', node)).catch(() => {});
   paintSponsorCard($('[data-bind="sponsor-card"]', node)).catch(() => {});
@@ -4293,6 +4329,9 @@ const MODULES = {
     render(listEl, rows) {
       const box = document.createElement('div');
       box.className = 'space-y-4 max-w-3xl';
+      const seen = readMsgs(), unread = rows.filter(m => m.author_id !== state.user.id && !seen.includes(m.id) && Date.now() - Date.parse(m.created_at) < BOARD_MS)
+        .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))).map(m => m.id);
+      if (unread.length) markRead(unread, true);   // affiche en entier ici : c'est lu
       sortMessages(rows).forEach(m => {
         const card = document.createElement('div');
         card.className = `glass rounded-2xl p-5 border-l-4 ${MSG_PRIO[m.priority][2]}`;
@@ -4332,7 +4371,7 @@ const MODULES = {
           { name: 'priority', label: 'Importance', type: 'select', options: Object.entries(MSG_PRIO).map(([k, v]) => [k, v[0]]) },
           { name: 'pinned', label: 'Épinglé', type: 'checkbox', checkLabel: 'Garder en haut de la liste' },
         ],
-        onSubmit: p => saveRow('announcements', p, row),
+        onSubmit: p => { justWrote = !row && state.page === 'dashboard'; return saveRow('announcements', p, row).then(ok => { if (!ok) justWrote = false; return ok; }); },
         onDelete: row && (() => deleteRow('announcements', row, row.title)),
       });
     },
@@ -4946,13 +4985,89 @@ async function syncPush() {
   if (data?.key) await enablePush(data.key).catch(() => {});
 }
 
-const IOS_STEPS = `
+// Les mots changent selon ce que l'appareil recevra : les rappels de chantier, ou les alertes d'inscription du super-admin
+const PUSH_WORDS = {
+  reminders: { on: 'Rappels activés sur cet appareil', off: 'Rappels désactivés sur cet appareil', ask: 'Reçois tes rappels sur cet appareil', go: 'Activer les rappels ici', back: 'reviens dans <b>Plus → Rappels</b>',
+    soon: 'Les rappels ne sont pas encore prêts. Réessaie dans un instant.', again: 'Active de nouveau les rappels.', also: 'Tu reçois aussi les rappels' },
+  signups: { on: "Alertes d'inscription activées sur cet appareil", off: 'Alertes désactivées sur cet appareil', ask: "Sois prévenu dès qu'une entreprise s'inscrit", go: 'Activer les alertes ici', back: 'reviens sur <b>Pilotage</b>',
+    soon: 'Les alertes ne sont pas encore prêtes. Réessaie dans un instant.', again: 'Active de nouveau les alertes.', also: 'Tu es aussi prévenu' },
+};
+const iosSteps = back => `
   <ol class="text-sm text-slate-300 space-y-2 mt-3 list-decimal pl-5">
     <li>Ouvre GestChantier dans <b>Safari</b>.</li>
     <li>Appuie sur le bouton <b>Partager</b> (le carré avec une flèche vers le haut).</li>
     <li>Choisis <b>« Sur l'écran d'accueil »</b>, puis <b>Ajouter</b>.</li>
-    <li>Ouvre GestChantier depuis sa nouvelle icône, et reviens dans <b>Plus → Rappels</b>.</li>
+    <li>Ouvre GestChantier depuis sa nouvelle icône, et ${back}.</li>
   </ol>`;
+// Ou en est cet appareil, et ce qu'on peut y faire. `data` : la reponse de my_reminders ; `sub` : l'abonnement de l'appareil
+function pushDeviceHtml(data, sub, w) {
+  const on = !!sub && data.this_device, others = data.devices - (on ? 1 : 0);
+  let device;
+  if (on) device = `
+      <div class="flex items-center gap-2 font-semibold text-emerald-300"><span aria-hidden="true">✓</span> ${w.on}</div>
+      <div class="flex gap-2 mt-3">
+        <button type="button" data-do="test" class="flex-1 bg-brand-500 hover:bg-brand-400 text-onbrand text-sm font-bold py-2.5 rounded-lg transition">Recevoir un essai</button>
+        <button type="button" data-do="off" class="flex-1 bg-ink-700 hover:bg-ink-600 text-sm font-bold py-2.5 rounded-lg transition">Désactiver ici</button>
+      </div>`;
+  else if (!pushSupported() && isIOS && !isStandalone()) device = `
+      <div class="font-semibold">Sur iPhone, installe d'abord l'appli</div>
+      <p class="text-sm text-slate-400 mt-1">Les notifications n'arrivent que si GestChantier est sur ton écran d'accueil. C'est gratuit et ça prend 20 secondes :</p>${iosSteps(w.back)}`;
+  else if (!pushSupported()) device = `
+      <div class="font-semibold">Cet appareil ne reçoit pas les notifications</div>
+      <p class="text-sm text-slate-400 mt-1">${isIOS ? "Il faut un iPhone à jour (iOS 16.4 ou plus récent). Mets à jour ton iPhone, puis reviens ici." : 'Essaie avec Chrome, Edge, Firefox ou Safari, à jour.'}</p>`;
+  else if (Notification.permission === 'denied') device = `
+      <div class="font-semibold">Les notifications sont bloquées</div>
+      <p class="text-sm text-slate-400 mt-1">Autorise les notifications de GestChantier dans les réglages de ton ${isIOS ? 'iPhone' : 'téléphone ou de ton navigateur'}, puis reviens ici.</p>`;
+  else if (!data.key) device = `<p class="text-sm text-slate-400">${w.soon}</p>`;
+  else device = `
+      <div class="font-semibold">${w.ask}</div>
+      <p class="text-sm text-slate-400 mt-1">Ton ${isIOS ? 'iPhone' : 'appareil'} va te demander l'autorisation d'afficher les notifications.</p>
+      <button type="button" data-do="on" class="w-full mt-3 bg-brand-500 hover:bg-brand-400 text-onbrand font-bold py-2.5 rounded-lg transition">${w.go}</button>`;
+  return device + (others > 0 ? `<p class="text-xs text-slate-500 mt-3">${w.also} sur ${others} autre${others > 1 ? 's' : ''} appareil${others > 1 ? 's' : ''}.</p>` : '');
+}
+// Un appui sur un de ses boutons. Dit toujours si ca n'est pas passe ; `repaint` relit l'etat de l'appareil.
+async function pushDeviceClick(b, key, w, repaint) {
+  const label = b.textContent; b.disabled = true;
+  try {
+    if (b.dataset.do === 'on') {
+      await enablePush(key);
+      notify(w.on, 'success');
+      $$('[data-bind="push-card"]').forEach(c => { c.hidden = true; });
+      await repaint();
+    } else if (b.dataset.do === 'off') {
+      await disablePush();
+      notify(w.off, 'info');
+      await repaint();
+    } else if (b.dataset.do === 'test') {
+      b.textContent = 'Envoi…';
+      const { data, error } = await supa.functions.invoke('rappels', { body: { action: 'test' } });
+      let problem = '';
+      if (error) { try { problem = (await error.context.json()).error; } catch (err) {} problem = problem || "L'essai n'a pas pu partir. Réessaie dans un instant."; }
+      else if (!data?.sent && data?.removed) { await disablePush(); problem = `Cet appareil n'était plus reconnu. ${w.again}`; await repaint(); }
+      else if (!data?.sent) problem = "L'essai n'a pas pu partir. Réessaie dans un instant.";
+      notify(problem || 'Essai envoyé : regarde tes notifications.', problem ? 'error' : 'success');
+    }
+  } catch (err) {
+    notify(err?.message === 'Délai dépassé' ? "L'appareil n'a pas répondu. Ferme l'appli, rouvre-la et réessaie." : (err?.message || 'Action impossible pour le moment.'), 'error');
+  } finally { if (b.isConnected) { b.disabled = false; b.textContent = label; } }
+}
+// Pilotage (super-admin) : une notification sur son telephone des qu'une entreprise s'inscrit
+async function paintSignupAlert(box) {
+  const w = PUSH_WORDS.signups; let key = null;
+  const paint = async () => {
+    const sub = await currentSubscription();
+    const { data, error } = await supa.rpc('my_reminders', { p_endpoint: sub?.endpoint ?? null });
+    if (!box.isConnected) return;
+    key = data?.key || null;
+    const on = !!sub && !!data?.this_device;
+    box.innerHTML = `<div class="glass rounded-2xl p-4 md:p-5${on ? '' : ' border-l-4 border-l-brand-500'}">
+      ${error || !data ? `<div class="font-semibold">Alertes d'inscription</div><p class="text-sm text-rose-300 mt-1">${escapeHtml(friendly(error?.message || 'Indisponibles pour le moment.'))}</p>` : pushDeviceHtml(data, sub, w)}</div>`;
+    // pas encore branche : tout en haut ; branche : en bas, ca ne demande plus rien
+    const wrap = box.parentElement; if (wrap) { if (on) wrap.append(box); else wrap.prepend(box); }
+  };
+  box.addEventListener('click', e => { const b = e.target.closest('[data-do="on"], [data-do="off"], [data-do="test"]'); if (b && !b.disabled) pushDeviceClick(b, key, w, paint); });
+  await paint();
+}
 
 async function openReminders() {
   if (!planCan('reminders')) {
@@ -4969,30 +5084,7 @@ async function openReminders() {
     if (!el.isConnected) return;
     pushKey = data?.key || null;
     if (error || !data) { body.innerHTML = `<p class="text-sm text-rose-300 px-2 pb-4">${escapeHtml(friendly(error?.message || 'Rappels indisponibles pour le moment.'))}</p>`; return; }
-    const s = data.settings, manager = ['admin', 'chef'].includes(data.role), on = !!sub && data.this_device;
-    const others = data.devices - (on ? 1 : 0);
-
-    let device;
-    if (on) device = `
-      <div class="flex items-center gap-2 font-semibold text-emerald-300"><span aria-hidden="true">✓</span> Rappels activés sur cet appareil</div>
-      <div class="flex gap-2 mt-3">
-        <button type="button" data-do="test" class="flex-1 bg-brand-500 hover:bg-brand-400 text-onbrand text-sm font-bold py-2.5 rounded-lg transition">Recevoir un essai</button>
-        <button type="button" data-do="off" class="flex-1 bg-ink-700 hover:bg-ink-600 text-sm font-bold py-2.5 rounded-lg transition">Désactiver ici</button>
-      </div>`;
-    else if (!pushSupported() && isIOS && !isStandalone()) device = `
-      <div class="font-semibold">Sur iPhone, installe d'abord l'appli</div>
-      <p class="text-sm text-slate-400 mt-1">Les notifications n'arrivent que si GestChantier est sur ton écran d'accueil. C'est gratuit et ça prend 20 secondes :</p>${IOS_STEPS}`;
-    else if (!pushSupported()) device = `
-      <div class="font-semibold">Cet appareil ne reçoit pas les notifications</div>
-      <p class="text-sm text-slate-400 mt-1">${isIOS ? "Il faut un iPhone à jour (iOS 16.4 ou plus récent). Mets à jour ton iPhone, puis reviens ici." : 'Essaie avec Chrome, Edge, Firefox ou Safari, à jour.'}</p>`;
-    else if (Notification.permission === 'denied') device = `
-      <div class="font-semibold">Les notifications sont bloquées</div>
-      <p class="text-sm text-slate-400 mt-1">Autorise les notifications de GestChantier dans les réglages de ton ${isIOS ? 'iPhone' : 'téléphone ou de ton navigateur'}, puis reviens ici.</p>`;
-    else if (!data.key) device = '<p class="text-sm text-slate-400">Les rappels ne sont pas encore prêts. Réessaie dans un instant.</p>';
-    else device = `
-      <div class="font-semibold">Reçois tes rappels sur cet appareil</div>
-      <p class="text-sm text-slate-400 mt-1">Ton ${isIOS ? 'iPhone' : 'appareil'} va te demander l'autorisation d'afficher les notifications.</p>
-      <button type="button" data-do="on" class="w-full mt-3 bg-brand-500 hover:bg-brand-400 text-onbrand font-bold py-2.5 rounded-lg transition">Activer les rappels ici</button>`;
+    const s = data.settings, manager = ['admin', 'chef'].includes(data.role);
 
     const hhmm = t => String(t || '').slice(0, 5);
     const row = (name, title, sub2, checked, at) => `
@@ -5005,9 +5097,7 @@ async function openReminders() {
 
     body.innerHTML = `
       <div class="px-2 pb-2">
-        <div class="rounded-xl border border-ink-700/60 p-4">${device}
-          ${others > 0 ? `<p class="text-xs text-slate-500 mt-3">Tu reçois aussi les rappels sur ${others} autre${others > 1 ? 's' : ''} appareil${others > 1 ? 's' : ''}.</p>` : ''}
-        </div>
+        <div class="rounded-xl border border-ink-700/60 p-4">${pushDeviceHtml(data, sub, PUSH_WORDS.reminders)}</div>
         <form data-form="prefs" class="space-y-2 mt-5">
           <h3 class="font-semibold mb-1">Mes rappels</h3>
           ${row('morning', 'Le matin', 'Ton chantier du jour et tes tâches', s.morning, s.morning_at)}
@@ -5038,32 +5128,7 @@ async function openReminders() {
     });
   };
 
-  body.addEventListener('click', async e => {
-    const b = e.target.closest('[data-do]'); if (!b || b.disabled) return;
-    const label = b.textContent; b.disabled = true;
-    try {
-      if (b.dataset.do === 'on') {
-        await enablePush(pushKey);
-        notify('Rappels activés sur cet appareil', 'success');
-        $$('[data-bind="push-card"]').forEach(c => { c.hidden = true; });
-        await paint();
-      } else if (b.dataset.do === 'off') {
-        await disablePush();
-        notify('Rappels désactivés sur cet appareil', 'info');
-        await paint();
-      } else if (b.dataset.do === 'test') {
-        b.textContent = 'Envoi…';
-        const { data, error } = await supa.functions.invoke('rappels', { body: { action: 'test' } });
-        let problem = '';
-        if (error) { try { problem = (await error.context.json()).error; } catch (err) {} problem = problem || "L'essai n'a pas pu partir. Réessaie dans un instant."; }
-        else if (!data?.sent && data?.removed) { await disablePush(); problem = "Cet appareil n'était plus reconnu. Active de nouveau les rappels."; await paint(); }
-        else if (!data?.sent) problem = "L'essai n'a pas pu partir. Réessaie dans un instant.";
-        notify(problem || 'Essai envoyé : regarde tes notifications.', problem ? 'error' : 'success');
-      }
-    } catch (err) {
-      notify(err?.message === 'Délai dépassé' ? "L'appareil n'a pas répondu. Ferme l'appli, rouvre-la et réessaie." : (err?.message || 'Action impossible pour le moment.'), 'error');
-    } finally { if (b.isConnected) { b.disabled = false; b.textContent = label; } }
-  });
+  body.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (b && !b.disabled) pushDeviceClick(b, pushKey, PUSH_WORDS.reminders, paint); });
   await paint();
 }
 
@@ -5229,6 +5294,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.addEventListener('message', e => {
     if (e.data?.type !== 'go' || !state.profile || !$('#page')) return;
     $$('[data-modal]').forEach(m => m.remove());
+    if (state.profile.role === 'super_admin') adminCache = null;   // l'inscription annoncee doit etre a l'ecran
     navigate(String(e.data.page));
   });
 }

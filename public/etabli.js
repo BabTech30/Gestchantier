@@ -365,6 +365,7 @@ export function effects({ before, after, projects, today, dest = null, days = []
 // data : { todos, materials, messages (non lus), members, projects, passages, assignments (les passages, une ligne par jour), failed: Set, later: {clé: jour}, split: Set }
 // `later` : « Plus tard » par carte, et article par article pour les commandes ; `hold:` = cachée jusqu'à demain sans avoir été mise de côté.
 // Rend toutes les cartes, dans l'ordre ; c'est l'écran qui s'arrête à cinq par passage.
+export const pressing = m => !!m.gc;
 const sameShop = t => String(t || '').trim().toLowerCase().replace(/\s+/g, ' ');
 export function buildQueue(data, { today, hour }, role) {
   if (!['admin', 'chef'].includes(role)) return [];
@@ -376,6 +377,11 @@ export function buildQueue(data, { today, hour }, role) {
   if (failed.has('projects')) oops('projects', 'projects');
   else if (!projects.length) out.push({ key: 'start:project', kind: 'start-project', b: 'projects' });
   else if (open.length && !failed.has('todos') && !todos.length) out.push({ key: 'start:tasks', kind: 'start-tasks', b: `site:${open[0].id}`, project: open[0].id });
+
+  // une annonce de GestChantier se lit d'abord ; les messages de l'équipe à la fin
+  const mail = failed.has('announcements') ? [] : [...messages].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))).map(m => ({ key: `msg:${m.id}`, kind: 'msg', b: 'messages', id: m.id, first: pressing(m) }));
+  const post = first => mail.filter(c => c.first === first).forEach(({ first: _, ...c }) => out.push(c));
+  post(true);
 
   // 1. l'équipe à placer
   if (failed.has('assignments') || failed.has('members')) oops(failed.has('assignments') ? 'assignments' : 'members', 'planning');
@@ -404,9 +410,9 @@ export function buildQueue(data, { today, hour }, role) {
   else sortTodos(todos.filter(t => !t.done && !check.some(p => p.id === t.passage_id) && t.due_date && (t.due_date < today || (t.due_date === today && hour >= EVENING))))
     .forEach(t => out.push({ key: `todo:${t.id}`, kind: 'todo', b: 'todos', id: t.id, late: t.due_date < today }));
 
-  // 6. les messages, du plus ancien au plus récent
+  // 6. les messages de l'équipe, du plus ancien au plus récent
   if (failed.has('announcements')) oops('announcements', 'messages');
-  else [...messages].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))).forEach(m => out.push({ key: `msg:${m.id}`, kind: 'msg', b: 'messages', id: m.id }));
+  else post(false);
 
   return out.filter(c => later[c.key] !== today && later[`hold:${c.key}`] !== today);
 }

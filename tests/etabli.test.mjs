@@ -66,6 +66,9 @@ test("la file : l'ordre des six familles", () => {
   assert.equal(keys(d, 14)[0], 'team:2027-03-11', "après 14 h, l'équipe du lendemain");
   assert.deepEqual(keys({ ...d, later: { 'order:m2': day, 'todo:t3': E.shift(day, -1) } }, 10).slice(0, 3), [`team:${day}`, 'got:m1', 'todo:t3'], '« Plus tard » cache jusqu\'au lendemain');
   assert.deepEqual(keys(d, 10, day, 'ouvrier'), []);
+  const press = { ...d, messages: [...d.messages, { id: 'g', created_at: at(0), gc: true }] };
+  assert.deepEqual(keys(press, 10).slice(0, 2), ['msg:g', `team:${day}`], "une annonce de GestChantier passe devant");
+  assert.deepEqual(keys(press, 10).slice(-2), ['msg:a', 'msg:b'], "les messages de l'équipe restent à la fin");
 });
 test('commandes groupées par fournisseur', () => {
   const m = (id, supplier) => ({ id, supplier, status: 'a_commander', needed_by: day });

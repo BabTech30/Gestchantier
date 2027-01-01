@@ -39,6 +39,7 @@ Une suite seule : lancer `python3 -m http.server 8766 -d public`, puis `MENU=1 V
 - Texte saisi toujours affiché avec `escapeHtml`. Aucun script extérieur : la règle de sécurité (`netlify.toml`) les bloque.
 - Un fichier de `public/` a changé : augmenter `CACHE` dans `public/sw.js` **à la mise en ligne**, sinon les téléphones gardent l'ancien.
 - La fausse base doit imiter la vraie : une fonction SQL changée se change aussi dans `promo/fake-supabase.js`.
+- Un essai SQL qui appelle `reminders_tick` lui donne une date proche d'aujourd'hui : il efface le journal de plus de 60 jours.
 
 ## Méthode
 

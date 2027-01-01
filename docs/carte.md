@@ -22,7 +22,7 @@ Pour l'impact détaillé d'un changement, avec les lignes : `npm run impact -- <
 | `admin_log` | 016 | — | `admin_log_add`, `admin_recent_log` | — |
 | `announcements` | 011 | app.js (Nouveautes (cloche) ; Dates du planning ; L'accueil ouvert ; Le planning ; L'ÉTABLI ; Journal ; MODULES METIER (Phase 7) ; Intervenants et sous-traitants (prix confidentiels), etabli.js (La file) | `admin_company_detail` | `handle_updated_at` |
 | `assignments` | 017 | app.js (Nouveautes (cloche) ; Dates du planning ; Le planning ; L'ÉTABLI ; PROJECTS ; MODULES METIER (Phase 7)), etabli.js (Décaler ; La file) | `team_rewards`, `reminder_compose`, `passage_last_day`, `write_passages`, `planning`, `ext_open` | `check_project_same_company`, `check_assignment_member` |
-| `companies` | 001 | app.html, app.js (MOT DE PASSE ; Super-admin ; Super-admin ; NAVIGATION ; Espace super-admin ; Pilotage ; Annonces ; AUTH FLOW) | `create_company_and_become_admin`, `approve_company`, `reject_company`, `is_company_member`, `is_company_manager`, `admin_overview`, `admin_set_company_status`, `admin_company_detail`, `admin_send_notice`, `reminders_tick`, `push_test_targets`, `company_plan_key`, `enforce_plan_members`, `enforce_plan_invitations`, `enforce_plan_projects`, `my_plan`, `admin_set_company_plan`, `admin_refuse_plan_request`, `get_sponsor`, `admin_offers`, `pulse`, `ext_link`, `ext_open` | `protect_company_status`, `protect_company_plan` |
+| `companies` | 001 | app.html, app.js (MOT DE PASSE ; Super-admin ; Super-admin ; NAVIGATION ; Espace super-admin ; Pilotage ; Annonces ; AUTH FLOW) | `create_company_and_become_admin`, `approve_company`, `reject_company`, `is_company_member`, `is_company_manager`, `admin_overview`, `admin_set_company_status`, `admin_company_detail`, `admin_send_notice`, `reminders_tick`, `push_test_targets`, `company_plan_key`, `enforce_plan_members`, `enforce_plan_invitations`, `enforce_plan_projects`, `my_plan`, `admin_set_company_plan`, `admin_refuse_plan_request`, `get_sponsor`, `admin_offers`, `pulse`, `ext_link`, `ext_open`, `notify_signup` | `protect_company_status`, `protect_company_plan`, `notify_signup` |
 | `company_pulse` | 025 | app.js (Le planning) | `pulse` | — |
 | `company_trophies` | 020 | — | `team_rewards` | — |
 | `contractor_events` 🔒 | 026 | — | `passage_follows_todos`, `write_passages`, `ext_open`, `ext_photo_start`, `ext_photo_save`, `ext_report` | — |
@@ -35,17 +35,17 @@ Pour l'impact détaillé d'un changement, avec les lignes : `npm run impact -- <
 | `passages` | 025 | app.js (Dates du planning ; Le planning ; L'ÉTABLI ; Journal ; PROJECTS ; PLANNING (qui est sur quel chantier, semaine par semaine)), etabli.js (Passages ; Décaler ; La file), intervention.js (LA PAGE DE L'INTERVENANT ; Écrans), mentions-legales.html, intervention (serveur) | `todo_follows_passage`, `passage_follows_todos`, `write_passages`, `review_passage`, `planning`, `ext_passage`, `ext_open`, `ext_photo_start`, `ext_photo_save`, `ext_report` | — |
 | `plan_requests` | 023 | — | `my_plan`, `request_plan`, `cancel_plan_request`, `admin_set_company_plan`, `admin_refuse_plan_request`, `admin_offers` | — |
 | `plans` | 023 | app.js (OFFRES ; « Mon offre » ; Encart partenaire (offres avec publicite) ; Super-admin ; Super-admin ; Espace super-admin) | `reminders_tick`, `company_can`, `enforce_plan_members`, `enforce_plan_invitations`, `enforce_plan_projects`, `my_plan`, `request_plan`, `admin_set_company_plan`, `admin_update_plan`, `admin_offers` | — |
-| `platform_notices` | 019 | app.js (Nouveautes (cloche) ; Annonces ; Journal) | `admin_send_notice`, `admin_delete_notice`, `admin_set_company_plan` | — |
-| `profiles` | 002 | app.js (AUTH SCREEN ; MODULES METIER (Phase 7) ; TEAM (équipe ; AUTH FLOW) | `handle_new_user`, `get_my_role`, `get_my_company_id`, `is_super_admin`, `create_company_and_become_admin`, `approve_company`, `invite_member`, `accept_invitation`, `revoke_invitation`, `check_todo_assignee`, `is_company_member`, `is_company_manager`, `log_visit`, `admin_overview`, `admin_set_user_status`, `admin_reset_password`, `admin_company_detail`, `admin_recent_log`, `check_assignment_member`, `team_rewards`, `reminder_settings`, `reminder_compose`, `reminders_tick`, `push_test_targets`, `my_reminders`, `enforce_plan_members`, `enforce_plan_invitations`, `my_plan`, `request_plan`, `cancel_plan_request`, `get_sponsor`, `sponsor_click`, `admin_offers`, `write_passages` | `handle_updated_at`, `protect_profile_sensitive_fields`, `enforce_plan_members` |
+| `platform_notices` | 019 | app.js (Nouveautes (cloche) ; L'accueil ouvert ; Annonces) | `admin_send_notice`, `admin_delete_notice`, `admin_set_company_plan` | — |
+| `profiles` | 002 | app.js (AUTH SCREEN ; MODULES METIER (Phase 7) ; TEAM (équipe ; AUTH FLOW) | `handle_new_user`, `get_my_role`, `get_my_company_id`, `is_super_admin`, `create_company_and_become_admin`, `approve_company`, `invite_member`, `accept_invitation`, `revoke_invitation`, `check_todo_assignee`, `is_company_member`, `is_company_manager`, `log_visit`, `admin_overview`, `admin_set_user_status`, `admin_reset_password`, `admin_company_detail`, `admin_recent_log`, `check_assignment_member`, `team_rewards`, `reminder_settings`, `reminder_compose`, `reminders_tick`, `push_test_targets`, `my_reminders`, `enforce_plan_members`, `enforce_plan_invitations`, `my_plan`, `request_plan`, `cancel_plan_request`, `get_sponsor`, `sponsor_click`, `admin_offers`, `write_passages`, `notify_signup`, `my_signup_alerts` | `handle_updated_at`, `protect_profile_sensitive_fields`, `enforce_plan_members` |
 | `project_contractors` | 022 | app.js (Dates du planning ; Le planning ; L'ÉTABLI ; PROJECTS ; MODULES METIER (Phase 7) ; Intervenants et sous-traitants (prix confidentiels) | `passage_follows_todos`, `write_passages`, `review_passage` | `handle_updated_at`, `check_project_same_company`, `check_contractor_same_company`, `keep_company_id`, `line_dates_moved` |
 | `project_notes` | 011 | app.js (Nouveautes (cloche) ; Dates du planning ; Journal ; PROJECTS ; JOURNAL DE CHANTIER (notes datees, ouvert a toute l'équipe) ; PLANNING (qui est sur quel chantier, semaine par semaine)) | `admin_company_detail`, `journal_streak`, `team_rewards`, `reminder_compose`, `ext_photo_start`, `ext_photo_save`, `ext_report` | `check_project_same_company`, `note_label_guard` |
 | `project_progress` | 024 | app.js (Dates du planning ; Le planning ; L'ÉTABLI ; PROJECTS ; MODULES METIER (Phase 7) ; Intervenants et sous-traitants (prix confidentiels ; RÉCOMPENSES) | `team_rewards`, `refresh_progress`, `project_steps_changed`, `progress_out`, `set_progress`, `review_passage` | — |
 | `project_steps` | 024 | app.js (Dates du planning ; Le planning ; L'ÉTABLI ; PROJECTS ; MODULES METIER (Phase 7) ; Libelles / couleurs ; Intervenants et sous-traitants (prix confidentiels ; RÉCOMPENSES) | `refresh_progress`, `project_steps_changed`, `todo_moves_progress`, `add_steps`, `set_progress`, `set_step_weight`, `drop_steps`, `write_passages`, `review_passage` | `handle_updated_at`, `project_steps_changed` |
 | `projects` | 007 | app.html, app.js (STATE ; Nouveautes (cloche) ; Dates du planning ; Super-admin ; La rue des chantiers livres ; Le planning ; L'ÉTABLI ; NAVIGATION ; Espace super-admin ; Pilotage ; Journal ; PROJECTS ; MODULES METIER (Phase 7) ; Intervenants et sous-traitants (prix confidentiels ; JOURNAL DE CHANTIER (notes datees, ouvert a toute l'équipe) ; RÉCOMPENSES ; AUTH FLOW), etabli.js (Décaler ; La file), sw.js (Rappels) | `check_project_same_company`, `admin_overview`, `admin_company_detail`, `team_rewards`, `reminder_compose`, `enforce_plan_projects`, `my_plan`, `refresh_progress`, `progress_project`, `add_steps`, `set_progress`, `write_passages`, `planning`, `ext_passage`, `ext_open` | `handle_updated_at`, `enforce_plan_projects` |
 | `projects_safe` (vue) | 008 | app.js (PROJECTS) | — | — |
-| `push_config` 🔒 | 021 | — | `reminders_tick`, `push_config_get`, `push_config_init`, `my_reminders` | — |
+| `push_config` 🔒 | 021 | — | `push_config_get`, `push_config_init`, `my_reminders`, `push_flush` | — |
 | `push_subscriptions` | 021 | — | `reminders_tick`, `push_outbox`, `push_report`, `push_test_targets`, `push_subscribe`, `push_unsubscribe`, `my_reminders` | — |
-| `reminder_log` | 021 | — | `reminders_tick`, `push_outbox`, `my_reminders` | — |
+| `reminder_log` | 021 | — | `reminders_tick`, `push_outbox`, `my_reminders`, `notify_signup` | — |
 | `reminder_prefs` | 021 | — | `reminder_settings`, `push_test_targets`, `save_reminder_prefs` | — |
 | `site_visits` | 015 | — | `log_visit`, `admin_overview` | — |
 | `sponsor_stats` | 023 | — | `get_sponsor`, `sponsor_click`, `admin_offers` | — |
@@ -68,7 +68,7 @@ La **dernière** migration est la seule version qui compte : partir d'elle pour 
 | `admin_delete_sponsor` | **023** | app.js (Super-admin) | — | — |
 | `admin_log_add` | **016** | — | `approve_company`, `reject_company`, `admin_set_company_status`, `admin_set_user_status`, `admin_reset_password`, `admin_send_notice`, `admin_delete_notice`, `admin_set_company_plan`, `admin_refuse_plan_request`, `admin_update_plan`, `admin_save_sponsor`, `admin_delete_sponsor` | — |
 | `admin_offers` | **023** | app.js (Espace super-admin) | — | — |
-| `admin_overview` | 015 → **019** | app.js (Espace super-admin) | — | — |
+| `admin_overview` | 015 → **019** | app.js (Espace super-admin) | — | ecrans/alerte.js |
 | `admin_recent_log` | 016 → **019** | app.js (Journal) | — | — |
 | `admin_refuse_plan_request` | **023** | app.js (Espace super-admin) | — | — |
 | `admin_reset_password` | **016** | app.js (Espace super-admin) | — | — |
@@ -88,7 +88,7 @@ La **dernière** migration est la seule version qui compte : partir d'elle pour 
 | `company_can` | **023** | — | `get_sponsor`, `sponsor_click`, `write_passages`, `contractor_link` | — |
 | `company_plan_key` | **023** | — | `reminders_tick`, `company_can`, `enforce_plan_members`, `enforce_plan_invitations`, `enforce_plan_projects`, `my_plan`, `request_plan`, `admin_offers` | — |
 | `contractor_link` | **026** | app.js (L'ÉTABLI) | — | lien.sql, lien/semer.py |
-| `create_company_and_become_admin` | **006** | app.js (ONBOARDING) | — | — |
+| `create_company_and_become_admin` | 006 → **027** | app.js (ONBOARDING) | — | inscriptions.sql |
 | `cut_contractor_link` | **026** | app.js (L'ÉTABLI) | — | lien.sql |
 | `drop_steps` | **024** | app.js (L'ÉTABLI) | — | avancement.sql |
 | `enforce_plan_invitations` | **023** | — | déclencheur sur `invitations` | — |
@@ -108,7 +108,7 @@ La **dernière** migration est la seule version qui compte : partir d'elle pour 
 | `invite_member` | **010** | app.js (TEAM (équipe) | — | — |
 | `is_company_manager` | 012 → 015 → **017** | — | `protect_profile_sensitive_fields`, `progress_project`, `passage_follows_todos`, `write_passages`, `review_passage`, `planning`, `contractor_link`, `cut_contractor_link` | — |
 | `is_company_member` | 012 → 015 → **017** | — | `set_todo_done`, `check_inviter_active`, `team_rewards`, `push_subscribe`, `my_reminders`, `save_reminder_prefs`, `company_can`, `my_plan`, `request_plan`, `cancel_plan_request`, `planning` | — |
-| `is_super_admin` | 004 → **017** | — | `protect_profile_sensitive_fields`, `approve_company`, `reject_company`, `set_todo_done`, `protect_company_status`, `check_inviter_active`, `log_visit`, `admin_overview`, `admin_set_company_status`, `admin_set_user_status`, `admin_reset_password`, `admin_company_detail`, `admin_recent_log`, `admin_send_notice`, `admin_delete_notice`, `company_can`, `protect_company_plan`, `admin_set_company_plan`, `admin_refuse_plan_request`, `admin_update_plan`, `admin_save_sponsor`, `admin_delete_sponsor`, `admin_offers` | — |
+| `is_super_admin` | 004 → **017** | — | `protect_profile_sensitive_fields`, `approve_company`, `reject_company`, `set_todo_done`, `protect_company_status`, `check_inviter_active`, `log_visit`, `admin_overview`, `admin_set_company_status`, `admin_set_user_status`, `admin_reset_password`, `admin_company_detail`, `admin_recent_log`, `admin_send_notice`, `admin_delete_notice`, `company_can`, `protect_company_plan`, `admin_set_company_plan`, `admin_refuse_plan_request`, `admin_update_plan`, `admin_save_sponsor`, `admin_delete_sponsor`, `admin_offers`, `my_signup_alerts` | — |
 | `journal_streak` | **020** | — | `team_rewards`, `reminder_compose` | — |
 | `keep_company_id` | **022** | — | déclencheur sur `contractors`, déclencheur sur `project_contractors` | — |
 | `line_dates_moved` | **025** | — | déclencheur sur `project_contractors` | — |
@@ -117,8 +117,10 @@ La **dernière** migration est la seule version qui compte : partir d'elle pour 
 | `mfa_ok` | **017** | — | `is_super_admin`, `is_company_member`, `is_company_manager` | — |
 | `my_mail_pref` | **023** | app.js (Conseils par e-mail) | — | — |
 | `my_plan` | **023** | app.js (STATE ; OFFRES) | — | — |
-| `my_reminders` | **021** | app.js (RAPPELS) | — | — |
+| `my_reminders` | 021 → **027** | app.js (RAPPELS) | — | ecrans/alerte.js, inscriptions.sql |
+| `my_signup_alerts` | **027** | — | `push_subscribe`, `my_reminders` | — |
 | `note_label_guard` | **026** | — | déclencheur sur `project_notes` | — |
+| `notify_signup` | **027** | — | déclencheur sur `companies` | inscriptions.sql |
 | `passage_follows_todos` | 025 → **026** | — | déclencheur sur `todos` | — |
 | `passage_last_day` | **025** | — | `todo_follows_passage`, `write_passages`, `ext_passage` | — |
 | `photo_company` | 017 → **018** | — | — | — |
@@ -132,16 +134,17 @@ La **dernière** migration est la seule version qui compte : partir d'elle pour 
 | `pulse` | **025** | app.js (Le planning ; AUTH FLOW) | — | — |
 | `push_config_get` | **021** | rappels (serveur) | `push_config_init` | — |
 | `push_config_init` | **021** | rappels (serveur) | — | — |
-| `push_outbox` | **021** | rappels (serveur) | — | droits.sql |
+| `push_flush` | **027** | — | `reminders_tick`, `notify_signup` | inscriptions.sql |
+| `push_outbox` | **021** | rappels (serveur) | — | droits.sql, inscriptions.sql |
 | `push_report` | **021** | rappels (serveur) | — | droits.sql |
-| `push_subscribe` | **021** | app.js (RAPPELS) | — | — |
-| `push_test_targets` | **021** | rappels (serveur) | — | — |
+| `push_subscribe` | 021 → **027** | app.js (RAPPELS) | — | inscriptions.sql |
+| `push_test_targets` | 021 → **027** | rappels (serveur) | — | inscriptions.sql |
 | `push_unsubscribe` | **021** | app.js (RAPPELS) | — | — |
 | `refresh_progress` | **024** | — | `project_steps_changed` | avancement.sql |
 | `reject_company` | 006 → **016** | app.js (Espace super-admin) | — | — |
 | `reminder_compose` | 021 → **025** | — | `reminders_tick` | passages.sql |
 | `reminder_settings` | **021** | — | `reminders_tick`, `my_reminders` | — |
-| `reminders_tick` | 021 → **023** | rappels (serveur) | — | — |
+| `reminders_tick` | 021 → 023 → **027** | rappels (serveur) | — | inscriptions.sql |
 | `request_plan` | **023** | app.js (« Mon offre ») | — | — |
 | `review_passage` | 025 → **026** | app.js (L'ÉTABLI) | — | lien.sql, passages.sql |
 | `revoke_invitation` | **010** | app.js (TEAM (équipe) | — | — |

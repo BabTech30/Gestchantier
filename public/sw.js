@@ -70,6 +70,7 @@ self.addEventListener('push', (event) => {
       icon: '/icons/icon-192.png',
       badge: '/icons/badge.png',
       tag: text(d.tag, 20) || 'rappel',
+      renotify: d.tag === 'signup',   // chaque inscription se signale, meme si la precedente est encore affichee
       lang: 'fr',
       data: { page: PAGES.includes(d.url) ? d.url : 'dashboard' },
     })

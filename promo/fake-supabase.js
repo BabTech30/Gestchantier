@@ -297,7 +297,7 @@ function adminOverview() {
   users.unshift({ id:'u-x1', email:'contact@babtech.example', first_name:'Léa', last_name:'Bernard', role:'admin', status:'pending', company_id:'c-2', company_name:'Babtech', created_at:ts(0, 9), last_sign_in_at:ts(0, 9), last_seen_at:ts(0, 9) },
                 { id:'u-x2', email:'paul.durand@mail.example', first_name:'Paul', last_name:'Durand', role:null, status:'pending', company_id:null, company_name:null, created_at:ts(-1, 20), last_sign_in_at:ts(-1, 20), last_seen_at:null },
                 { id:'u-x3', email:'contact@elec-sud.example', first_name:'Nadia', last_name:'Petit', role:'admin', status:'active', company_id:'c-4', company_name:'Elec Sud', created_at:ts(-40), last_sign_in_at:ts(-12), last_seen_at:ts(-12) });
-  return { visits, users, companies: [{ id:C, name:'Dupont Plâtrerie', trade:'Plaquiste', status:'active', created_at:ts(-90), members:4, projects:5, last_activity:ts(0, 8), owner_email:'julien@dupont-platrerie.fr', owner_name:'Julien Dupont', owner_phone:'06 12 34 56 78' }, ...extraCompanies] };
+  return { visits, users, companies: [...(window.__signup ? [window.__signup] : []), { id:C, name:'Dupont Plâtrerie', trade:'Plaquiste', status:'active', created_at:ts(-90), members:4, projects:5, last_activity:ts(0, 8), owner_email:'julien@dupont-platrerie.fr', owner_name:'Julien Dupont', owner_phone:'06 12 34 56 78' }, ...extraCompanies] };
 }
 // ---------- Recompenses et rappels (demo) : meme forme que les fonctions team_rewards / my_reminders de la base ----------
 const localDay = iso => { const d = new Date(iso); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
@@ -332,10 +332,12 @@ const reminders = { prefs: null, devices: [], recent: [
   { kind:'evening', title:'Le journal du jour', body:'Une photo et deux lignes pour Rénovation Villa Martin, et la série continue : 2 jours d\'affilée.', url:'projects', created_at: ts(-1, 17), status:'sent' } ] };
 function myReminders(endpoint) {
   const manager = ['admin', 'chef'].includes(ROLE), x = reminders.prefs || {};
-  return { role: ROLE, key: 'BDPn9Fjrp1gH2Clifkv2uFz61xMTw8MDM6CFTJl8Pg9J2s5weeNQ8pznX607i0InPqycpdDPumfg83iFBsgXY-s',
+  return { role: ROLE === 'super' ? 'super_admin' : ROLE, key: 'BDPn9Fjrp1gH2Clifkv2uFz61xMTw8MDM6CFTJl8Pg9J2s5weeNQ8pznX607i0InPqycpdDPumfg83iFBsgXY-s',
     settings: { morning: x.p_morning ?? true, morning_at: (x.p_morning_at || '07:00') + ':00', evening: x.p_evening ?? manager, evening_at: (x.p_evening_at || '17:30') + ':00',
       weekly: manager && (x.p_weekly ?? ROLE === 'admin'), weekly_at: (x.p_weekly_at || '16:00') + ':00', alerts: manager && (x.p_alerts ?? true) },
-    devices: reminders.devices.length, this_device: !!endpoint && reminders.devices.includes(endpoint), recent: reminders.recent };
+    devices: reminders.devices.length, this_device: !!endpoint && reminders.devices.includes(endpoint),
+    // le super-admin n'a pas de rappels de chantier : seulement ses alertes d'inscription (sql/027)
+    recent: ROLE === 'super' ? adminOverview().companies.filter(c => c.id !== C).slice(0, 5).map(c => ({ kind:'signup', title:'Nouvelle inscription', body:`${c.name}${c.trade ? ` (${c.trade})` : ''} attend ta validation.`, url:'dashboard', created_at:c.created_at, status:'sent' })) : reminders.recent };
 }
 // ---------- Offres, partenaires, conseils (demo) : meme forme que sql/023 ----------
 // fake.plan = gratuit | pro | equipe (par defaut : equipe, tout est ouvert) ; fake.sponsor = 0 : aucun partenaire
@@ -388,7 +390,7 @@ export function createClient(){
       if (fn === 'review_passage') return reviewPassage(a);
       if (fn === 'log_visit') return { data:null, error:null };
       if (fn === 'team_rewards') return ROLE === 'super' ? { data:null, error:{ message:'Accès refusé' } } : { data: teamRewards(), error:null };
-      if (fn === 'my_reminders') return { data: myReminders(a.p_endpoint), error:null };
+      if (fn === 'my_reminders') return (window.__ko || []).includes('my_reminders') ? { data:null, error:{ message:'Accès refusé' } } : { data: myReminders(a.p_endpoint), error:null };
       if (fn === 'save_reminder_prefs') { if (a.p_morning_at < '05:00' || a.p_morning_at > '21:30') return { data:null, error:{ message:'Choisis une heure entre 5 h et 21 h 30.' } }; reminders.prefs = a; return { data:null, error:null }; }
       if (fn === 'push_subscribe') { if (!reminders.devices.includes(a.p_endpoint)) reminders.devices.push(a.p_endpoint); window.__pushCalls = [...(window.__pushCalls || []), ['subscribe', a]]; return { data:null, error:null }; }
       if (fn === 'push_unsubscribe') { reminders.devices = reminders.devices.filter(e => e !== a.p_endpoint); window.__pushCalls = [...(window.__pushCalls || []), ['unsubscribe', a]]; return { data:null, error:null }; }
@@ -434,7 +436,7 @@ export function createClient(){
       if (fn === 'admin_company_detail') return { data:{ company: db.companies[0],
         members: db.profiles.filter(p => p.company_id === C).map(p => ({ ...p, phone: p.id === 'u-admin' ? '06 12 34 56 78' : null, last_seen_at: ts(0, 8), last_sign_in_at: ts(0, 7) })),
         projects: db.projects, counts:{ todos_open:7, todos_done:1, materials:7, tools:6, messages:3, notes:3, invitations:0 } }, error:null };
-      if (fn === 'admin_overview') return { data: adminOverview(), error:null };
+      if (fn === 'admin_overview') return (window.__ko || []).includes('admin_overview') ? offline : { data: adminOverview(), error:null };
       if (fn === 'approve_company') { const c = extraCompanies.find(c => c.id === a.p_company_id); c.status = 'active'; log('Entreprise approuvée', c.name); return { data:null, error:null }; } if (fn==='set_todo_done') { const t=db.todos.find(x=>x.id===a.p_todo_id); if (t.done && a.p_done) return { data:null, error:null }; if (t.done === a.p_done) return { data:null, error:null }; tick(t, a.p_done); putTodo(t, { done:a.p_done, done_by:a.p_done?uid:null, done_at:a.p_done?new Date().toISOString():null }); pulse(); } return { data:null, error:null }; }
 }
 window.__progress = refreshProgress;
