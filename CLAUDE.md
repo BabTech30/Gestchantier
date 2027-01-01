@@ -24,7 +24,7 @@ Une suite seule : lancer `python3 -m http.server 8766 -d public`, puis `MENU=1 V
 
 ## Où vit quoi
 
-- `public/app.js` : toute l'appli, découpée par titres `// ---------- Nom ----------`. `public/etabli.js` : les calculs, sans écran ni base (essais dans `tests/etabli.test.mjs`).
+- `public/app.js` : toute l'appli, découpée par titres `// ---------- Nom ----------`. `public/etabli.js` : les calculs, sans écran ni base (essais dans `tests/etabli.test.mjs`). `public/batiments.js` : les dessins des bâtiments du village, à partir de simples nombres (essais dans `tests/batiments.test.mjs`).
 - `public/intervention.*` : la page sans compte de l'intervenant ; elle ne parle qu'à `supabase/functions/intervention`.
 - `sql/` : les migrations, dans l'ordre. `tests/*.sql` : leurs essais. `tests/ecrans/` : les écrans, avec la fausse base `promo/fake-supabase.js`. `tests/lien/` : l'intervenant de bout en bout, avec la vraie fonction et la vraie base.
 

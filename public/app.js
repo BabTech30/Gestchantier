@@ -1,5 +1,6 @@
 import { createClient } from './vendor/supabase.js';
 import * as E from './etabli.js';   // les calculs de l'établi : ordre des cartes, étages, jours travaillés
+import { drawBuilding, SIZE, many } from './batiments.js';   // les dessins des bâtiments du village
 
 // ============================================================
 // CONFIG
@@ -1185,7 +1186,6 @@ function homeSwitch() {
   const b = (k, l) => `<button type="button" data-home="${k}" aria-pressed="${m === k}" class="px-3.5 py-1.5 rounded-full text-sm font-bold transition ${m === k ? 'bg-brand-500 text-onbrand' : 'text-slate-400 hover:text-slate-200'}">${l}</button>`;
   return `<div class="inline-flex bg-ink-800 border border-ink-700 rounded-full p-1" role="group" aria-label="Présentation de l'accueil">${b('classic', 'Classique')}${b('village', 'Village')}</div>`;
 }
-const V_ROOF = { amber: ['#f59e0b', '#d97706'], teal: ['#0d9488', '#0f766e'], indigo: ['#6366f1', '#4f46e5'], rose: ['#e11d48', '#be123c'], slate: ['#64748b', '#475569'], sky: ['#0ea5e9', '#0284c7'], emerald: ['#10b981', '#059669'] };
 const V_PAWN = ['#10b981', '#38bdf8', '#a78bfa', '#f472b6', '#fb923c', '#34d399'];
 const V_BADGE = { amber: '#f59e0b', rose: '#f43f5e', green: '#10b981', orange: '#fb923c' };
 const vShort = (s, n = 15) => { s = String(s || '').trim(); return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; };
@@ -1398,21 +1398,10 @@ const V_STEPS = [                                           // les paliers : ce 
 
 // Le dessin. `b` decrit chaque batiment : { label, sub, n, tone, aria }. `T` = habillage du metier, `liv` = chantiers livres.
 // Rend { svg, parts } : chaque morceau qui peut changer vit dans un <g data-part>, et `parts` garde son texte pour comparer ensuite.
-function villageSvg(b, { sites, pawns, team, van, lit, at, trade: T = vTrade(''), crates = { ordered: 0, stock: 0 }, tag = '', liv = { count: 0, names: [], from: null } }) {
+function villageSvg(b, { sites, pawns, team, van, lit, at, trade: T = vTrade(''), life = {}, route = 0, tag = '', liv = { count: 0, names: [], from: null } }) {
   const o = [], top = [], parts = new Map(), dy = b.accounting ? V_DY : 0, H = 590 + dy;   // dy : la rue des chantiers livrés descend d'une rangée
   const part = (key, html, to = o) => { parts.set(key, html); to.push(`<g data-part="${escapeHtml(key)}">${html}</g>`); };
   const shadow = (x, y, w) => `<ellipse class="v-shadow" cx="${x + w / 2}" cy="${y}" rx="${w / 2 + 4}" ry="6"/>`;
-  const win = (x, y) => `<rect class="v-glow" x="${x - 3}" y="${y - 3}" width="17" height="17" rx="3"/><rect class="v-win" x="${x}" y="${y}" width="11" height="11" rx="1.5"/>`;
-  const house = (x, y, w, c, { rh = 36, wh = 30, doorAt = .5, wins = 2, sign, mark } = {}) => {
-    const [a, d] = V_ROOF[c] || c, dx = x + w * doorAt - 7, s = [shadow(x, y + rh + wh + 2, w)];
-    s.push(`<rect class="v-wall" x="${x + 3}" y="${y + rh - 2}" width="${w - 6}" height="${wh + 2}"/><rect class="v-wall2" x="${x + 3}" y="${y + rh + wh - 5}" width="${w - 6}" height="5"/>`);
-    s.push(`<rect x="${x}" y="${y}" width="${w}" height="${rh}" rx="3" fill="${a}"/><rect x="${x}" y="${y + rh / 2 - 2}" width="${w}" height="4" fill="${d}"/><rect x="${x}" y="${y + rh - 5}" width="${w}" height="5" rx="2" fill="${d}"/>`);
-    for (let i = 1; i < 6; i++) s.push(`<rect x="${x + (w / 6) * i - .5}" y="${y + 3}" width="1" height="${rh - 8}" fill="${d}" opacity=".45"/>`);
-    s.push(`<rect class="v-door" x="${dx}" y="${y + rh + wh - 20}" width="14" height="20" rx="2"/><circle class="v-win" cx="${dx + 10.5}" cy="${y + rh + wh - 9}" r="1.2"/>`);
-    [...Array(wins)].map((_, i) => x + 12 + i * ((w - 35) / Math.max(1, wins - 1))).filter(wx => Math.abs(wx + 5.5 - (dx + 7)) > 15).forEach(wx => s.push(win(wx, y + rh + 6)));
-    if (sign || mark) s.push(`<rect class="v-card" x="${x + w / 2 - 13}" y="${y - 15}" width="26" height="18" rx="4" stroke="${a}" stroke-width="1.5"/>` + (mark ? mark(x + w / 2, y - 6) : `<text x="${x + w / 2}" y="${y - 2}" text-anchor="middle" font-size="12">${sign}</text>`));
-    return s.join('');
-  };
   const tree = (x, y, s = 1) => `<ellipse class="v-shadow" cx="${x}" cy="${y + 13 * s}" rx="${9 * s}" ry="3.5"/><rect class="v-trunk" x="${x - 2}" y="${y + 2 * s}" width="4" height="${11 * s}"/><circle class="v-tree" cx="${x}" cy="${y - 4 * s}" r="${10 * s}"/><circle class="v-tree2" cx="${x - 3 * s}" cy="${y - 7 * s}" r="${5.5 * s}"/>`;
   // un lampadaire allume par jour de journal, jusqu'a cinq ; ils restent allumes
   const lamp = (x, y, on) => (on ? `<circle class="v-glow v-halo" cx="${x}" cy="${y}" r="20"/><circle class="v-glow" cx="${x}" cy="${y}" r="9"/>` : '') + `<rect class="v-sub" x="${x - 1}" y="${y}" width="2" height="16"/><circle class="${on ? 'v-lamp' : 'v-lamp-off'}" data-lamp="${on ? 'on' : 'off'}" cx="${x}" cy="${y}" r="3.2"/>`;
@@ -1457,11 +1446,9 @@ function villageSvg(b, { sites, pawns, team, van, lit, at, trade: T = vTrade('')
   [[170, 286], [262, 332], [128, 332], [300, 286], [236, 286]].forEach((a, i) => part(`lamp:${i}`, lamp(...a, i < lit)));
 
   // ---- batiments ----
-  const flag = (x, y) => `<rect class="v-sub" x="${x}" y="${y}" width="1.6" height="30"/><path d="M${x + 1.6} ${y} h15 l-4 5 4 5 h-15 z" fill="#e11d48"/>`;
-  if (dy) zone('accounting', [20, 19, 84, 71], house(20, 34, 84, 'emerald', { rh: 28, wh: 26, sign: '🧾' }));
-  else zone('rewards', [20, 19, 112, 71], house(20, 34, 84, 'rose', { rh: 28, wh: 26, sign: '🏆' }) + flag(114, 44));
-  zone('todos', [140, 19, 110, 81], house(140, 34, 110, 'amber', { wins: 3, sign: '📋' }));
-  zone('planning', [26, 151, 100, 81], house(26, 166, 100, 'indigo', { doorAt: .55, sign: '📅' }));
+  // les bâtiments se dessinent dans batiments.js ; `life` : ce qu'ils montrent de l'entreprise
+  const place = (key, x, y, scale = 1, more = '', w = 0) => zone(key, [x, y, w || SIZE[key][0] * scale, SIZE[key][1] * scale], drawBuilding(key, x, y, life[key], scale) + more);
+  place(dy ? 'accounting' : 'rewards', 20, 19); place('todos', 140, 19); place('planning', 26, 151);
   const S = [[248, 150, 56], [330, 150, 46]];
   sites.forEach((p, i) => zone(`site:${p.id}`, [S[i][0] - 4, S[i][1] - (i ? 0 : 34), S[i][2] + (i ? 8 : 24), 92 + (i ? 0 : 34)], site(...S[i], p.floor, !i, p.status === 'en_cours' || p.floor > 0, p.part)));
   if (sites.length < 2) zone('projects', sites.length ? [326, 198, 54, 46] : [244, 198, 136, 46], S.slice(sites.length).map(a => lot(...a)).join(''));
@@ -1469,19 +1456,14 @@ function villageSvg(b, { sites, pawns, team, van, lit, at, trade: T = vTrade('')
   // la camionnette des intervenants roule sur la grand-rue, aux couleurs du metier
   if (van) zone('contractors', [14, 282, 64, 44], `<g transform="translate(-4 -48.3) scale(1.15)"><ellipse class="v-shadow" cx="46" cy="320" rx="24" ry="3.5"/><g data-load transform="translate(23 288)">${T.galerie}</g><rect x="24" y="296" width="32" height="20" rx="3" fill="#f8fafc"/><rect x="24" y="307" width="32" height="3" fill="${T.teinte[0]}"/><g transform="translate(24 296)">${T.flanc}</g><rect x="54" y="301" width="14" height="15" rx="3" fill="#cbd5e1"/><rect x="58" y="303" width="8" height="6" rx="1" fill="#38bdf8"/><circle class="v-door" cx="33" cy="318" r="3.6"/><circle class="v-door" cx="60" cy="318" r="3.6"/></g>`);
   // depot et atelier : meme batiment pour tous ; la cour et l'etabli disent le metier
-  // les caisses devant le depot : pleines = en stock, en pointille = commande en route (six au plus, le compte exact est dans la fiche)
-  const way = Math.min(crates.ordered, crates.stock ? 4 : 6), full = Math.min(crates.stock, 6 - way);
-  const crate = [...Array(full + way)].map((_, k) => { const x = 11 + 12 * k, y = 430.5;
-    return k < full ? `<g data-crate="stock"><rect x="${x}" y="${y}" width="10" height="10" rx="1.5" fill="#c98a4b"/><path d="M${x + .8} ${y + 3.4} h8.4 M${x + .8} ${y + 6.8} h8.4" stroke="#8a5a2b" stroke-width="1"/></g>`
-                    : `<rect data-crate="route" x="${x + .6}" y="${y + .6}" width="8.8" height="8.8" rx="1.5" fill="none" stroke="#f59e0b" stroke-width="1.3" stroke-dasharray="2.4 1.8"/>`; }).join('');
-  zone('materials', [8, 353, 138, 87], house(8, 368, 76, 'teal', { rh: 34, doorAt: .5, sign: '📦' }) + crate
-    + `<ellipse class="v-shadow" cx="117" cy="437" rx="30" ry="4"/><g data-yard="${escapeHtml(T.key)}" transform="translate(88 391) scale(1.08)">${T.cour}</g>`);
-  zone('tools', [174, 353, 124, 87], house(174, 368, 72, T.teinte, { rh: 34, mark: T.embleme })
-    + `<ellipse class="v-shadow" cx="273" cy="437" rx="27" ry="4"/><g data-bench transform="translate(249 391) scale(1.06)">${T.etabli}</g>`);
-  if (team) zone('team', [308, 365, 76, 71], house(308, 380, 74, 'sky', { rh: 28, wh: 26, sign: '👷' }));
+  // en stock : sur les rayons ; commande en route : en pointille, devant (six au plus, le compte exact est dans la fiche)
+  const way = many(Math.min(6, route), k => `<rect data-crate="route" x="${11.6 + 12 * k}" y="433" width="8.8" height="8.8" rx="1.5" fill="none" stroke="#f59e0b" stroke-width="1.3" stroke-dasharray="2.4 1.8"/>`);
+  place('materials', 8, 354, 1, way + `<ellipse class="v-shadow" cx="117" cy="437" rx="30" ry="4"/><g data-yard="${escapeHtml(T.key)}" transform="translate(88 391) scale(1.08)">${T.cour}</g>`, 138);
+  place('tools', 174, 354, 1, `<ellipse class="v-shadow" cx="273" cy="437" rx="27" ry="4"/><g data-bench transform="translate(249 391) scale(1.06)">${T.etabli}</g>`, 124);
+  if (team) place('team', 308, 365);
   // ---- la rangee de plus, chez le patron : les Trophees, pres des chantiers livres ----
   if (dy) { o.push(road(166, 522, 22, 12), tree(28, 508, .8), tree(66, 520, .65), tree(112, 506, .75), tree(368, 520, .6));
-    zone('rewards', [184, 489, 108, 53], house(186, 502, 80, 'rose', { rh: 20, wh: 22, sign: '🏆' }) + flag(274, 512)); }
+    place('rewards', 190, 485.5, .8); }
 
   // ---- la rue des chantiers livres ----
   const G = 541, n = liv.count, shown = Math.min(n, V_CAP), isNew = k => liv.from != null && liv.from < k ? ' class="v-new"' : '';
@@ -1526,7 +1508,7 @@ function villageSvg(b, { sites, pawns, team, van, lit, at, trade: T = vTrade('')
   if (sites[0]) pill(`site:${sites[0].id}`, sites[1] ? 284 : 344, 247, 'end', { lo: 140, hi: sites[1] ? 386 : 344, leftOf: !!sites[1] });
   pill('contractors', 8, 326, 'start', { hi: 124 });
   pill('materials', 77, 446, 'mid', { hi: 146 }); pill('tools', 230, 446, 'mid', { lo: 172, hi: 286 }); pill('team', 345, 446, 'mid', { lo: 290 });
-  if (dy) pill('rewards', 298, 504, 'start', { lo: 296 });
+  if (dy) pill('rewards', 266, 504, 'start', { lo: 264 });
   pill('plate', 6, 566 + dy, 'start', { hi: 172 });
   pill('delivered', n ? 384 : 195, (n ? 566 : 554) + dy, n ? 'end' : 'mid', { lo: n ? 178 : 4 });
   if (n > shown) { const t = `+${n - shown}`, w = Math.min(40, t.length * 7.4 + 12);
@@ -1661,7 +1643,7 @@ function villageLabels(m) {
     rewards: { ...(m.books ? { label: 'Trophées', sub: `${r ? r.trophies.length : 0} sur ${TROPHIES.length}` } : { label: `Trophées · ${r ? r.trophies.length : 0} sur ${TROPHIES.length}` }), aria: `Trophées : ${r ? r.trophies.length : 0} sur ${TROPHIES.length}` },
     team: manager ? { label: 'Équipe', n: m.members.length, tone: 'green', aria: `Équipe : ${plural(m.members.length, 'personne')}` } : null,
     contractors: m.van ? { label: 'Intervenants', aria: 'Intervenants et sous-traitants' } : null,
-    accounting: m.books ? { label: 'Comptabilité', sub: 'tickets et factures', aria: 'Comptabilité : tes tickets et factures en photo' } : null,
+    accounting: m.books ? { label: 'Comptabilité', ...(n => ({ sub: n == null ? 'tickets et factures' : n ? `${n > 99 ? '100 tickets et +' : plural(n, 'ticket')} ce mois` : 'aucun ticket ce mois', aria: `Comptabilité : tes tickets et factures en photo${n == null ? '' : `, ${n > 99 ? 'au moins ' : ''}${n ? plural(n, 'justificatif') : 'aucun'} ce mois-ci`}` }))(ticketsNow()) } : null,
     delivered: { label: 'Chantiers livrés', n: nDone || null, tone: 'green', sub: nDone ? '' : 'Ton premier chantier livré aura sa maison ici',
       aria: nDone ? `Chantiers livrés : ${nDone}, ${T.rue}${done[0] ? `. Dernier livré : ${done[0].name}` : ''}` : 'Chantiers livrés : aucun pour l\'instant. Ton premier chantier livré aura sa maison ici' },
     plate: nDone ? { label: T.rue, plate: true, to: 'delivered' } : null,
@@ -1694,11 +1676,34 @@ async function readHome(h, force, withRewards = true) {
     withRewards ? loadRewards(force && !!rewards).catch(() => null) : null, needProjects(force) ? loadProjects() : null,
     loadTable('todos', force), loadTable('materials', force), loadTable('tools', force), loadTable('announcements', force), h.village ? loadNotices() : null, loadTable('project_steps', force), loadTable('project_progress', force), loadMembers(force),
     canManage() ? loadTable('contractors', force) : null, canManage() && planCan('contractors') ? loadTable('project_contractors', force) : null,
-    readPassages(h),
+    readPassages(h), h.village ? loadTickets() : null,
   ]);
   if (!force && h.plan.some(a => !state.projects.some(p => p.id === a.project_id))) await loadProjects();   // un chantier cree entre-temps
   adoptBell();
   h.at = Date.now();
+}
+
+// Ce que chaque bâtiment montre (voir batiments.js). `null` : pas lu, donc rien d'affirmé.
+function villageLife(m, color) {
+  const there = m.placed(m.day), monday = mondayOf(m.day), on = Math.round((dateOf(m.day) - dateOf(monday)) / 86400e3);
+  return {
+    accounting: { tickets: ticketsNow() },
+    todos: { open: m.bad('todos') ? null : m.open.length, late: m.late.length },
+    planning: { hour: new Date().getHours(), date: Number(m.day.slice(8)), on, week: m.bad('assignments') ? null : [0, 1, 2, 3, 4].map(i => m.crowd(addDays(monday, i))) },
+    materials: { stock: m.bad('materials') ? null : m.stock.length },
+    tools: { ok: m.bad('tools') ? null : m.tools.length - m.broken.length, broken: m.broken.length, teinte: m.T.teinte, embleme: m.T.embleme },
+    team: { people: m.bad('assignments') ? [] : m.people.map(x => ({ color: color(x.id), out: there.some(a => a.user_id === x.id) })) },
+    rewards: { won: m.r ? m.r.trophies.length : null, all: TROPHIES.length },
+  };
+}
+// Les justificatifs du mois en cours, comptés pour le bâtiment de la Comptabilité (le patron seul)
+let monthTickets = { of: '', n: null };
+const ticketsOf = () => `${state.company?.id}:${todayISO().slice(0, 7)}`, ticketsNow = () => monthTickets.of === ticketsOf() ? monthTickets.n : null;
+async function loadTickets() {
+  if (!isOwner()) return;
+  const of = ticketsOf(), { from, to } = E.period(todayISO().slice(0, 7));
+  const { data, error } = await answered(supa.from('receipts').select('id').gte('day', from).lte('day', to).limit(100));
+  if (!error) monthTickets = { of, n: data.length };   // hors réseau : on garde le dernier compte
 }
 
 // Le village. Rend { refresh, mark } : `refresh` ne refait que les morceaux qui ont change, `mark` entoure un batiment et y mene le personnage.
@@ -1710,7 +1715,7 @@ function paintVillage(box, h, onTap) {
   const color = (m, id) => V_PAWN[Math.max(0, m.members.findIndex(x => x.id === id)) % V_PAWN.length];
   const draw = m => {
     const mySite = m.mine(m.today)[0]?.site, at = mySite && h.siteIds.includes(mySite.id) ? spot(m, `site:${mySite.id}`) : [196, 310];
-    return villageSvg(villageLabels(m), { sites: m.sites, team: m.manager, van: m.van, lit: m.lit, at, trade: m.T, crates: { ordered: m.ordered.length, stock: m.stock.length },
+    return villageSvg(villageLabels(m), { sites: m.sites, team: m.manager, van: m.van, lit: m.lit, at, trade: m.T, life: villageLife(m, id => color(m, id)), route: m.ordered.length,
       pawns: m.sites.map(p => m.placed(m.day).filter(a => a.project_id === p.id && a.user_id !== m.me).map(a => a.user_id ? color(m, a.user_id) : '#94a3b8')), tag: m.day === m.today ? '' : E.cap(E.dayShort(m.day, m.today)),
       liv: { count: m.nDone, names: m.done.map(p => p.name), from } });
   };
@@ -4591,7 +4596,7 @@ async function renderAccounting(host) {
 function receiptDone(r, what = 'rangé') {
   if (r) { compta.month = String(r.day).slice(0, 7); compta.kind = ''; }
   if (state.page === 'accounting') { notify(`Justificatif ${what}.`, 'success'); renderPage(); }
-  else notify('Justificatif rangé dans la comptabilité.', 'success', { label: 'Voir', run: () => navigate('accounting') });
+  else { loadTickets().then(() => home?.patch()); notify('Justificatif rangé dans la comptabilité.', 'success', { label: 'Voir', run: () => navigate('accounting') }); }
 }
 
 // Les cases d'un justificatif : type, date, montant, description (écrite ou dictée)

@@ -11,6 +11,7 @@ const SHELL = [
   '/app.css',
   '/app.js',
   '/etabli.js',
+  '/batiments.js',
   '/theme.js',
   '/vendor/supabase.js',
   '/manifest.webmanifest',
