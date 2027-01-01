@@ -1,7 +1,7 @@
 // Faux client Supabase en memoire : donnees de DEMONSTRATION pour les captures
 // de la video promo. Aucune donnee reelle, aucun appel reseau.
 const ROLE = localStorage.getItem('fake.role') || 'admin';
-const uid = { admin:'u-admin', chef:'u-chef', ouvrier:'u-ouv' }[ROLE];
+const uid = { admin:'u-admin', chef:'u-chef', ouvrier:'u-ouv', super:'u-super' }[ROLE];
 const C = 'c-1';
 const day = n => { const d = new Date(); d.setDate(d.getDate() + n); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 const ts  = (n, h = 8) => { const d = new Date(); d.setDate(d.getDate() + n); d.setHours(h, 15, 0, 0); return d.toISOString(); };
@@ -10,6 +10,7 @@ const db = {
     { id:'u-admin', email:'julien@dupont-platrerie.fr', first_name:'Julien', last_name:'Dupont', role:'admin', status:'active', company_id:C, created_at:ts(-90) },
     { id:'u-chef',  email:'claire@dupont-platrerie.fr', first_name:'Claire', last_name:'Morel', role:'chef', status:'active', company_id:C, created_at:ts(-80) },
     { id:'u-ouv',   email:'karim@dupont-platrerie.fr',  first_name:'Karim', last_name:'Benali', role:'ouvrier', status:'active', company_id:C, created_at:ts(-70) },
+    { id:'u-super', email:'contact@gestchantier.example', first_name:'Bastien', last_name:'B.', role:'super_admin', status:'active', company_id:null, created_at:ts(-120) },
     { id:'u-ouv2',  email:'theo@dupont-platrerie.fr',   first_name:'Théo', last_name:'Garcia', role:'ouvrier', status:'active', company_id:C, created_at:ts(-60) },
   ],
   companies: [{ id:C, name:'Dupont Plâtrerie', trade:'Plaquiste', status:'active', created_at:ts(-90) }],
@@ -83,10 +84,27 @@ class Q {
     return { data: this.one ? (rows[0]||null) : rows, error:null };
   }
 }
+// Donnees du tableau de bord super-admin (demo)
+const extraCompanies = [
+  { id:'c-2', name:'Babtech', trade:'Chauffagiste', status:'pending', created_at:ts(0, 9), members:1, projects:0, last_activity:ts(0, 9), owner_email:'contact@babtech.example' },
+  { id:'c-3', name:'Toitures Roux', trade:'Couvreur', status:'active', created_at:ts(-21), members:6, projects:9, last_activity:ts(-1, 17), owner_email:'m.roux@toitures-roux.example' },
+  { id:'c-4', name:'Elec Sud', trade:'Électricien', status:'suspended', created_at:ts(-40), members:3, projects:4, last_activity:ts(-12), owner_email:'contact@elec-sud.example' },
+];
+function adminOverview() {
+  const visits = [...Array(30).keys()].map(i => ({ day: day(i - 29), visitor: Math.round(3 + 4 * Math.abs(Math.sin(i * 1.7)) + i / 6), member: Math.round(2 + 6 * Math.abs(Math.cos(i * 0.9)) + i / 4) }));
+  const users = db.profiles.map(p => ({ ...p, company_name: p.company_id ? 'Dupont Plâtrerie' : null, last_sign_in_at: ts(0, 7), last_seen_at: p.id === 'u-ouv2' ? ts(-9) : ts(0, 8), confirmed: true }));
+  users.unshift({ id:'u-x1', email:'contact@babtech.example', first_name:'Léa', last_name:'Bernard', role:'admin', status:'pending', company_id:'c-2', company_name:'Babtech', created_at:ts(0, 9), last_sign_in_at:ts(0, 9), last_seen_at:ts(0, 9) },
+                { id:'u-x2', email:'paul.durand@mail.example', first_name:'Paul', last_name:'Durand', role:null, status:'pending', company_id:null, company_name:null, created_at:ts(-1, 20), last_sign_in_at:ts(-1, 20), last_seen_at:null },
+                { id:'u-x3', email:'contact@elec-sud.example', first_name:'Nadia', last_name:'Petit', role:'admin', status:'active', company_id:'c-4', company_name:'Elec Sud', created_at:ts(-40), last_sign_in_at:ts(-12), last_seen_at:ts(-12) });
+  return { visits, users, companies: [{ id:C, name:'Dupont Plâtrerie', trade:'Plaquiste', status:'active', created_at:ts(-90), members:4, projects:5, last_activity:ts(0, 8), owner_email:'julien@dupont-platrerie.fr' }, ...extraCompanies] };
+}
 export function createClient(){
   return {
     auth: { getSession: async () => ({ data:{ session:{ user:{ id:uid } } }, error:null }), onAuthStateChange(){}, signOut: async () => ({}) },
     from: t => new Q(t),
-    rpc: async (fn, a) => { if (fn==='set_todo_done') { const t=db.todos.find(x=>x.id===a.p_todo_id); t.done=a.p_done; t.done_by=a.p_done?uid:null; t.done_at=a.p_done?new Date().toISOString():null; } return { data:null, error:null }; },
+    rpc: async (fn, a) => {
+      if (fn === 'log_visit') return { data:null, error:null };
+      if (fn === 'admin_overview') return { data: adminOverview(), error:null };
+      if (fn === 'approve_company') { extraCompanies.find(c => c.id === a.p_company_id).status = 'active'; return { data:null, error:null }; } if (fn==='set_todo_done') { const t=db.todos.find(x=>x.id===a.p_todo_id); t.done=a.p_done; t.done_by=a.p_done?uid:null; t.done_at=a.p_done?new Date().toISOString():null; } return { data:null, error:null }; },
   };
 }

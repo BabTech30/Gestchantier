@@ -11,13 +11,25 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon.svg">
+<script>
+  // Theme clair / sombre : choix enregistre, sinon celui du telephone ou de l'ordinateur
+  (function () {
+    var t = null;
+    try { t = localStorage.getItem('gc.theme'); } catch (e) {}
+    if (!t) t = window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    document.documentElement.classList.toggle('light', t === 'light');
+  })();
+</script>
 <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
 <script>
   tailwind.config = {
     theme: {
       extend: {
         colors: {
-          ink: { 950:'#04060d', 900:'#0a0e1a', 800:'#111827', 700:'#1f2937', 600:'#374151' },
+          // ink et slate suivent le theme (variables CSS definies plus bas)
+          ink:   Object.fromEntries([950, 900, 800, 700, 600].map(n => [n, `rgb(var(--ink-${n}) / <alpha-value>)`])),
+          slate: Object.fromEntries([100, 200, 300, 400, 500, 600, 700, 800].map(n => [n, `rgb(var(--slate-${n}) / <alpha-value>)`])),
+          onbrand: '#04060d',
           brand: { 400:'#fbbf24', 500:'#f59e0b', 600:'#d97706', 700:'#b45309' },
         },
         boxShadow: {
@@ -28,18 +40,44 @@
   }
 </script>
 <style>
-  html, body { background:#04060d; color:#e5e7eb; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif; }
-  .glass { background:rgba(17,24,39,0.7); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border:1px solid rgba(255,255,255,0.06); }
+  :root {
+    --ink-950: 4 6 13; --ink-900: 10 14 26; --ink-800: 17 24 39; --ink-700: 31 41 55; --ink-600: 55 65 81;
+    --slate-100: 241 245 249; --slate-200: 226 232 240; --slate-300: 203 213 225; --slate-400: 148 163 184;
+    --slate-500: 100 116 139; --slate-600: 71 85 105; --slate-700: 51 65 85; --slate-800: 30 41 59;
+    --page: #04060d; --fg: #e5e7eb; --glass: rgba(17,24,39,0.7); --glass-border: rgba(255,255,255,0.06); --scheme: dark;
+  }
+  html.light {
+    --ink-950: 241 245 249; --ink-900: 255 255 255; --ink-800: 241 245 249; --ink-700: 203 213 225; --ink-600: 148 163 184;
+    --slate-100: 15 23 42; --slate-200: 30 41 59; --slate-300: 51 65 85; --slate-400: 71 85 105;
+    --slate-500: 100 116 139; --slate-600: 148 163 184; --slate-700: 226 232 240; --slate-800: 241 245 249;
+    --page: #eef2f7; --fg: #0f172a; --glass: rgba(255,255,255,0.9); --glass-border: rgba(15,23,42,0.10); --scheme: light;
+  }
+  /* Theme clair : pastilles et chiffres colores lisibles sur fond blanc */
+  html.light .text-brand-400, html.light .text-amber-400, html.light .text-amber-300 { color:#b45309; }
+  html.light .text-sky-400, html.light .text-sky-300 { color:#0369a1; }
+  html.light .text-emerald-400, html.light .text-emerald-300 { color:#047857; }
+  html.light .text-rose-400, html.light .text-rose-300 { color:#be123c; }
+  html.light .text-orange-400, html.light .text-orange-300 { color:#c2410c; }
+  html.light [class*="bg-amber-900"] { background-color:#fef3c7; }
+  html.light [class*="bg-emerald-900"] { background-color:#d1fae5; }
+  html.light [class*="bg-rose-900"] { background-color:#ffe4e6; }
+  html.light [class*="bg-sky-900"] { background-color:#e0f2fe; }
+  html.light [class*="bg-orange-900"] { background-color:#ffedd5; }
+  html.light .hover\:text-white:hover { color:#0f172a; }
+  html.light .bg-black\/70 { background-color:rgba(15,23,42,0.45); }
+  html.light .glass { box-shadow:0 1px 2px rgba(15,23,42,0.06), 0 8px 24px -12px rgba(15,23,42,0.18); }
+  html, body { background:var(--page); color:var(--fg); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif; }
+  .glass { background:var(--glass); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border:1px solid var(--glass-border); }
   .grad-text { background:linear-gradient(90deg,#fbbf24,#f59e0b,#fb7185); -webkit-background-clip:text; background-clip:text; color:transparent; }
-  .grad-bg   { background:radial-gradient(ellipse at 20% -10%, rgba(245,158,11,0.18), transparent 60%), radial-gradient(ellipse at 100% 100%, rgba(244,114,182,0.10), transparent 50%), #04060d; }
+  .grad-bg   { background:radial-gradient(ellipse at 20% -10%, rgba(245,158,11,0.18), transparent 60%), radial-gradient(ellipse at 100% 100%, rgba(244,114,182,0.10), transparent 50%), var(--page); }
   .anim-in   { animation: fadeUp .35s cubic-bezier(.2,.7,.2,1) both; }
   @keyframes fadeUp { from { opacity:0; transform: translateY(8px); } to { opacity:1; transform: none; } }
   .spinner { width:18px; height:18px; border:2px solid rgba(255,255,255,0.2); border-top-color:#fbbf24; border-radius:9999px; animation: spin .7s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   ::-webkit-scrollbar { width: 10px; height: 10px; }
-  ::-webkit-scrollbar-thumb { background: #1f2937; border-radius: 8px; }
-  ::-webkit-scrollbar-thumb:hover { background: #374151; }
-  input, select, textarea { color-scheme: dark; }
+  ::-webkit-scrollbar-thumb { background: rgb(var(--ink-700)); border-radius: 8px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgb(var(--ink-600)); }
+  input, select, textarea { color-scheme: var(--scheme); }
   .badge { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:9999px; font-size:11px; font-weight:600; }
 </style>
 </head>
@@ -64,7 +102,7 @@
   <div class="min-h-screen flex items-center justify-center p-6">
     <div class="glass anim-in rounded-2xl p-8 w-full max-w-md shadow-glow">
       <div class="flex items-center gap-3 mb-1">
-        <div class="w-10 h-10 rounded-xl bg-brand-500 flex items-center justify-center text-ink-950 font-black text-lg">GC</div>
+        <div class="w-10 h-10 rounded-xl bg-brand-500 flex items-center justify-center text-onbrand font-black text-lg">GC</div>
         <h1 class="text-xl font-bold">Configuration</h1>
       </div>
       <p class="text-slate-400 text-sm mb-6">Renseigne les identifiants de ton projet Supabase. Ils sont stockés localement (jamais envoyés ailleurs).</p>
@@ -80,7 +118,7 @@
             class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2.5 font-mono text-xs focus:outline-none focus:border-brand-500">
           <p class="text-[11px] text-slate-500 mt-1">Cette clé est <b>publique</b> par design Supabase. La securite vient des regles RLS cote DB.</p>
         </div>
-        <button type="submit" class="w-full bg-brand-500 hover:bg-brand-400 text-ink-950 font-bold py-2.5 rounded-lg transition">Continuer</button>
+        <button type="submit" class="w-full bg-brand-500 hover:bg-brand-400 text-onbrand font-bold py-2.5 rounded-lg transition">Continuer</button>
       </form>
       <p class="text-[11px] text-slate-500 mt-4">Tu trouveras ces clés dans Supabase &raquo; Project Settings &raquo; API.</p>
     </div>
@@ -92,7 +130,7 @@
     <div class="anim-in w-full max-w-md">
       <div class="text-center mb-8">
         <div class="inline-flex items-center gap-3 mb-3">
-          <div class="w-12 h-12 rounded-2xl bg-brand-500 flex items-center justify-center text-ink-950 font-black text-xl shadow-glow">GC</div>
+          <div class="w-12 h-12 rounded-2xl bg-brand-500 flex items-center justify-center text-onbrand font-black text-xl shadow-glow">GC</div>
         </div>
         <h1 class="text-3xl font-bold grad-text">GestChantier</h1>
         <p class="text-slate-400 text-sm mt-1">La gestion de chantier nouvelle génération</p>
@@ -113,7 +151,7 @@
             <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Mot de passe</label>
             <input name="password" type="password" required class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2.5 focus:outline-none focus:border-brand-500">
           </div>
-          <button type="submit" class="w-full bg-brand-500 hover:bg-brand-400 text-ink-950 font-bold py-2.5 rounded-lg transition">Se connecter</button>
+          <button type="submit" class="w-full bg-brand-500 hover:bg-brand-400 text-onbrand font-bold py-2.5 rounded-lg transition">Se connecter</button>
         </form>
 
         <form data-form="signup" class="space-y-3 hidden">
@@ -135,7 +173,7 @@
             <label class="block text-xs uppercase tracking-wide text-slate-400 mb-1">Mot de passe (8 caracteres min.)</label>
             <input name="password" type="password" required minlength="8" class="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2.5 focus:outline-none focus:border-brand-500">
           </div>
-          <button type="submit" class="w-full bg-brand-500 hover:bg-brand-400 text-ink-950 font-bold py-2.5 rounded-lg transition">Créer mon compte</button>
+          <button type="submit" class="w-full bg-brand-500 hover:bg-brand-400 text-onbrand font-bold py-2.5 rounded-lg transition">Créer mon compte</button>
           <p class="text-[11px] text-slate-500 text-center">Tu pourras creer ton entreprise après validation de l'email.</p>
         </form>
       </div>
@@ -171,7 +209,7 @@
             <option>Autre</option>
           </select>
         </div>
-        <button type="submit" class="w-full bg-brand-500 hover:bg-brand-400 text-ink-950 font-bold py-2.5 rounded-lg transition">Créer l'entreprise</button>
+        <button type="submit" class="w-full bg-brand-500 hover:bg-brand-400 text-onbrand font-bold py-2.5 rounded-lg transition">Créer l'entreprise</button>
       </form>
       <button data-action="logout" class="block mx-auto mt-4 text-xs text-slate-500 hover:text-slate-300">Déconnexion</button>
     </div>
@@ -186,7 +224,7 @@
       </div>
       <h1 class="text-xl font-bold mb-2">En attente de validation</h1>
       <p class="text-slate-400 text-sm mb-6">Ton entreprise <b class="text-slate-200" data-bind="company-name"></b> a bien été créée. Notre équipe la validera très vite.</p>
-      <button data-action="refresh" class="bg-brand-500 hover:bg-brand-400 text-ink-950 font-bold px-5 py-2 rounded-lg transition">Rafraîchir</button>
+      <button data-action="refresh" class="bg-brand-500 hover:bg-brand-400 text-onbrand font-bold px-5 py-2 rounded-lg transition">Rafraîchir</button>
       <button data-action="logout" class="block mx-auto mt-4 text-xs text-slate-500 hover:text-slate-300">Déconnexion</button>
     </div>
   </div>
@@ -198,7 +236,7 @@
     <!-- SIDEBAR -->
     <aside class="hidden md:flex flex-col w-60 border-r border-ink-700/50 bg-ink-900/60 backdrop-blur-xl">
       <div class="p-5 flex items-center gap-3 border-b border-ink-700/50">
-        <div class="w-9 h-9 rounded-lg bg-brand-500 flex items-center justify-center text-ink-950 font-black">GC</div>
+        <div class="w-9 h-9 rounded-lg bg-brand-500 flex items-center justify-center text-onbrand font-black">GC</div>
         <div>
           <div class="font-bold text-sm leading-tight">GestChantier</div>
           <div class="text-[10px] text-slate-500 uppercase tracking-wider">v1.0 alpha</div>
@@ -209,27 +247,27 @@
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>
           Tableau de bord
         </button>
-        <button data-page="projects" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-left transition">
+        <button data-page="projects" data-role="admin,chef,ouvrier" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-left transition">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M5 21V8l7-5 7 5v13M9 9h2M13 9h2M9 13h2M13 13h2M9 17h2M13 17h2"/></svg>
           Chantiers
         </button>
-        <button data-page="todos" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-left transition">
+        <button data-page="todos" data-role="admin,chef,ouvrier" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-left transition">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
           À prévoir
         </button>
-        <button data-page="materials" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-left transition">
+        <button data-page="materials" data-role="admin,chef,ouvrier" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-left transition">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.27 6.96L12 12.01l8.73-5.05M12 22.08V12"/></svg>
           Matériel
         </button>
-        <button data-page="tools" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-left transition">
+        <button data-page="tools" data-role="admin,chef,ouvrier" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-left transition">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
           Outillage
         </button>
-        <button data-page="messages" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-left transition">
+        <button data-page="messages" data-role="admin,chef,ouvrier" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-left transition">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
           Messages
         </button>
-        <button data-page="team" data-role="admin,chef,super_admin" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-left transition">
+        <button data-page="team" data-role="admin,chef" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-left transition">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
           Équipe
         </button>
@@ -241,7 +279,7 @@
       </nav>
       <div class="p-3 border-t border-ink-700/50">
         <div class="flex items-center gap-3 p-2 rounded-lg">
-          <div class="w-9 h-9 rounded-full bg-gradient-to-br from-brand-500 to-pink-500 flex items-center justify-center font-bold text-ink-950" data-bind="avatar"></div>
+          <div class="w-9 h-9 rounded-full bg-gradient-to-br from-brand-500 to-pink-500 flex items-center justify-center font-bold text-onbrand" data-bind="avatar"></div>
           <div class="flex-1 min-w-0">
             <div class="text-sm font-medium truncate" data-bind="full-name"></div>
             <div class="text-[11px] text-slate-500" data-bind="role-label"></div>
@@ -261,6 +299,7 @@
           <h1 class="text-lg md:text-xl font-bold" data-bind="page-title">Tableau de bord</h1>
         </div>
         <div class="flex items-center gap-2">
+          <button data-action="theme" class="p-2 hover:bg-ink-700/50 rounded-lg" title="Thème clair / sombre" aria-label="Changer de thème"></button>
           <button data-action="refresh" class="p-2 hover:bg-ink-700/50 rounded-lg" title="Rafraîchir">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
           </button>
@@ -272,13 +311,13 @@
 
       <!-- Mobile nav -->
       <div class="md:hidden flex border-b border-ink-700/50 bg-ink-900/60 overflow-x-auto" data-nav-mobile>
-        <button data-page="dashboard" class="nav-btn px-4 py-3 text-sm font-medium whitespace-nowrap">Dashboard</button>
-        <button data-page="projects"  class="nav-btn px-4 py-3 text-sm font-medium whitespace-nowrap">Chantiers</button>
-        <button data-page="todos"     class="nav-btn px-4 py-3 text-sm font-medium whitespace-nowrap">À prévoir</button>
-        <button data-page="materials" class="nav-btn px-4 py-3 text-sm font-medium whitespace-nowrap">Matériel</button>
-        <button data-page="tools"     class="nav-btn px-4 py-3 text-sm font-medium whitespace-nowrap">Outillage</button>
-        <button data-page="messages"  class="nav-btn px-4 py-3 text-sm font-medium whitespace-nowrap">Messages</button>
-        <button data-page="team"      data-role="admin,chef,super_admin" class="nav-btn px-4 py-3 text-sm font-medium whitespace-nowrap">Équipe</button>
+        <button data-page="dashboard" class="nav-btn px-4 py-3 text-sm font-medium whitespace-nowrap">Accueil</button>
+        <button data-page="projects"  data-role="admin,chef,ouvrier" class="nav-btn px-4 py-3 text-sm font-medium whitespace-nowrap">Chantiers</button>
+        <button data-page="todos"     data-role="admin,chef,ouvrier" class="nav-btn px-4 py-3 text-sm font-medium whitespace-nowrap">À prévoir</button>
+        <button data-page="materials" data-role="admin,chef,ouvrier" class="nav-btn px-4 py-3 text-sm font-medium whitespace-nowrap">Matériel</button>
+        <button data-page="tools"     data-role="admin,chef,ouvrier" class="nav-btn px-4 py-3 text-sm font-medium whitespace-nowrap">Outillage</button>
+        <button data-page="messages"  data-role="admin,chef,ouvrier" class="nav-btn px-4 py-3 text-sm font-medium whitespace-nowrap">Messages</button>
+        <button data-page="team"      data-role="admin,chef" class="nav-btn px-4 py-3 text-sm font-medium whitespace-nowrap">Équipe</button>
         <button data-page="companies" data-role="super_admin" class="nav-btn px-4 py-3 text-sm font-medium whitespace-nowrap">Entreprises</button>
       </div>
 
@@ -315,7 +354,7 @@
   <div class="anim-in space-y-5">
     <div class="flex items-center justify-between gap-3 flex-wrap">
       <div class="flex items-center gap-3 flex-wrap" data-bind="filters"></div>
-      <button data-action="new" class="hidden bg-brand-500 hover:bg-brand-400 text-ink-950 font-bold px-4 py-2 rounded-lg text-sm transition flex items-center gap-2">
+      <button data-action="new" class="hidden bg-brand-500 hover:bg-brand-400 text-onbrand font-bold px-4 py-2 rounded-lg text-sm transition flex items-center gap-2">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
         <span data-bind="new-label">Ajouter</span>
       </button>
@@ -339,7 +378,7 @@
         <div data-bind="fields" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
         <div data-bind="actions" class="flex items-center justify-end gap-3 pt-2">
           <button type="button" data-action="close" class="px-4 py-2 text-sm font-medium text-slate-400 hover:text-white">Annuler</button>
-          <button type="submit" class="bg-brand-500 hover:bg-brand-400 text-ink-950 font-bold px-5 py-2 rounded-lg text-sm transition">Enregistrer</button>
+          <button type="submit" class="bg-brand-500 hover:bg-brand-400 text-onbrand font-bold px-5 py-2 rounded-lg text-sm transition">Enregistrer</button>
         </div>
       </form>
     </div>
@@ -365,7 +404,7 @@
           <div data-bind="mic" class="self-start"></div>
         </div>
         <div class="flex justify-end mt-2">
-          <button type="submit" class="bg-brand-500 hover:bg-brand-400 text-ink-950 font-bold px-4 py-2 rounded-lg text-sm transition">Ajouter la note</button>
+          <button type="submit" class="bg-brand-500 hover:bg-brand-400 text-onbrand font-bold px-4 py-2 rounded-lg text-sm transition">Ajouter la note</button>
         </div>
       </form>
       <div data-bind="list" class="space-y-2 overflow-y-auto flex-1"></div>
@@ -387,7 +426,7 @@
           <option value="archive">Archivé</option>
         </select>
       </div>
-      <button data-action="new-project" data-role="admin,chef" class="bg-brand-500 hover:bg-brand-400 text-ink-950 font-bold px-4 py-2 rounded-lg text-sm transition flex items-center gap-2">
+      <button data-action="new-project" data-role="admin,chef" class="bg-brand-500 hover:bg-brand-400 text-onbrand font-bold px-4 py-2 rounded-lg text-sm transition flex items-center gap-2">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
         Nouveau chantier
       </button>
@@ -405,7 +444,7 @@
       <div>
         <p class="text-sm text-slate-400">Membres et invitations en cours.</p>
       </div>
-      <button data-action="invite" data-role="admin,super_admin" class="bg-brand-500 hover:bg-brand-400 text-ink-950 font-bold px-4 py-2 rounded-lg text-sm transition flex items-center gap-2">
+      <button data-action="invite" data-role="admin,super_admin" class="bg-brand-500 hover:bg-brand-400 text-onbrand font-bold px-4 py-2 rounded-lg text-sm transition flex items-center gap-2">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path d="M20 8v6M23 11h-6"/></svg>
         Inviter un membre
       </button>
@@ -446,14 +485,14 @@
         </div>
         <div class="flex items-center justify-end gap-3 pt-2">
           <button type="button" data-action="close" class="px-4 py-2 text-sm font-medium text-slate-400 hover:text-white">Annuler</button>
-          <button type="submit" class="bg-brand-500 hover:bg-brand-400 text-ink-950 font-bold px-5 py-2 rounded-lg text-sm transition">Générer le lien</button>
+          <button type="submit" class="bg-brand-500 hover:bg-brand-400 text-onbrand font-bold px-5 py-2 rounded-lg text-sm transition">Générer le lien</button>
         </div>
       </form>
       <div data-bind="result" class="hidden mt-5 pt-5 border-t border-ink-700/50">
         <p class="text-sm text-slate-300 mb-2">Lien d'invitation (valide 7 jours) :</p>
         <div class="flex items-stretch gap-2">
           <input data-bind="link" readonly class="flex-1 bg-ink-900 border border-ink-700 rounded-lg px-3 py-2 text-xs font-mono">
-          <button data-action="copy" class="bg-brand-500 hover:bg-brand-400 text-ink-950 font-bold px-3 py-2 rounded-lg text-sm">Copier</button>
+          <button data-action="copy" class="bg-brand-500 hover:bg-brand-400 text-onbrand font-bold px-3 py-2 rounded-lg text-sm">Copier</button>
         </div>
         <p class="text-[11px] text-slate-500 mt-2">Envoie-le par mail/WhatsApp/SMS. Le destinataire devra creer son compte avec cet email pour rejoindre l'entreprise.</p>
       </div>
@@ -585,7 +624,7 @@
         </div>
         <div class="flex items-center justify-end gap-3 pt-2">
           <button type="button" data-action="close" class="px-4 py-2 text-sm font-medium text-slate-400 hover:text-white">Annuler</button>
-          <button type="submit" class="bg-brand-500 hover:bg-brand-400 text-ink-950 font-bold px-5 py-2 rounded-lg text-sm transition">Enregistrer</button>
+          <button type="submit" class="bg-brand-500 hover:bg-brand-400 text-onbrand font-bold px-5 py-2 rounded-lg text-sm transition">Enregistrer</button>
         </div>
       </form>
     </div>
@@ -646,7 +685,33 @@ function tpl(id) {
 function render(node) {
   root.innerHTML = '';
   root.appendChild(node);
+  // Ecrans sans en-tete (connexion, attente...) : bouton de theme flottant
+  if (!$('[data-action="theme"]', root)) {
+    const b = document.createElement('button');
+    b.dataset.action = 'theme';
+    b.className = 'fixed top-4 left-4 z-30 p-2.5 rounded-full glass text-slate-300';
+    b.title = 'Thème clair / sombre'; b.setAttribute('aria-label', 'Changer de thème');
+    root.appendChild(b);
+  }
+  paintThemeButtons();
 }
+
+// ---------- Theme clair / sombre ----------
+const ICON_SUN  = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+const ICON_MOON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
+function isLight() { return document.documentElement.classList.contains('light'); }
+function paintThemeButtons() {
+  // L'icone montre le theme vers lequel on bascule
+  $$('[data-action="theme"]').forEach(b => { b.innerHTML = isLight() ? ICON_MOON : ICON_SUN; });
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', isLight() ? '#eef2f7' : '#04060d');
+}
+document.addEventListener('click', e => {
+  if (!e.target.closest('[data-action="theme"]')) return;
+  const light = !isLight();
+  document.documentElement.classList.toggle('light', light);
+  try { localStorage.setItem('gc.theme', light ? 'light' : 'dark'); } catch (err) {}
+  paintThemeButtons();
+});
 
 function bind(scope, key, val) {
   $$(`[data-bind="${key}"]`, scope).forEach(el => { el.textContent = val ?? ''; });
@@ -726,7 +791,7 @@ function showAuth() {
     tabs.forEach(b => {
       const active = b.dataset.tab === name;
       b.classList.toggle('bg-brand-500', active);
-      b.classList.toggle('text-ink-950', active);
+      b.classList.toggle('text-onbrand', active);
       b.classList.toggle('text-slate-400', !active);
     });
     formLogin.classList.toggle('hidden',  name !== 'login');
@@ -816,9 +881,10 @@ function showOnboarding() {
 // ============================================================
 // PENDING
 // ============================================================
-function showPending() {
+function showPending(title, message) {
   const node = tpl('tpl-pending');
   bind(node, 'company-name', state.company?.name || '');
+  if (title) { $('h1', node).textContent = title; $('p', node).textContent = message; }
   $('button[data-action="refresh"]', node).addEventListener('click', boot);
   $('button[data-action="logout"]',  node).addEventListener('click', logout);
   render(node);
@@ -894,6 +960,7 @@ function navigate(page) {
     b.classList.toggle('hover:bg-ink-700/50', !active);
   });
   bind(document, 'page-title', { dashboard:'Tableau de bord', projects:'Chantiers', todos:'À prévoir', materials:'Matériel', tools:'Outillage', messages:'Messages', team:'Équipe', companies:'Entreprises' }[page] || '');
+  if (page === 'dashboard' && state.profile.role === 'super_admin') bind(document, 'page-title', 'Pilotage');
   renderPage();
 }
 
@@ -911,12 +978,174 @@ async function renderPage(force=false) {
 // ============================================================
 // DASHBOARD
 // ============================================================
+// ---------- Pilotage (super-admin) ----------
+function fmtAgo(d) {
+  if (!d) return 'jamais';
+  const min = Math.floor((Date.now() - new Date(d).getTime()) / 60000);
+  if (min < 2) return "à l'instant";
+  if (min < 60) return `il y a ${min} min`;
+  if (min < 1440) return `il y a ${Math.floor(min / 60)} h`;
+  if (min < 2880) return 'hier';
+  return fmtDate(d);
+}
+const COMPANY_STATUS = {
+  pending:   ['En attente', 'bg-amber-900/60 text-amber-300'],
+  active:    ['Active',     'bg-emerald-900/60 text-emerald-300'],
+  suspended: ['Suspendue',  'bg-orange-900/60 text-orange-300'],
+  rejected:  ['Rejetée',    'bg-rose-900/60 text-rose-300'],
+};
+function userStatus(u) {
+  if (u.role === 'super_admin') return ['Super-admin', 'bg-sky-900/60 text-sky-300'];
+  if (!u.company_id)            return ['Inscription non terminée', 'bg-amber-900/60 text-amber-300'];
+  if (u.status === 'pending')   return ['En attente de validation', 'bg-amber-900/60 text-amber-300'];
+  if (u.status === 'suspended') return ['Suspendu', 'bg-orange-900/60 text-orange-300'];
+  return ['Actif', 'bg-emerald-900/60 text-emerald-300'];
+}
+async function adminAction(fn, args, okMsg) {
+  const { error } = await supa.rpc(fn, args);
+  if (error) { notify(error.message, 'error'); return; }
+  notify(okMsg, 'success'); renderPage(true);
+}
+
+async function renderAdminDashboard(host) {
+  const { data, error } = await supa.rpc('admin_overview');
+  if (error) { notify(error.message, 'error'); return; }
+  const { visits, users, companies } = data;
+  const sum = (days, key) => visits.slice(-days).reduce((n, v) => n + (key ? v[key] : v.visitor + v.member), 0);
+  const since = h => users.filter(u => u.last_seen_at && Date.now() - new Date(u.last_seen_at) < h * 3600e3).length;
+  const pending = companies.filter(c => c.status === 'pending');
+  const unfinished = users.filter(u => !u.company_id && u.role !== 'super_admin');
+  const newUsers7 = users.filter(u => Date.now() - new Date(u.created_at) < 7 * 86400e3).length;
+
+  const kpi = (label, value, color, hint = '') => `
+    <div class="glass rounded-2xl p-5">
+      <div class="text-xs uppercase tracking-wider text-slate-500 mb-2">${escapeHtml(label)}</div>
+      <div class="text-2xl md:text-3xl font-bold ${color}">${escapeHtml(value)}</div>
+      ${hint ? `<div class="text-xs text-slate-500 mt-1">${escapeHtml(hint)}</div>` : ''}
+    </div>`;
+
+  // Graphique : visites par jour sur 30 jours (barres empilees)
+  const max = Math.max(1, ...visits.map(v => v.visitor + v.member));
+  const dayLabel = d => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { day:'2-digit', month:'short' });
+  const chart = sum(30) === 0
+    ? '<p class="text-sm text-slate-500 py-8 text-center">Le comptage vient de démarrer : les visites apparaîtront ici.</p>'
+    : `<div class="flex items-end gap-[3px] h-40" role="img" aria-label="Visites par jour sur 30 jours">
+        ${visits.map(v => `
+          <div class="flex-1 h-full flex flex-col justify-end" title="${dayLabel(v.day)} : ${v.member} connecté(s), ${v.visitor} visiteur(s)">
+            <div class="bg-sky-500 rounded-t-sm" style="height:${v.visitor / max * 100}%"></div>
+            <div class="bg-brand-500 ${v.visitor ? '' : 'rounded-t-sm'}" style="height:${v.member / max * 100}%"></div>
+          </div>`).join('')}
+      </div>
+      <div class="flex justify-between text-[11px] text-slate-500 mt-2"><span>${dayLabel(visits[0].day)}</span><span>${dayLabel(visits[14].day)}</span><span>Aujourd'hui</span></div>
+      <div class="flex flex-wrap gap-4 text-xs text-slate-400 mt-3">
+        <span class="flex items-center gap-1.5"><i class="w-3 h-3 rounded-sm bg-brand-500 inline-block"></i>Utilisateurs connectés</span>
+        <span class="flex items-center gap-1.5"><i class="w-3 h-3 rounded-sm bg-sky-500 inline-block"></i>Visiteurs non connectés</span>
+        <span class="text-slate-500">Jour le plus fort : ${max} visite(s)</span>
+      </div>`;
+
+  const btn = (cls, action, id, label) => `<button class="${cls} text-xs font-bold px-3 py-1.5 rounded-lg whitespace-nowrap" data-do="${action}" data-id="${id}">${label}</button>`;
+  const th = t => `<th class="text-left font-medium px-3 py-2 whitespace-nowrap">${t}</th>`;
+  const td = (t, cls = '') => `<td class="px-3 py-2.5 align-top ${cls}">${t}</td>`;
+  const badge = ([label, cls]) => `<span class="badge ${cls} whitespace-nowrap">${label}</span>`;
+
+  const wrap = document.createElement('div');
+  wrap.className = 'anim-in space-y-5';
+  wrap.innerHTML = `
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
+      ${kpi('Demandes en attente', pending.length, pending.length ? 'text-amber-400' : 'text-slate-400', pending.length ? 'À valider ci-dessous' : 'Rien à valider')}
+      ${kpi('Entreprises actives', companies.filter(c => c.status === 'active').length, 'text-emerald-400', `${companies.length} au total`)}
+      ${kpi('Comptes', users.length, 'text-brand-400', `${newUsers7} créé(s) sur 7 jours`)}
+      ${kpi('Inscriptions non terminées', unfinished.length, unfinished.length ? 'text-orange-400' : 'text-slate-400', 'Compte créé, sans entreprise')}
+      ${kpi("Visites aujourd'hui", sum(1), 'text-sky-400', `dont ${sum(1, 'member')} connecté(s)`)}
+      ${kpi('Visites sur 7 jours', sum(7), 'text-sky-400', `dont ${sum(7, 'member')} connecté(s)`)}
+      ${kpi('Visites sur 30 jours', sum(30), 'text-sky-400', `dont ${sum(30, 'member')} connecté(s)`)}
+      ${kpi('Utilisateurs actifs', since(24 * 7), 'text-emerald-400', `sur 7 jours · ${since(24)} aujourd'hui`)}
+    </div>
+
+    <div class="glass rounded-2xl p-6">
+      <h2 class="text-lg font-semibold mb-1">Demandes en attente</h2>
+      <p class="text-sm text-slate-400 mb-4">Les entreprises qui viennent de s'inscrire. Elles n'ont accès à rien tant que tu ne les as pas approuvées.</p>
+      <div class="space-y-2">
+        ${pending.length ? pending.map(c => `
+          <div class="flex flex-wrap items-center justify-between gap-3 p-3 rounded-lg bg-ink-900/50">
+            <div class="min-w-0">
+              <div class="font-medium">${escapeHtml(c.name)}</div>
+              <div class="text-xs text-slate-500">${escapeHtml(c.trade || 'Métier non précisé')} · ${escapeHtml(c.owner_email || '')} · demande ${fmtAgo(c.created_at)}</div>
+            </div>
+            <div class="flex gap-2">
+              ${btn('bg-emerald-600 hover:bg-emerald-500 text-white', 'approve', c.id, 'Approuver')}
+              ${btn('bg-rose-700/80 hover:bg-rose-600 text-white', 'reject', c.id, 'Rejeter')}
+            </div>
+          </div>`).join('') : '<p class="text-sm text-slate-500">Aucune demande en attente.</p>'}
+      </div>
+    </div>
+
+    <div class="glass rounded-2xl p-6">
+      <h2 class="text-lg font-semibold mb-1">Fréquentation</h2>
+      <p class="text-sm text-slate-400 mb-5">Nombre d'ouvertures du site par jour, sur 30 jours.</p>
+      ${chart}
+    </div>
+
+    <div class="glass rounded-2xl p-6">
+      <h2 class="text-lg font-semibold mb-4">Entreprises <span class="text-slate-500 font-normal">(${companies.length})</span></h2>
+      ${companies.length ? `<div class="overflow-x-auto -mx-3"><table class="w-full text-sm">
+        <thead class="text-xs uppercase tracking-wide text-slate-500"><tr>${['Entreprise', 'Statut', 'Membres', 'Chantiers', 'Créée le', 'Dernière activité', ''].map(th).join('')}</tr></thead>
+        <tbody class="divide-y divide-ink-700/50">
+          ${companies.map(c => `<tr>
+            ${td(`<div class="font-medium">${escapeHtml(c.name)}</div><div class="text-xs text-slate-500">${escapeHtml(c.trade || '-')}</div>`)}
+            ${td(badge(COMPANY_STATUS[c.status] || [c.status, 'bg-slate-700']))}
+            ${td(c.members)}${td(c.projects)}
+            ${td(fmtDate(c.created_at), 'whitespace-nowrap text-slate-400')}
+            ${td(fmtAgo(c.last_activity), 'whitespace-nowrap text-slate-400')}
+            ${td(c.status === 'active' ? btn('bg-ink-700 hover:bg-ink-600', 'suspend-company', c.id, 'Suspendre')
+               : c.status === 'suspended' ? btn('bg-emerald-600 hover:bg-emerald-500 text-white', 'activate-company', c.id, 'Réactiver') : '', 'text-right')}
+          </tr>`).join('')}
+        </tbody></table></div>` : '<p class="text-sm text-slate-500">Aucune entreprise pour l\'instant.</p>'}
+    </div>
+
+    <div class="glass rounded-2xl p-6">
+      <h2 class="text-lg font-semibold mb-4">Utilisateurs <span class="text-slate-500 font-normal">(${users.length})</span></h2>
+      <div class="overflow-x-auto -mx-3"><table class="w-full text-sm">
+        <thead class="text-xs uppercase tracking-wide text-slate-500"><tr>${['Utilisateur', 'Entreprise', 'Rôle', 'État', 'Inscrit le', 'Dernière activité', ''].map(th).join('')}</tr></thead>
+        <tbody class="divide-y divide-ink-700/50">
+          ${users.map(u => `<tr>
+            ${td(`<div class="font-medium">${escapeHtml(`${u.first_name || ''} ${u.last_name || ''}`.trim() || '-')}</div><div class="text-xs text-slate-500">${escapeHtml(u.email)}</div>`)}
+            ${td(escapeHtml(u.company_name || '-'))}
+            ${td(escapeHtml(ROLE_LABELS[u.role] || '-'), 'whitespace-nowrap')}
+            ${td(badge(userStatus(u)))}
+            ${td(fmtDate(u.created_at), 'whitespace-nowrap text-slate-400')}
+            ${td(fmtAgo(u.last_seen_at || u.last_sign_in_at), 'whitespace-nowrap text-slate-400')}
+            ${td(u.role === 'super_admin' || !u.company_id ? ''
+               : u.status === 'active' ? btn('bg-ink-700 hover:bg-ink-600', 'suspend-user', u.id, 'Suspendre')
+               : u.status === 'suspended' ? btn('bg-emerald-600 hover:bg-emerald-500 text-white', 'activate-user', u.id, 'Réactiver') : '', 'text-right')}
+          </tr>`).join('')}
+        </tbody></table></div>
+    </div>`;
+
+  wrap.addEventListener('click', e => {
+    const b = e.target.closest('[data-do]'); if (!b) return;
+    const id = b.dataset.id;
+    const name = (companies.find(c => c.id === id) || {}).name || (users.find(u => u.id === id) || {}).email || '';
+    const actions = {
+      'approve':          () => adminAction('approve_company', { p_company_id: id }, 'Entreprise approuvée'),
+      'reject':           () => confirm(`Rejeter « ${name} » ?`) && adminAction('reject_company', { p_company_id: id }, 'Entreprise rejetée'),
+      'suspend-company':  () => confirm(`Suspendre « ${name} » ? Tous ses membres perdent l'accès.`) && adminAction('admin_set_company_status', { p_company_id: id, p_status: 'suspended' }, 'Entreprise suspendue'),
+      'activate-company': () => adminAction('admin_set_company_status', { p_company_id: id, p_status: 'active' }, 'Entreprise réactivée'),
+      'suspend-user':     () => confirm(`Suspendre le compte ${name} ?`) && adminAction('admin_set_user_status', { p_user_id: id, p_status: 'suspended' }, 'Compte suspendu'),
+      'activate-user':    () => adminAction('admin_set_user_status', { p_user_id: id, p_status: 'active' }, 'Compte réactivé'),
+    };
+    actions[b.dataset.do]?.();
+  });
+  host.appendChild(wrap);
+}
+
 async function renderDashboard(host, force) {
   const node = tpl('tpl-page-dashboard');
   if (force || !state.projects.length) await loadProjects();
   const projects = state.projects;
 
   const isSuper = state.profile.role === 'super_admin';
+  if (isSuper) return renderAdminDashboard(host);
   const showFinance = ['admin','chef','super_admin'].includes(state.profile.role);
 
   const kpis = [
@@ -1596,7 +1825,7 @@ const MODULES = {
         const row = document.createElement('div');
         row.className = `flex items-start gap-3 p-3 rounded-lg hover:bg-ink-800/50 transition ${canManage() ? 'cursor-pointer' : ''}`;
         row.innerHTML = `
-          <button type="button" class="check mt-0.5 w-6 h-6 shrink-0 rounded-full border-2 flex items-center justify-center transition ${t.done ? 'bg-emerald-500 border-emerald-500 text-ink-950' : 'border-slate-500 hover:border-brand-400'}" title="${t.done ? 'Marquer à faire' : 'Marquer comme fait'}">
+          <button type="button" class="check mt-0.5 w-6 h-6 shrink-0 rounded-full border-2 flex items-center justify-center transition ${t.done ? 'bg-emerald-500 border-emerald-500 text-onbrand' : 'border-slate-500 hover:border-brand-400'}" title="${t.done ? 'Marquer à faire' : 'Marquer comme fait'}">
             ${t.done ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6L9 17l-5-5"/></svg>' : ''}
           </button>
           <div class="flex-1 min-w-0">
@@ -1796,7 +2025,7 @@ async function renderTeam(host) {
       const row = document.createElement('div');
       row.className = 'flex items-center gap-3 p-3 rounded-lg hover:bg-ink-800/50';
       row.innerHTML = `
-        <div class="w-9 h-9 rounded-full bg-gradient-to-br from-brand-500 to-pink-500 flex items-center justify-center font-bold text-ink-950 text-sm">${initials(m.first_name, m.last_name)}</div>
+        <div class="w-9 h-9 rounded-full bg-gradient-to-br from-brand-500 to-pink-500 flex items-center justify-center font-bold text-onbrand text-sm">${initials(m.first_name, m.last_name)}</div>
         <div class="flex-1 min-w-0">
           <div class="font-medium truncate">${escapeHtml((m.first_name || '') + ' ' + (m.last_name || '')).trim() || escapeHtml(m.email)}</div>
           <div class="text-xs text-slate-500 truncate">${escapeHtml(m.email)}</div>
@@ -1940,7 +2169,7 @@ async function renderCompanies(host) {
         <div class="font-medium">${escapeHtml(c.name)}</div>
         <div class="text-xs text-slate-500">${escapeHtml(c.trade || '-')}</div>
       </div>
-      <span class="badge ${colors[c.status] || 'bg-slate-700'}">${escapeHtml(c.status)}</span>
+      <span class="badge ${colors[c.status] || 'bg-slate-700'}">${escapeHtml((COMPANY_STATUS[c.status] || [c.status])[0])}</span>
     `;
     allEl.appendChild(row);
   });
@@ -2004,10 +2233,12 @@ async function boot() {
       sessionStorage.setItem('gc.pending_invite', inviteToken);
       notify('Crée ton compte ou connecte-toi pour accepter l\'invitation', 'info');
     }
+    logVisit(false);
     showAuth();
     return;
   }
   state.user = session.user;
+  logVisit(true);
   try { await loadProfile(); }
   catch (e) { notify(e.message, 'error'); showAuth(); return; }
 
@@ -2027,7 +2258,19 @@ async function boot() {
   if (state.profile.role === 'super_admin') { showApp(); return; }
   if (!state.profile.company_id || !state.profile.role) { showOnboarding(); return; }
   if (state.profile.status === 'pending') { showPending(); return; }
+  if (state.company?.status === 'rejected') { showPending('Inscription refusée', "L'inscription de ton entreprise n'a pas été acceptée. Contacte-nous pour en savoir plus."); return; }
+  if (state.profile.status === 'suspended' || state.company?.status === 'suspended') {
+    showPending('Accès suspendu', "Ton accès est suspendu pour le moment. Contacte ton responsable ou notre équipe."); return;
+  }
   showApp();
+}
+
+// Compteur de visites (une fois par onglet) et derniere activite. Aucun cookie, aucune adresse IP.
+function logVisit(signedIn) {
+  let first = true;
+  try { first = !sessionStorage.getItem('gc.visit'); sessionStorage.setItem('gc.visit', '1'); } catch (e) {}
+  if (!first && !signedIn) return;
+  supa.rpc('log_visit', { p_count: first }).then(() => {}, () => {});
 }
 
 // Auto-refresh on auth change (other tab logout, etc.)

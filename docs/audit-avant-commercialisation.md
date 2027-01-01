@@ -91,6 +91,10 @@ Ce que tu dois mettre en place :
 - **En cas de fuite de données** : déclaration à la CNIL sous 72 heures, et information des clients touchés.
 - **Pas de déclaration préalable à la CNIL** ni de délégué à la protection des données obligatoire à cette taille.
 
+### Mesure des visites
+
+Le tableau de bord du super-admin compte les ouvertures du site : un simple total par jour, **sans cookie, sans adresse IP, sans identifiant**. Aucun consentement n'est nécessaire. En revanche, la date de dernière activité de chaque utilisateur est enregistrée : à mentionner dans la politique de confidentialité.
+
 ### Cookies
 
 L'appli n'utilise **aucun cookie publicitaire ni outil de mesure d'audience** : seulement la mémorisation de la connexion, qui est dispensée de consentement. **Pas de bandeau cookies nécessaire aujourd'hui.** Il le deviendra si tu ajoutes Google Analytics ou un pixel publicitaire.
