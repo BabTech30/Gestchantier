@@ -61,6 +61,22 @@ const db = {
   invitations: [],
   assignments: [],
 };
+// Reglages pour simuler le village (tests et captures) :
+//   fake.trade     = metier de l'entreprise, texte libre (chaine vide = non renseigne)
+//   fake.delivered = nombre de chantiers livres (un sur trois est archive, pour verifier qu'ils comptent toujours)
+//   fake.dname     = nom du dernier chantier livre
+{ const TR = localStorage.getItem('fake.trade'), ND = localStorage.getItem('fake.delivered'), DN = localStorage.getItem('fake.dname');
+  if (TR !== null) db.companies[0].trade = TR || null;
+  if (ND !== null) {
+    const names = ['Appartement Perrin', 'Maison Girard', 'Cabinet dentaire Rey', 'Boulangerie du Pont', 'Réhabilitation complète de la résidence des Mûriers, bâtiment B', 'Villa Costa', 'École Jean-Moulin', 'Loft Rivière',
+      'Pharmacie des Arènes', 'Mas des Cigales', 'Studio Blanc', 'Surélévation et aménagement des combles de la maison Dupuis-Lefèvre', 'Garage Fontaine', 'Hôtel du Parc', 'Maison Nguyen', 'Salon Élégance'];
+    const cities = ['Nîmes', 'Alès', 'Uzès', 'Montpellier'];
+    for (let i = db.projects.length - 1; i >= 0; i--) if (['termine', 'archive'].includes(db.projects[i].status)) db.projects.splice(i, 1);
+    for (let i = 0; i < Number(ND); i++) db.projects.push({ id:'pl-' + (i + 1), company_id:C, name: names[i % names.length] + (i >= names.length ? ' ' + (Math.floor(i / names.length) + 1) : ''), reference:'DEV-' + (1990 - i),
+      status: i % 3 === 2 ? 'archive' : 'termine', priority:'normale', client_name:'Client ' + (i + 1), city: cities[i % cities.length], budget_ht: 8000 + i * 650,
+      start_date: day(-45 - i * 21), end_date: day(-12 - i * 21), created_at: ts(-60 - i * 21), updated_at: ts(-10 - i * 21) });
+  }
+  if (DN !== null) { const last = db.projects.filter(p => ['termine', 'archive'].includes(p.status)).sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0]; if (last) last.name = DN; } }
 // Planning de demo : la semaine en cours
 { const mon = -((new Date().getDay() + 6) % 7); const plan = { 'u-ouv':['p-1','p-1','p-1','p-2','p-2'], 'u-ouv2':['p-2','p-2','p-2','p-2','p-1'], 'u-chef':['p-1','p-2','p-1','p-3','p-1'], 'u-admin':['p-4',null,'p-3',null,null] };
   Object.entries(plan).forEach(([u, list]) => list.forEach((p, i) => p && db.assignments.push({ id:`as-${u}-${i}`, company_id:C, project_id:p, user_id:u, day:day(mon + i), created_by:'u-admin', created_at:ts(-1, 18) })));
