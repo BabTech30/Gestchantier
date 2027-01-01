@@ -47,6 +47,6 @@ Une suite seule : lancer `python3 -m http.server 8766 -d public`, puis `MENU=1 V
 3. `npm run verifier` ; relire ses propres changements avec un œil critique ; `npm run verifier:tout`.
 4. Mettre à jour `docs/suivi.md` dans le même enregistrement. Une règle apprise à ses dépens s'ajoute ici, en une ligne.
 
-**Mise en ligne**, après accord : base d'abord (la migration exacte du dépôt, compter les données avant et après, relancer les conseils de sécurité de Supabase), puis les fonctions serveur sans contrôle automatique du jeton (elles le font elles-mêmes), puis le site. Netlify n'est pas relié à GitHub : envoyer le code ne met rien en ligne. Comparer enfin les fichiers en ligne avec ceux du dépôt.
+**Mise en ligne**, après accord : base d'abord (la migration exacte du dépôt, compter les données avant et après, relancer les conseils de sécurité de Supabase), puis les fonctions serveur sans contrôle automatique du jeton (elles le font elles-mêmes), puis le site. Netlify n'est pas relié à GitHub : envoyer le code ne met rien en ligne. Comparer enfin les fichiers en ligne avec ceux du dépôt. Écarts normaux : dans les pages HTML, l'hébergeur ajoute son badge (`/.netlify/scripts/hud`) et raccourcit les liens ; toute autre différence est une erreur.
 
 **Graphify** ne lit que la branche principale. N'utiliser sa carte que si son `commitSha` est celui du dépôt (`git rev-parse HEAD`) ; sinon `npm run impact`, qui lit toujours le code présent.

@@ -4,8 +4,8 @@ Mis à jour à chaque lot de travail. C'est la mémoire commune : ce qui n'est p
 
 ## En ce moment
 
-- **En ligne** : l'appli jusqu'aux passages et au menu simplifié (base : migrations 001 à 025 ; fonction `rappels`).
-- **Prêt, pas en ligne** : le lien privé de l'intervenant (migration 026, fonction `intervention`, page `intervention.html`, écrans du patron, mentions légales). À mettre en ligne après accord.
+- **En ligne** : l'appli jusqu'au lien privé de l'intervenant (base : migrations 001 à 026 ; fonctions `rappels` et `intervention` ; cache `gc-v8`).
+- **Prêt, pas en ligne** : rien.
 - **Ensuite, dans cet ordre** : plusieurs cartes de village selon la taille de l'entreprise ; village personnalisé aux couleurs de l'entreprise comme grande récompense ; consolidation de la 3D.
 
 ## Décidé
