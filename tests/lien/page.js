@@ -19,7 +19,7 @@ const api = (body, h = {}) => fetch(B + '/functions/v1/intervention', { method: 
   await p.screenshot({ path: SHOTS + '/1.png', fullPage: true });
   // photos
   const pic = (c, w = 2400, h = 1800) => p.evaluate(async ([c, w, h]) => { const k = document.createElement('canvas'); k.width = w; k.height = h; const g = k.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.fillRect(w / 4, h / 4, w / 2, h / 8); const u = k.toDataURL('image/png'); return u.split(',')[1]; }, [c, w, h]).then(x => ({ name: 'a.png', mimeType: 'image/png', buffer: Buffer.from(x, 'base64') }));
-  const pics = [await pic('#7c8f6b'), await pic('#8a6b4f'), await pic('#55708f')], put = async f => { await p.locator('input[type=file]').first().setInputFiles(f); await p.waitForTimeout(1200); };
+  const pics = [await pic('#7c8f6b'), await pic('#8a6b4f'), await pic('#55708f')], put = async f => { await p.locator('input[type=file]').first().setInputFiles(f); await p.getByText('Envoyer les ' + f.length + ' photos').first().waitFor({ timeout: 15000 }).catch(() => {}); await p.waitForTimeout(400); };
   await put(pics); ok((await txt()).includes('Envoyer les 3 photos'), 'trois photos prêtes'); ok(!await wide() && !(await small()).length, 'écran photos'); await p.screenshot({ path: SHOTS + '/2.png', fullPage: true });
   await tap("J'ai fini"); ok((await txt()).includes("Envoyez d'abord vos photos"), 'les photos d’abord');
   await p.getByRole('button', { name: 'Retirer la photo 3' }).click(); await p.waitForTimeout(200); await p.locator('[data-text="text"]').fill('Tableau posé & <i>testé</i>');
