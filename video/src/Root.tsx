@@ -6,7 +6,7 @@ import { Film, RECITS } from "./histoires";
 import { lire } from "./recit";
 import { FIN, Presentation, RECIT } from "./Presentation";
 import { Dynamique, FIN_DYN, RECIT_DYN } from "./Dynamique";
-import { Chantier, CHANTIERS, dureeChantier } from "./Chantier";
+import { Chantier, CHANTIERS, dureeChantier, FilmChantier, FIN_FILM, RECIT_FILM } from "./Chantier";
 
 const FPS = 30;
 
@@ -39,6 +39,7 @@ export const RemotionRoot: React.FC = () => {
       {Object.keys(CHANTIERS).map((id) => (
         <Composition key={id} id={id} component={Chantier} width={1080} height={1920} fps={FPS} durationInFrames={Math.round(dureeChantier(id) * FPS)} defaultProps={{ id }} />
       ))}
+      <Composition id="chantier-film" component={FilmChantier} width={1080} height={1920} fps={FPS} durationInFrames={Math.ceil((lire(RECIT_FILM).duration + FIN_FILM) * FPS)} />
     </>
   );
 };

@@ -87,12 +87,20 @@ npm run rendu                     # → out/planning.mp4, out/journal.mp4, out/p
 
 ## Les vidéos de chantier (filmées par le propriétaire)
 
-Des vidéos courtes montées à partir d'une vraie vidéo de chantier : `chantier-question` (une question qui partage)
-et `chantier-details` (trois détails numérotés, on vote avec un chiffre). Le montage est dans `src/Chantier.tsx` :
-la liste des plans (où il commence dans la vidéo filmée, sa vitesse, sa durée en temps de musique, son étiquette).
+Montées à partir de vraies vidéos de chantier, dans `src/Chantier.tsx` :
 
-- La vidéo filmée se pose dans `public/perso/` (hors du dépôt, comme les vidéos rendues) sous le nom attendu par le montage,
-  en 1080 × 1920 : `ffmpeg -i IMG.mp4 -vf scale=1080:1920,fps=60 -c:v libx264 -crf 15 -g 30 public/perso/chantier-2.mp4`.
+- `chantier-question` (une question qui partage) et `chantier-details` (trois détails numérotés, on vote avec un chiffre) :
+  13 secondes, sans voix ; la liste des plans donne où chacun commence dans la vidéo filmée, sa vitesse, sa durée en temps
+  de musique et son étiquette.
+- `chantier-film` : l'avant et l'après en 55 secondes, avec une voix qui pose des questions (`npm run voix:village -- chantier`,
+  puis `python3 scripts/rythme.py chantier` pour la musique calée dessus). Un plan par bout de phrase ; la révélation tombe
+  sur « Disparue », au retour du rythme. Une phrase dite par le propriétaire dans sa vidéo est gardée telle quelle
+  (`public/perso/voix-1.wav`, découpée avec ffmpeg aux instants relevés par une transcription).
+
+- Les vidéos filmées se posent dans `public/perso/` (hors du dépôt, comme les vidéos rendues) sous les noms attendus par le
+  montage (`chantier-1.mp4` l'avant, `chantier-2.mp4` la suite), en 1080 × 1920 :
+  `ffmpeg -i IMG.mp4 -vf scale=1080:1920,fps=60 -c:v libx264 -crf 15 -g 30 public/perso/chantier-2.mp4`.
 - Un plan change sur un temps fort de `public/sons/rythme-court.mp3` (fabriqué par `scripts/rythme.py`). Le son d'origine est coupé.
-- **Rien n'est écrit sur le chantier qui ne se voie à l'image** : les faits (lieu, travaux, dates) viennent du propriétaire.
+- **Rien n'est écrit ni dit sur le chantier qui ne se voie à l'image ou que le propriétaire n'ait dit** : les faits (lieu, travaux, dates) viennent de lui.
+- L'intérieur meublé d'un client ne se montre pas sans son accord : le film ne garde que l'étage en travaux.
 - Une personne reconnaissable n'apparaît qu'avec son accord : sinon, choisir d'autres plans ou recadrer (`zoom`).

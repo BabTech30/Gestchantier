@@ -75,6 +75,28 @@ VIDEOS = {
         (H, "Et ce n'est qu'un début.", 1.0),
         "Essaie-le gratuitement, et dis-moi ce qui te manque.",
     ]),
+    # Le film du chantier (avant, après) : une voix qui pose des questions. Chaque fait vient de ce que le propriétaire dit
+    # ou montre dans ses vidéos. Le silence après la phrase 4 laisse parler sa vraie voix ; celui après la 8 prépare la révélation.
+    "chantier": dict(rate="+10%", gap=0.2, s=[
+        (F, "Regarde bien cette mezzanine.", 0.12),
+        (F, "À la fin de la vidéo, elle aura disparu.", 0.35),
+        (F, "Une maison en pierre. On monte à l'étage."),
+        (F, "Et là : un petit étage en bois, dans la pièce."),
+        (F, "Toi, tu l'aurais gardé ?", 2.05),
+        (F, "Avant de démonter, une chose est déjà faite : tout le plafond, en placo."),
+        (F, "Il ne manque qu'une chose : la fenêtre de toit."),
+        (F, "La suite du plan ? Démonter le bois. Puis descendre ce mur.", 0.45),
+        (F, "Et maintenant, regarde.", 0.7),
+        (F, "La mezzanine ? Disparue.", 0.3),
+        (F, "Il ne reste que ses attaches, sur le mur."),
+        (F, "Le mur ? Descendu. Les pierres attendent, en tas."),
+        (F, "Et la poutre métallique ? Maintenant, on ne voit plus qu'elle.", 0.35),
+        (F, "Avant.", 0.8),
+        (F, "Après.", 0.9),
+        (F, "Alors : la pierre, tu la laisses apparente, ou tu la caches ?"),
+        (F, "Dis-le en commentaire."),
+        (F, "Il reste la fenêtre de toit : abonne-toi pour la suite."),
+    ]),
     # La présentation de deux minutes
     "presentation": dict(rate="-2%", gap=0.5, s=[
         "Un artisan passe ses journées sur les chantiers. Pas derrière un bureau.",
