@@ -29,8 +29,8 @@ let n = 0, bad = 0; const ok = (c, what) => { n++; if (!c) bad++; console.log(`$
   ok(await p.locator('#page svg').count() > 0, 'accueil : le village est dessiné');
   const pages = await p.$$eval('[data-nav] button[data-page]', bs => bs.filter(x => x.offsetParent).map(x => x.dataset.page));
   ok(pages.length >= 8 && pages.includes('accounting'), `menu du patron : ${pages.length} pages, dont la Comptabilité`);
-  // une page est prête quand elle a fini de se dessiner : son contenu ne bouge plus pendant une demi-seconde
-  const pose = async () => { let last = -1, calme = 0; for (let i = 0; i < 60 && calme < 3; i++) { await p.waitForTimeout(200); const nb = await p.evaluate(() => document.querySelectorAll('#page *').length); calme = nb === last && nb > 0 ? calme + 1 : 0; last = nb; } return last; };
+  // une page est prête quand elle a fini de se dessiner : son contenu ne bouge plus pendant une demi-seconde, et la roue d'attente a disparu
+  const pose = async () => { let last = -1, calme = 0; for (let i = 0; i < 60 && calme < 3; i++) { await p.waitForTimeout(200); const nb = await p.evaluate(() => document.querySelector('#page .spinner') ? 0 : document.querySelectorAll('#page *').length); calme = nb === last && nb > 0 ? calme + 1 : 0; last = nb; } return last; };
   for (const pg of pages) { const e0 = errs.length, r0 = refus.length; await p.click(`[data-nav] button[data-page="${pg}"]`); const nb = await pose();
     const actif = await p.evaluate(pg => document.querySelector(`[data-nav] button[data-page="${pg}"]`)?.classList.contains('text-brand-400'), pg);
     const mots = (await p.locator('#page').innerText()).trim().length;
