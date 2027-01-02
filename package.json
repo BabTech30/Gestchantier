@@ -16,6 +16,7 @@
     "@supabase/supabase-js": "2.45.4",
     "@tailwindcss/forms": "0.5.9",
     "acorn": "8.14.0",
+    "bcryptjs": "2.4.3",
     "esbuild": "0.24.0",
     "eslint-scope": "8.2.0",
     "tailwindcss": "3.4.17"

@@ -7,7 +7,8 @@ Appli de suivi de chantier pour artisans, vendue par BabTech. JavaScript simple 
 
 - Français simple, tutoiement, souvent lu sur téléphone. Ni jargon, ni nom de fichier, ni code dans les réponses.
 - L'essentiel et le concret : pas de maquette ni d'illustration sans demande, une chose à la fois, finie.
-- Construire et essayer librement ; **demander avant toute mise en ligne** (base, fonction serveur, site).
+- Construire et essayer librement. **Demander avant toute mise en ligne de la base ou d'une fonction serveur.** Le site seul (les fichiers de `public/`, sans rien d'autre) part sans redemander quand `npm run verifier:tout` est entièrement bon : le dire aussitôt, avec le résultat du tour en ligne (accord du 2 janvier 2027).
+- Une discussion par sujet : un sujet fini et enregistré, proposer d'en ouvrir une nouvelle (« lis le suivi, puis… ») plutôt que d'allonger celle-ci.
 - Ne jamais demander un mot de passe ou une clé dans la conversation.
 
 ## Commandes
@@ -19,6 +20,7 @@ Appli de suivi de chantier pour artisans, vendue par BabTech. JavaScript simple 
 | `npm run verifier:tout` | Avant d'enregistrer un lot ou de mettre en ligne : ajoute les écrans dans un vrai navigateur (1 min 30). `-- menu lien` = seulement ces suites |
 | `npm run build:css` | Après toute classe CSS ajoutée ou changée |
 | `npm run carte` | Refait `docs/carte.md` |
+| `node outils/compte-essai.mjs`, sa requête, puis `node tests/en-ligne/tour.js` | Après une mise en ligne du site : le tour du vrai site avec le compte d'essai (15 contrôles, en lecture seule) |
 
 Une suite seule : lancer `python3 -m http.server 8766 -d public`, puis `MENU=1 V=1 node tests/ecrans/menu-1.js 0/4`. Une base neuve : `bash tests/base/charger.sh gc_essai`.
 
@@ -51,6 +53,8 @@ Une suite seule : lancer `python3 -m http.server 8766 -d public`, puis `MENU=1 V
 3. `npm run verifier` ; relire ses propres changements avec un œil critique ; `npm run verifier:tout`.
 4. Mettre à jour `docs/suivi.md` dans le même enregistrement. Une règle apprise à ses dépens s'ajoute ici, en une ligne.
 
-**Mise en ligne**, après accord : base d'abord (la migration exacte du dépôt, compter les données avant et après, relancer les conseils de sécurité de Supabase), puis les fonctions serveur sans contrôle automatique du jeton (elles le font elles-mêmes), puis le site. Le site : emballer le contenu de `public/` (avec `.htaccess`) dans un zip, l'envoyer puis le déployer sur `gestchantier.babtech.fr` avec le connecteur Hostinger (`hosting_files_generate-upload-url`, puis `hosting_websites_deploy-static-site-archive`), **jamais sur `babtech.fr`**, qui est un autre site du même hébergement. Rien n'est relié à GitHub : envoyer le code ne met rien en ligne. Comparer enfin les fichiers en ligne avec ceux du dépôt. Écart normal : les icônes PNG sont recompressées (mêmes pixels) ; toute autre différence est une erreur.
+**Mise en ligne** : base d'abord (la migration exacte du dépôt, compter les données avant et après, relancer les conseils de sécurité de Supabase), puis les fonctions serveur sans contrôle automatique du jeton (elles le font elles-mêmes), puis le site. Le site : emballer le contenu de `public/` (avec `.htaccess`) dans un zip, l'envoyer puis le déployer sur `gestchantier.babtech.fr` avec le connecteur Hostinger (`hosting_files_generate-upload-url`, puis `hosting_websites_deploy-static-site-archive`), **jamais sur `babtech.fr`**, qui est un autre site du même hébergement. Rien n'est relié à GitHub : envoyer le code ne met rien en ligne. Comparer enfin les fichiers en ligne avec ceux du dépôt. Écart normal : les icônes PNG sont recompressées (mêmes pixels) ; toute autre différence est une erreur. Faire ensuite le tour du vrai site avec le compte d'essai, puis mettre la branche principale à jour avec ce qui est en ligne (accord du 2 janvier 2027).
+
+**Le compte d'essai en ligne** (`demo@gestchantier.babtech.fr`, entreprise « Démo (essais BabTech) », offre gratuite) : personne n'a son mot de passe ; `outils/compte-essai.mjs` en tire un nouveau à chaque vérification, et seule son empreinte part dans la base. N'y écrire que des données d'essai ; ne jamais toucher une autre entreprise ; ni ce mot de passe ni son fichier dans le dépôt ou la conversation.
 
 **Graphify** ne lit que la branche principale. N'utiliser sa carte que si son `commitSha` est celui du dépôt (`git rev-parse HEAD`) ; sinon `npm run impact`, qui lit toujours le code présent.

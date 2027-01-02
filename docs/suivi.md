@@ -9,6 +9,7 @@ Mis à jour à chaque lot de travail. C'est la mémoire commune : ce qui n'est p
 - **Prêt, pas en ligne** : le découpage de l'appli en fichiers (2 janvier 2027). Rien ne change à l'écran ; il partira avec la prochaine mise en ligne du site (penser à `CACHE`).
 - **Vidéos** (1er janvier 2027) : cinq courtes et une présentation de deux minutes sur le village, dans `docs/video/village/` ; elles se refont avec `video/` (voir son `README.md`). Le 2 janvier, une **présentation dynamique** de 51 secondes (large et téléphone) s'y ajoute : c'est elle qu'on publie, avec une place prévue pour une séquence filmée par le propriétaire. Le même jour, premier montage à partir d'une **vraie vidéo de chantier** du propriétaire (deux courtes de 13 secondes et un film « avant, après » de 55 secondes avec une voix qui pose des questions ; rien de cela n'est rangé dans le dépôt, seulement de quoi le refaire). Les présentations annoncent « bientôt » les couleurs de l'entreprise, le portfolio et le site internet : si l'ordre change, changer son texte.
 - **Ensuite, ordre proposé au propriétaire le 1er janvier 2027** (chaque étape se décrit et s'accorde avant de construire) : ~~des bâtiments à l'image de leur fonction~~ (en ligne) ; le village aux couleurs et au logo de l'entreprise, débloqué par paliers de trophées (3, 6, 9, 12) ; le portfolio avec un bâtiment « Site internet » (publier les photos choisies, conseiller, puis gérer les sites faits par BabTech) ; l'IA du client, qui se connecte en s'identifiant plutôt qu'avec une clé, en lecture d'abord. Plus tard : plusieurs cartes de village, consolidation de la 3D.
+- **Façon de travailler, revue le 2 janvier 2027** : l'appli est découpée en fichiers (voir Décidé) ; un **compte d'essai** existe sur le vrai site (entreprise « Démo (essais BabTech) », validée directement dans la base ce jour-là ; elle compte pour une entreprise, un utilisateur et quelques visites dans Pilotage) et `tests/en-ligne/tour.js` y fait le tour des onze pages du patron : 15 contrôles bons sur la version `gc-v12` ; le site seul se met en ligne sans redemander quand tout est vérifié, la base et les fonctions serveur restent sur accord ; la branche principale suit chaque mise en ligne ; la machine de travail se prépare par le script de l'environnement (le démarrage prévu dans `.claude/` ne se lance pas dans le nuage).
 
 ## Décidé
 
@@ -58,6 +59,8 @@ Mis à jour à chaque lot de travail. C'est la mémoire commune : ce qui n'est p
 - Avant de vendre : Supabase payant (sauvegardes), protection contre les mots de passe volés, double authentification du super-admin, relecture juridique, Stripe.
 - Passer à la nouvelle adresse sur chaque téléphone : se reconnecter, remettre l'appli sur l'écran d'accueil, réactiver les alertes ; renvoyer les liens aux intervenants.
 - Supabase, Authentication, URL Configuration : « Site URL » vise encore l'ancien site ; mettre `https://gestchantier.babtech.fr` (sans urgence : l'appli donne déjà la bonne adresse dans ses e-mails).
+- Réglages de Claude : ne garder branchés que Supabase, Hostinger, Resend et Graphify (et Netlify tant que l'ancien site existe) ; retirer les connecteurs et extensions sans rapport, qui alourdissent chaque démarrage. Ne choisir que le dépôt `Gestchantier` au début d'une discussion : `GuestChantier` ne contient qu'une ancienne page.
+- Une discussion par sujet, commencée par « lis le suivi, puis… ».
 
 ## Jamais vérifié
 
@@ -65,4 +68,4 @@ Mis à jour à chaque lot de travail. C'est la mémoire commune : ce qui n'est p
 
 - La page de l'intervenant sur un vrai iPhone ancien (iOS 15 ou 16).
 - L'alerte d'inscription reçue sur un vrai iPhone (il faut l'appli sur l'écran d'accueil, iOS 16.4 ou plus).
-- L'appli en ligne avec un vrai compte connecté, par une machine : les essais passent par la fausse base.
+- Écrire sur le vrai site avec un vrai compte, par une machine (créer un chantier, prendre une photo…) : le tour en ligne du compte d'essai ne fait que lire les onze pages du patron ; les autres essais passent par la fausse base.
