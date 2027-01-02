@@ -21,6 +21,7 @@ Appli de suivi de chantier pour artisans, vendue par BabTech. JavaScript simple 
 | `npm run build:css` | Après toute classe CSS ajoutée ou changée |
 | `npm run carte` | Refait `docs/carte.md` |
 | `node outils/compte-essai.mjs`, sa requête, puis `node tests/en-ligne/tour.js` | Après une mise en ligne du site : le tour du vrai site avec le compte d'essai (15 contrôles, en lecture seule) |
+| `node tests/en-ligne/attaque.js` (même compte d'essai) | Avant d'ouvrir à de nouveaux testeurs, après toute mise en ligne de la base : les essais d'intrusion sur le vrai site (21 contrôles ; n'écrit que sur le compte d'essai ou sur des identifiants inventés) |
 
 Une suite seule : lancer `python3 -m http.server 8766 -d public`, puis `MENU=1 V=1 node tests/ecrans/menu-1.js 0/4`. Une base neuve : `bash tests/base/charger.sh gc_essai`.
 

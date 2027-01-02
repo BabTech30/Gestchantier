@@ -99,7 +99,7 @@ La **dernière** migration est la seule version qui compte : partir d'elle pour 
 | `admin_set_company_status` | 015 → **016** | app/admin.js (Espace super-admin) | — | — |
 | `admin_set_user_status` | 015 → **016** | app/admin.js (Espace super-admin) | — | — |
 | `admin_update_plan` | **023** | app/offres.js (Super-admin) | — | — |
-| `approve_company` | 006 → **016** | app/admin.js (Espace super-admin) | — | — |
+| `approve_company` | 006 → **016** | app/admin.js (Espace super-admin) | — | en-ligne/attaque.js |
 | `cancel_plan_request` | **023** | app/offres.js (« Mon offre ») | — | — |
 | `check_assignment_member` | 017 → **025** | — | déclencheur sur `assignments` | — |
 | `check_contractor_same_company` | **022** | — | déclencheur sur `project_contractors` | — |
@@ -123,7 +123,7 @@ La **dernière** migration est la seule version qui compte : partir d'elle pour 
 | `ext_report` | **026** | intervention (serveur) | — | lien.sql |
 | `get_my_company_id` | **004** | — | `team_rewards`, `push_subscribe`, `my_reminders`, `save_reminder_prefs`, `write_passages`, `review_passage`, `planning` | — |
 | `get_my_role` | **004** | — | `protect_profile_sensitive_fields` | — |
-| `get_sponsor` | **023** | app/offres.js (Encart partenaire (offres avec publicite)) | — | — |
+| `get_sponsor` | **023** | app/offres.js (Encart partenaire (offres avec publicite)) | — | en-ligne/attaque.js |
 | `handle_new_user` | 002 → 014 → 018 → **023** | — | déclencheur sur `users` | — |
 | `handle_updated_at` | **002** | — | déclencheur sur `profiles`, déclencheur sur `projects`, déclencheur sur `tools`, déclencheur sur `materials`, déclencheur sur `todos`, déclencheur sur `announcements`, déclencheur sur `contractors`, déclencheur sur `project_contractors`, déclencheur sur `project_steps`, déclencheur sur `receipts` | — |
 | `invite_member` | **010** | app/equipe.js (TEAM (équipe) | — | — |
@@ -138,7 +138,7 @@ La **dernière** migration est la seule version qui compte : partir d'elle pour 
 | `mail_unsubscribe` | **023** | app/offres.js (Conseils par e-mail) | — | droits.sql |
 | `mfa_ok` | **017** | — | `is_super_admin`, `is_company_member`, `is_company_manager`, `is_company_owner` | — |
 | `my_mail_pref` | **023** | app/offres.js (Conseils par e-mail) | — | — |
-| `my_plan` | **023** | app/offres.js (OFFRES), app/socle.js (STATE) | — | — |
+| `my_plan` | **023** | app/offres.js (OFFRES), app/socle.js (STATE) | — | en-ligne/attaque.js |
 | `my_reminders` | 021 → **027** | app/rappels.js (RAPPELS) | — | ecrans/alerte.js, inscriptions.sql |
 | `my_signup_alerts` | **027** | — | `push_subscribe`, `my_reminders` | — |
 | `note_label_guard` | **026** | — | déclencheur sur `project_notes` | — |
@@ -146,7 +146,7 @@ La **dernière** migration est la seule version qui compte : partir d'elle pour 
 | `passage_follows_todos` | 025 → **026** | — | déclencheur sur `todos` | — |
 | `passage_last_day` | **025** | — | `todo_follows_passage`, `write_passages`, `ext_passage` | — |
 | `photo_company` | 017 → **018** | — | — | — |
-| `planning` | **025** | app.html, app.js, app/admin.js (Annonces), app/chantiers.js (PROJECTS), app/compte.js (Barre du bas ; Nouveautes (cloche)), app/donnees.js (MODULES METIER (Phase 7)), app/etabli-ecran.js (L'ÉTABLI), app/journal.js, app/listes.js (Intervenants et sous-traitants (prix confidentiels), app/navigation.js (NAVIGATION), app/planning.js (PLANNING (qui est sur quel chantier, semaine par semaine)), app/rappels.js (RAPPELS), app/socle.js (STATE ; Dates du planning), app/village.js (La rue des chantiers livres ; Le planning), batiments.js (LES BÂTIMENTS DU VILLAGE ; Planning ; Trophées), etabli.js (La file), mentions-legales.html, sw.js (Rappels) | `reminder_compose`, `line_dates_moved`, `todo_follows_passage`, `write_passages`, `review_passage`, `ext_report` | batiments.test.mjs, ecrans/accueil-b.js, ecrans/accueil-c.js, ecrans/batiments.js, ecrans/compta.js, ecrans/decor-planning.js, ecrans/encoche.js, ecrans/kit.js, ecrans/languette.js, ecrans/lien-patron.js, ecrans/menu-2.js, ecrans/menu-3.js, ecrans/navigation.js, ecrans/passages-1.js, ecrans/passages-2.js, ecrans/passages-3.js, etabli.test.mjs, lien.sql, passages.sql |
+| `planning` | **025** | app.html, app.js, app/admin.js (Annonces), app/chantiers.js (PROJECTS), app/compte.js (Barre du bas ; Nouveautes (cloche)), app/donnees.js (MODULES METIER (Phase 7)), app/etabli-ecran.js (L'ÉTABLI), app/journal.js, app/listes.js (Intervenants et sous-traitants (prix confidentiels), app/navigation.js (NAVIGATION), app/planning.js (PLANNING (qui est sur quel chantier, semaine par semaine)), app/rappels.js (RAPPELS), app/socle.js (STATE ; Dates du planning), app/village.js (La rue des chantiers livres ; Le planning), batiments.js (LES BÂTIMENTS DU VILLAGE ; Planning ; Trophées), etabli.js (La file), mentions-legales.html, sw.js (Rappels) | `reminder_compose`, `line_dates_moved`, `todo_follows_passage`, `write_passages`, `review_passage`, `ext_report` | batiments.test.mjs, ecrans/accueil-b.js, ecrans/accueil-c.js, ecrans/batiments.js, ecrans/compta.js, ecrans/decor-planning.js, ecrans/encoche.js, ecrans/kit.js, ecrans/languette.js, ecrans/lien-patron.js, ecrans/menu-2.js, ecrans/menu-3.js, ecrans/navigation.js, ecrans/passages-1.js, ecrans/passages-2.js, ecrans/passages-3.js, en-ligne/attaque.js, etabli.test.mjs, lien.sql, passages.sql |
 | `progress_out` | **024** | — | `set_progress`, `set_step_weight`, `drop_steps` | — |
 | `progress_project` | **024** | — | `add_steps`, `set_progress`, `set_step_weight`, `drop_steps` | — |
 | `project_steps_changed` | **024** | — | déclencheur sur `project_steps` | — |
@@ -163,7 +163,7 @@ La **dernière** migration est la seule version qui compte : partir d'elle pour 
 | `push_test_targets` | 021 → **027** | rappels (serveur) | — | inscriptions.sql |
 | `push_unsubscribe` | **021** | app/rappels.js (RAPPELS) | — | — |
 | `refresh_progress` | **024** | — | `project_steps_changed` | avancement.sql |
-| `reject_company` | 006 → **016** | app/admin.js (Espace super-admin) | — | — |
+| `reject_company` | 006 → **016** | app/admin.js (Espace super-admin) | — | en-ligne/attaque.js |
 | `reminder_compose` | 021 → **025** | — | `reminders_tick` | passages.sql |
 | `reminder_settings` | **021** | — | `reminders_tick`, `my_reminders` | — |
 | `reminders_tick` | 021 → 023 → **027** | rappels (serveur) | — | inscriptions.sql |
@@ -177,7 +177,7 @@ La **dernière** migration est la seule version qui compte : partir d'elle pour 
 | `set_todo_done` | 012 → **024** | app/etabli-ecran.js (L'ÉTABLI), app/listes.js (Intervenants et sous-traitants (prix confidentiels) | — | avancement.sql, lien.sql, passages.sql |
 | `sponsor_click` | **023** | app/offres.js (Encart partenaire (offres avec publicite)) | — | — |
 | `tasks_floor` | **024** | — | `refresh_progress` | avancement.sql |
-| `team_rewards` | 020 → **024** | app/recompenses.js (RÉCOMPENSES) | — | avancement.sql, ecrans/accueil-b.js |
+| `team_rewards` | 020 → **024** | app/recompenses.js (RÉCOMPENSES) | — | avancement.sql, ecrans/accueil-b.js, en-ligne/attaque.js |
 | `todo_follows_passage` | **025** | — | déclencheur sur `todos` | — |
 | `todo_moves_progress` | 024 → **025** | — | déclencheur sur `todos` | — |
 | `write_passages` | 025 → **026** | app/chantiers.js (PROJECTS), app/etabli-ecran.js (L'ÉTABLI) | — | ecrans/accueil-gestes.js, ecrans/passages-5.js, lien.sql, passages.sql |
