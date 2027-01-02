@@ -8,25 +8,28 @@ import lieux from "./lieux.json";
 
 const ETATS = monde as unknown as Record<string, string>;
 const LIEUX = lieux as unknown as Record<string, Record<string, number[]>>;
-export type Cam = { t: number; x: number; y: number; w: number; d?: number };   // centre et largeur visible, en unités du dessin (390 de large)
+export type Cam = { t: number; x: number; y: number; w: number; h?: number; d?: number };   // centre et largeur visible, en unités du dessin (390 de large) ; h : la hauteur qui doit rester visible, quel que soit le format
 export type Etat = { t: number; k: string };
 export type Rond = { t: number; to: number; lieu: string | number[]; texte?: string };
-export type Boite = { left: number; top: number; width: number; height: number; radius?: number; fy?: number };
+export type Boite = { left: number; top: number; width: number; height: number; radius?: number; fx?: number; fy?: number; vue?: number };   // vue : la part de la hauteur laissée au sujet (le reste va aux sous-titres)
 
 export const lieu = (k: string, etat = "e1") => { const b = LIEUX[etat][k]; if (!b) throw new Error("Lieu inconnu : " + k); return b; };
 // amène la caméra sur un bâtiment
 export const vers = (t: number, k: string, marge = 2, d?: number, etat = "e1"): Cam => { const b = lieu(k, etat); return { t, x: b[0] + b[2] / 2, y: b[1] + b[3] / 2, w: Math.max(b[2], b[3] * 0.85) * marge, d }; };
 export const tout = (t: number, y = 250, d?: number): Cam => ({ t, x: 195, y, w: 390, d });
+// cadre un bâtiment en entier, que la vidéo soit large ou haute
+export const sur = (t: number, k: string, marge = 1.5, d?: number, etat = "e1"): Cam => { const b = lieu(k, etat); return { t, x: b[0] + b[2] / 2, y: b[1] + b[3] / 2, w: b[2] * marge, h: b[3] * marge, d }; };
 
-export const World: React.FC<{ from: number; to: number; cams: Cam[]; etats: Etat[]; ronds?: Rond[]; boite: Boite; cache?: { lieux: string[]; from?: number; to: number }[] }> = ({ from, to, cams, etats, ronds = [], boite, cache }) => {
+export const World: React.FC<{ from: number; to: number; cams: Cam[]; etats: Etat[]; ronds?: Rond[]; boite: Boite; cache?: { lieux: string[]; from?: number; to: number }[]; elan?: number }> = ({ from, to, cams, etats, ronds = [], boite, cache, elan = 0.04 }) => {
   const t = useTime();
   if (t < from - 0.02 || t > to + 0.3) return null;
   let k = 0;
   while (k + 1 < cams.length && cams[k + 1].t <= t) k++;
   const a = cams[Math.max(0, k - 1)], b = cams[k];
   const m = k === 0 ? 1 : interpolate(t - b.t, [0, b.d ?? 0.6], [0, 1], { ...clamp, easing: Easing.bezier(0.45, 0, 0.2, 1) });
-  const drift = 1 - 0.04 * Math.min(1, Math.max(0, t - b.t) / 4);   // la caméra avance toujours un peu
-  const cam = { x: a.x + (b.x - a.x) * m, y: a.y + (b.y - a.y) * m, w: (a.w + (b.w - a.w) * m) * drift };
+  const drift = 1 - elan * Math.min(1, Math.max(0, t - b.t) / 4);   // la caméra avance toujours un peu
+  const large = (c: Cam) => Math.max(c.w, c.h ? (c.h * boite.width) / (boite.height * (boite.vue ?? 1)) : 0);
+  const cam = { x: a.x + (b.x - a.x) * m, y: a.y + (b.y - a.y) * m, w: (large(a) + (large(b) - large(a)) * m) * drift };
   const s = boite.width / cam.w;
   let e = 0;
   while (e + 1 < etats.length && etats[e + 1].t <= t) e++;
@@ -42,7 +45,7 @@ export const World: React.FC<{ from: number; to: number; cams: Cam[]; etats: Eta
       }}
     >
       <style>{monde.css + (cache ?? []).filter((c) => t >= (c.from ?? -9) && t < c.to).flatMap((c) => c.lieux).map((k) => ` .village [data-b="${k}"] { display:none; }`).join("")}</style>
-      <div style={{ position: "absolute", left: boite.width / 2 - cam.x * s, top: (boite.fy ?? 0.5) * boite.height - cam.y * s, width: 390 * s, height: 654 * s }}>
+      <div style={{ position: "absolute", left: boite.width * (boite.fx ?? 0.5) - cam.x * s, top: (boite.fy ?? 0.5) * boite.height - cam.y * s, width: 390 * s, height: 654 * s }}>
         <div style={{ width: "100%", height: "100%" }} dangerouslySetInnerHTML={{ __html: html }} />
         {ronds.filter((r) => t >= r.t && t < r.to).map((r, i) => {
           const q = typeof r.lieu === "string" ? lieu(r.lieu) : r.lieu, age = t - r.t, pad = 5 * s;

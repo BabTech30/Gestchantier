@@ -57,6 +57,24 @@ VIDEOS = {
         "Et toi, tu vérifies.",
         "Gest Chantier. Le lien est en bio.",
     ]),
+    # La présentation montée serrée (une minute) ; les phrases 12 et 13 laissent la place à une séquence filmée
+    "dynamique": dict(rate="+12%", gap=0.17, s=[
+        "Ça ressemble à un jeu.",
+        "C'est ton entreprise.",
+        "Le planning, l'équipe, le dépôt, l'atelier, les sous-traitants, les tickets : tout est là.",
+        "Fini les SMS, fini le carnet.",
+        "Tu places ton équipe : chacun sait où il va demain.",
+        "Sur le chantier, une étape finie, c'est un étage de plus.",
+        "Livré ? Il devient une maison dans ta rue.",
+        "Le dépôt te dit quoi commander. L'atelier, quoi réparer.",
+        "Ton sous-traitant reçoit un simple lien. Pas de compte. Jamais tes prix.",
+        "Tes tickets ? Une photo, et le PDF part chez ton comptable.",
+        "Chaque matin, tu touches, c'est réglé.",
+        "Et plus tu t'en sers, plus ton village s'anime.",
+        (H, "Gest Chantier, je le construis à Montpellier, avec les retours des artisans.", 0.25),
+        (H, "Et ce n'est qu'un début.", 1.0),
+        "Essaie-le gratuitement, et dis-moi ce qui te manque.",
+    ]),
     # La présentation de deux minutes
     "presentation": dict(rate="-2%", gap=0.5, s=[
         "Un artisan passe ses journées sur les chantiers. Pas derrière un bureau.",

@@ -34,7 +34,7 @@
     "rendu": "for v in planning journal poche; do remotion render src/index.ts $v out/$v.mp4; done",
     "voix:village": "python3 scripts/voix-village.py",
     "captures:village": "node scripts/captures-village.js && bash scripts/captures-lien.sh",
-    "rendu:village": "for v in resolution jeu maison ticket lien presentation; do remotion render src/index.ts $v out/$v.mp4; done"
+    "rendu:village": "for v in resolution jeu maison ticket lien presentation dynamique dynamique-haut; do remotion render src/index.ts $v out/$v.mp4; done"
   },
   "allowScripts": {
     "esbuild": false

@@ -8,3 +8,6 @@ out
 
 # Captures de l appli : regenerees par "npm run captures"
 public/ecrans/*.png
+
+# Les vidéos filmées par le propriétaire : elles restent hors du dépôt
+public/perso

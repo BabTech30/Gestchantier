@@ -5,6 +5,7 @@ import { VOIX } from "./videos";
 import { Film, RECITS } from "./histoires";
 import { lire } from "./recit";
 import { FIN, Presentation, RECIT } from "./Presentation";
+import { Dynamique, FIN_DYN, RECIT_DYN } from "./Dynamique";
 
 const FPS = 30;
 
@@ -30,6 +31,9 @@ export const RemotionRoot: React.FC = () => {
       ))}
       {/* la présentation de deux minutes, à l'horizontale */}
       <Composition id="presentation" component={Presentation} width={1920} height={1080} fps={FPS} durationInFrames={Math.ceil((lire(RECIT).duration + FIN) * FPS)} />
+      {/* la présentation montée serrée (une minute), en large et en haut */}
+      <Composition id="dynamique" component={Dynamique} width={1920} height={1080} fps={FPS} durationInFrames={Math.ceil((lire(RECIT_DYN).duration + FIN_DYN) * FPS)} />
+      <Composition id="dynamique-haut" component={Dynamique} width={1080} height={1920} fps={FPS} durationInFrames={Math.ceil((lire(RECIT_DYN).duration + FIN_DYN) * FPS)} />
     </>
   );
 };

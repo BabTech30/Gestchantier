@@ -22,16 +22,18 @@ construites sur l'appli d'aujourd'hui : le village, la languette, la Comptabilit
 | `ticket` | « Janvier. Ton comptable réclame les tickets de l'année » | `docs/video/village/4-les-tickets.mp4` |
 | `lien` | « Ton sous-traitant n'installera jamais ton appli » | `docs/video/village/5-le-lien.mp4` |
 | `presentation` | À quoi sert l'appli, d'où elle vient, où elle va | `docs/video/village/presentation-2-minutes.mp4` |
+| `dynamique`, `dynamique-haut` | Le même propos en 51 secondes, monté serré, en large et en format téléphone | `docs/video/village/presentation-dynamique.mp4`, `…-telephone.mp4` |
 
 ```bash
 npm run voix:village              # le texte dit : scripts/voix-village.py (une vidéo : -- lien)
 (cd .. && python3 -m http.server 8766 -d public &)
 npm run captures:village          # les écrans, le dessin du village état par état, et la page de l'intervenant (vraie fonction, base d'essai)
 python3 scripts/fond.py           # la musique de fond de la présentation
+python3 scripts/rythme.py         # la musique rythmée de la présentation dynamique, calée sur sa voix (à refaire après la voix)
 npm run rendu:village             # → out/*.mp4
 ```
 
-- **Ce qu'on voit** : `src/histoires.tsx` (les cinq courtes) et `src/Presentation.tsx`. Tout est calé sur la voix par
+- **Ce qu'on voit** : `src/histoires.tsx` (les cinq courtes), `src/Presentation.tsx` et `src/Dynamique.tsx` (un seul montage pour les deux formats ; les phrases 12 et 13 de sa voix sont la place de la séquence filmée). Tout est calé sur la voix par
   `at(phrase, "mot")` : changer le texte ne décale rien, mais un mot retiré du texte doit l'être aussi ici (l'erreur le dit).
 - **Le village en grand** : `src/Monde.tsx` redessine le vrai dessin de l'appli, relevé dans `src/monde.json`
   (un état par clé : `e1` à `e6` les étages, `livre`, `t1` à `ticket` la banque). La caméra va sur un bâtiment avec `vers(t, "planning")`.
