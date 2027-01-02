@@ -1,9 +1,9 @@
-// Après avoir ajouté ou changé des classes dans public/app.html ou public/app.js :
+// Après avoir ajouté ou changé des classes dans public/app.html, public/app.js ou public/app/ :
 //   npm install && npm run build:css
 const vars = (name, steps) => Object.fromEntries(steps.map(n => [n, `rgb(var(--${name}-${n}) / <alpha-value>)`]));
 
 module.exports = {
-  content: ['./public/app.html', './public/app.js', './public/etabli.js', './public/batiments.js', './public/mentions-legales.html', './public/intervention.html', './public/intervention.js'],
+  content: ['./public/app.html', './public/app.js', './public/app/*.js', './public/etabli.js', './public/batiments.js', './public/mentions-legales.html', './public/intervention.html', './public/intervention.js'],
   theme: {
     extend: {
       colors: {

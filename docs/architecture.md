@@ -4,7 +4,7 @@ Le détail (tables, fonctions, qui appelle quoi) est dans [`carte.md`](carte.md)
 
 ```
  téléphone du patron et de l'équipe          téléphone de l'intervenant (sans compte)
-   app.html + app.js + etabli.js                intervention.html + intervention.js
+   app.html + app.js + app/ + etabli.js         intervention.html + intervention.js
               │ compte connecté                            │ lien privé
               ▼                                            ▼
    base Supabase (règles par entreprise)  ◄──  fonction serveur « intervention »
@@ -39,4 +39,4 @@ Un **passage** dit qui vient, sur quel chantier, quels jours, pour quelles tâch
 - **Pas de framework ni d'étape de construction** : le site est le dossier `public/`. Seuls la feuille de style et la bibliothèque Supabase sont fabriquées, puis enregistrées.
 - **Aucun code extérieur** chargé par le navigateur, et une règle de sécurité l'interdit.
 - **Les calculs à part** (`etabli.js`), pour les essayer sans navigateur.
-- **Point faible connu** : `app.js` est très long. On sort un écran dans son propre fichier quand on doit le modifier en profondeur, essais d'abord.
+- **Un fichier par écran** : `app.js` ne fait que démarrer ; le code vit dans `public/app/` (le socle, la connexion, le village, l'établi, les chantiers, le planning…). Les fichiers s'importent entre eux, et `npm run verifier` contrôle ces liens (`outils/liens.mjs`) : un nom utilisé sans import, une variable réécrite depuis un autre fichier, un fichier oublié dans la liste hors ligne. Reste un gros morceau : l'établi, une seule fonction de 900 lignes.

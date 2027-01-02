@@ -24,7 +24,7 @@ Une suite seule : lancer `python3 -m http.server 8766 -d public`, puis `MENU=1 V
 
 ## Où vit quoi
 
-- `public/app.js` : toute l'appli, découpée par titres `// ---------- Nom ----------`. `public/etabli.js` : les calculs, sans écran ni base (essais dans `tests/etabli.test.mjs`). `public/batiments.js` : les dessins des bâtiments du village, à partir de simples nombres (essais dans `tests/batiments.test.mjs`).
+- `public/app.js` ne fait que démarrer ; l'appli vit dans `public/app/`, un fichier par écran (`socle.js` : réglages, état, outils communs ; `donnees.js` : lectures et écritures de la base ; puis `village.js`, `etabli-ecran.js`, `chantiers.js`, `planning.js`…), chacun découpé par titres `// ---------- Nom ----------`. `public/etabli.js` : les calculs, sans écran ni base (essais dans `tests/etabli.test.mjs`). `public/batiments.js` : les dessins des bâtiments du village, à partir de simples nombres (essais dans `tests/batiments.test.mjs`).
 - `public/intervention.*` : la page sans compte de l'intervenant ; elle ne parle qu'à `supabase/functions/intervention`.
 - `video/` : les vidéos de présentation (Remotion), à part de l'appli ; voir son `README.md`.
 - `sql/` : les migrations, dans l'ordre. `tests/*.sql` : leurs essais. `tests/ecrans/` : les écrans, avec la fausse base `promo/fake-supabase.js`. `tests/lien/` : l'intervenant de bout en bout, avec la vraie fonction et la vraie base.
@@ -37,6 +37,7 @@ Une suite seule : lancer `python3 -m http.server 8766 -d public`, puis `MENU=1 V
 - **Les prix, budgets et taux ne sortent jamais vers un compagnon ou un intervenant**, y compris dans une réponse du serveur que l'écran n'affiche pas.
 - Ce que l'intervenant déclare ne compte qu'après validation par le patron ou un chef.
 - Tout geste qui écrit : dire si ça n'est pas passé, pouvoir réessayer sans doublon, offrir « Annuler » quand c'est possible.
+- Entre fichiers de `public/app/` : importer ce qu'on utilise ; ne jamais réécrire la variable d'un autre fichier (passer par sa fonction `set…`) ; au premier niveau d'un fichier, hors de toute fonction, ne rien lire d'un autre fichier sauf du socle, qui n'importe personne. Un nouveau fichier s'ajoute aux imports de `app.js` et à `SHELL` dans `sw.js`. `npm run verifier` contrôle tout cela.
 - Texte saisi toujours affiché avec `escapeHtml`. Aucun script extérieur : la règle de sécurité (`public/.htaccess`, recopiée dans `netlify.toml`) les bloque.
 - Un fichier de `public/` a changé : augmenter `CACHE` dans `public/sw.js` **à la mise en ligne**, sinon les téléphones gardent l'ancien.
 - La fausse base doit imiter la vraie : une fonction SQL changée se change aussi dans `promo/fake-supabase.js`.

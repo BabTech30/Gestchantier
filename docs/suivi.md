@@ -6,7 +6,7 @@ Mis à jour à chaque lot de travail. C'est la mémoire commune : ce qui n'est p
 
 - **En ligne** : tout, **Comptabilité** comprise, sur **https://gestchantier.babtech.fr**, chez Hostinger depuis le 1er janvier 2027 (base : migrations 001 à 028 ; fonctions `rappels` et `intervention` ; cache `gc-v12`, avec la languette et les nouveaux bâtiments du village).
 - **Ancien site** : https://gestchantier-app.netlify.app reste ouvert en secours, sans la Comptabilité (`gc-v9`), sur la même base. Netlify n'accepte plus d'envoi : crédits gratuits épuisés. À fermer ou à rediriger quand tout le monde a changé d'adresse.
-- **Prêt, pas en ligne** : rien.
+- **Prêt, pas en ligne** : le découpage de l'appli en fichiers (2 janvier 2027). Rien ne change à l'écran ; il partira avec la prochaine mise en ligne du site (penser à `CACHE`).
 - **Vidéos** (1er janvier 2027) : cinq courtes et une présentation de deux minutes sur le village, dans `docs/video/village/` ; elles se refont avec `video/` (voir son `README.md`). Le 2 janvier, une **présentation dynamique** de 51 secondes (large et téléphone) s'y ajoute : c'est elle qu'on publie, avec une place prévue pour une séquence filmée par le propriétaire. Le même jour, premier montage à partir d'une **vraie vidéo de chantier** du propriétaire (deux courtes de 13 secondes et un film « avant, après » de 55 secondes avec une voix qui pose des questions ; rien de cela n'est rangé dans le dépôt, seulement de quoi le refaire). Les présentations annoncent « bientôt » les couleurs de l'entreprise, le portfolio et le site internet : si l'ordre change, changer son texte.
 - **Ensuite, ordre proposé au propriétaire le 1er janvier 2027** (chaque étape se décrit et s'accorde avant de construire) : ~~des bâtiments à l'image de leur fonction~~ (en ligne) ; le village aux couleurs et au logo de l'entreprise, débloqué par paliers de trophées (3, 6, 9, 12) ; le portfolio avec un bâtiment « Site internet » (publier les photos choisies, conseiller, puis gérer les sites faits par BabTech) ; l'IA du client, qui se connecte en s'identifiant plutôt qu'avec une clé, en lecture d'abord. Plus tard : plusieurs cartes de village, consolidation de la 3D.
 
@@ -19,7 +19,7 @@ Mis à jour à chaque lot de travail. C'est la mémoire commune : ce qui n'est p
 | Prix des intervenants | Visibles du patron et des chefs seulement |
 | Offres | Gratuit (sans intervenants), Pro, Équipe ; simulation, aucun paiement branché |
 | Village 3D | Prototype à part (`prototypes/village-3d`), à consolider plus tard |
-| Découpage de `app.js` | Un écran à la fois, quand on le modifie ; pas de grande réécriture |
+| Découpage de `app.js` | Fait le 2 janvier 2027 : `app.js` démarre, `public/app/` contient un fichier par écran, sans changer le texte des fonctions. Les liens entre fichiers sont contrôlés par `npm run verifier`. Reste l'établi, une fonction de 900 lignes, à découper quand on y touche |
 | Alerte d'inscription | À la création de l'entreprise (pas du simple compte) ; nom et métier seulement, jamais d'e-mail dans la notification ; 20 par heure au plus |
 | Message « lu » | Par « J'ai lu » ou en ouvrant la page Messages ; ouvrir la cloche ne vaut pas lecture. Un message reste 14 jours au panneau, épinglé tant qu'un plus récent ne le remplace pas |
 | Menu du bas | Repliable en une languette, sur toutes les pages et pour tous les rôles ; un seul réglage, gardé sur l'appareil ; à l'accueil, la poignée du panneau replie les deux ; toucher un bâtiment rouvre tout, le retour replie |

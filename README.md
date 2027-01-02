@@ -57,7 +57,7 @@ Application SaaS de gestion de chantier pour artisans BTP (plaquistes, plombiers
    - Les deux fonctions n'acceptent que les adresses du secret `APP_ORIGINS` (séparées par des virgules). Ton site a une autre adresse, ou tu essaies en local (`http://localhost:8000`) : règle ce secret, sinon la page de l'intervenant affiche « Pas de réseau ».
 2. Crée ton compte super-admin dans Supabase Auth, puis exécute `sql/003_seed_super_admin.sql` (en dernier).
 3. Ouvre `public/app.html` dans un navigateur (double-clic ou `python3 -m http.server` dans `/public`).
-4. Pour utiliser un autre projet Supabase, change `DEFAULT_CFG` (URL + clé publishable) dans `public/app.js`, `API` dans `public/intervention.js` et l'adresse Supabase de la règle `Content-Security-Policy` dans `netlify.toml`.
+4. Pour utiliser un autre projet Supabase, change `DEFAULT_CFG` (URL + clé publishable) dans `public/app/socle.js`, `API` dans `public/intervention.js` et l'adresse Supabase de la règle `Content-Security-Policy` dans `netlify.toml`.
 5. Connecte-toi avec ton compte super-admin → tu vois le panneau "Entreprises" pour valider les inscriptions.
 
 **Option 2 — Script automatisé :**
@@ -103,6 +103,6 @@ Privé — © BabTech30
 
 L'application ne charge aucun code depuis un site extérieur : la feuille de style et la bibliothèque Supabase sont servies depuis `public/`.
 
-- Après avoir ajouté ou changé des classes dans `public/app.html` ou `public/app.js` : `npm install` puis `npm run build:css` (régénère `public/app.css` à partir de `src/app.css`).
+- Après avoir ajouté ou changé des classes dans `public/app.html`, `public/app.js` ou `public/app/` : `npm install` puis `npm run build:css` (régénère `public/app.css` à partir de `src/app.css`).
 - Pour changer de version de Supabase : modifier `package.json`, puis `npm install && npm run build:vendor`.
 - Les fichiers générés (`public/app.css`, `public/vendor/supabase.js`) sont enregistrés dans le dépôt : Netlify ne construit rien.
