@@ -84,3 +84,15 @@ npm run rendu                     # → out/planning.mp4, out/journal.mp4, out/p
 - Les 410 pixels du bas et le bord droit restent vides exprès : TikTok y affiche
   ses boutons et la description.
 - Remotion est gratuit pour une entreprise de 3 personnes ou moins.
+
+## Les vidéos de chantier (filmées par le propriétaire)
+
+Des vidéos courtes montées à partir d'une vraie vidéo de chantier : `chantier-question` (une question qui partage)
+et `chantier-details` (trois détails numérotés, on vote avec un chiffre). Le montage est dans `src/Chantier.tsx` :
+la liste des plans (où il commence dans la vidéo filmée, sa vitesse, sa durée en temps de musique, son étiquette).
+
+- La vidéo filmée se pose dans `public/perso/` (hors du dépôt, comme les vidéos rendues) sous le nom attendu par le montage,
+  en 1080 × 1920 : `ffmpeg -i IMG.mp4 -vf scale=1080:1920,fps=60 -c:v libx264 -crf 15 -g 30 public/perso/chantier-2.mp4`.
+- Un plan change sur un temps fort de `public/sons/rythme-court.mp3` (fabriqué par `scripts/rythme.py`). Le son d'origine est coupé.
+- **Rien n'est écrit sur le chantier qui ne se voie à l'image** : les faits (lieu, travaux, dates) viennent du propriétaire.
+- Une personne reconnaissable n'apparaît qu'avec son accord : sinon, choisir d'autres plans ou recadrer (`zoom`).
